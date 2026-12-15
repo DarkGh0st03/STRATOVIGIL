@@ -1,0 +1,54 @@
+{
+  "schema": "stratovigil.public-evidence/v0.1",
+  "sourceCommit": "49d8e0866a89e106f00dff6cd7c030d4d1bdeafa",
+  "generator": {
+    "path": "tools/evidence/public-evidence.mjs",
+    "version": "0.1.0"
+  },
+  "toolchain": {
+    "node": "26.14.0",
+    "npm": "11.21.3",
+    "pinnedNode": "26.14.0",
+    "pinnedNpm": "11.21.3"
+  },
+  "platform": "win32-x64",
+  "class": "promotion",
+  "checks": [
+    {
+      "command": "npm run check:toolchain",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run check:boundaries",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run check:licences",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:conformance",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test:mutation-corpus",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run test",
+      "exitCode": 0
+    }
+  ]
+}
