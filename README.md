@@ -21,7 +21,9 @@ output.
   ([INFORMATION_MODEL.md](docs/phase-08/m1/INFORMATION_MODEL.md)); IAM group
   evidence ([IAM_GROUP_EVIDENCE_MODEL.md](docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md));
   an evidence-state foundation
-  ([EVIDENCE_STATE_MODEL.md](docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md)).
+  ([EVIDENCE_STATE_MODEL.md](docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md)) and
+  hypothetical state overlays over it
+  ([STATE_OVERLAY_MODEL.md](docs/phase-08/m4a/STATE_OVERLAY_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

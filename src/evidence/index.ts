@@ -20,3 +20,16 @@ export {
   viewKey,
   type StateResult,
 } from './state.js';
+export {
+  STATE_OVERLAY_READ_LIMITS,
+  STATE_OVERLAY_VERSION,
+  applyWriteSet,
+  createStateOverlay,
+  isValidatedStateOverlay,
+  listSlots,
+  readStateOverlay,
+  serializeStateOverlay,
+  validateStateOverlay,
+  viewSlot,
+  type OverlayResult,
+} from './overlay.js';

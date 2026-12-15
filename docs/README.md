@@ -49,7 +49,11 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [IAM_GROUP_EVIDENCE_MODEL.md](phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md):
   read-only group evidence review (`access-review`).
 
-## Evidence state foundation (first increment of M4a)
+## Evidence state foundation and state overlays (M4a increments)
 
 - [EVIDENCE_STATE_MODEL.md](phase-08/m4a/EVIDENCE_STATE_MODEL.md): versioned
   evidence-state contracts. Not wired into path validation yet.
+- [STATE_OVERLAY_MODEL.md](phase-08/m4a/STATE_OVERLAY_MODEL.md): immutable
+  hypothetical overlays over an evidence state: generic slots, write sets,
+  singleton positions and bounded listings. Not wired into path validation
+  yet.
