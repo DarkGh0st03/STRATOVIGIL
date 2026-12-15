@@ -20,7 +20,7 @@ import {
   validateM1AdapterOutput,
   viewKey,
 } from '../../src/evidence/index.js';
-import { canonicalBytes, sha256Hex } from '../../src/foundation/index.js';
+import { canonicalBytes, canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import { A1, SOURCES, T0, config, obs, roleOwner, roleSubject } from './helpers.js';
 import {
   DUPLICATE_KEY,
@@ -416,6 +416,17 @@ describe('completeness and membership (corrections 3.2, 3.4)', () => {
     expect(l?.basis).toEqual([l?.parts.find((p) => p.observationId === 'l-full')?.recordId]);
   });
 
+  it('a stale part beside a fresh complete part stays unavailable and outside the basis', () => {
+    const out = adapted(world([roleObs(), obs({ id: 'l-fresh', subject: inlineListing(), content: listingContent(['a']) }), obs({ id: 'l-stale', subject: inlineListing(), at: '2025-01-01T00:00:00Z', content: listingContent(['a', 'b']) })]));
+    const l = out.listings[0];
+    expect(l).toMatchObject({ observedCompleteness: 'complete', declared: 'complete', members: [name('a')] });
+    const stale = l?.parts.find((p) => p.observationId === 'l-stale');
+    expect(stale).toMatchObject({ usable: false, completeness: 'not-usable' });
+    expect(out.state.records.find((r) => r.recordId === stale?.recordId)?.observation).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('not usable') as unknown });
+    expect(l?.basis).toEqual([l?.parts.find((p) => p.observationId === 'l-fresh')?.recordId]);
+    expect(inspect(out, 'b').existence.observed.status).toBe('known-absent');
+  });
+
   it('disagreeing complete listings and direct contradictions are not complete', () => {
     const disagree = adapted(world([roleObs(), obs({ subject: inlineListing(), content: listingContent(['a']) }), obs({ subject: inlineListing(), source: 'api2', content: listingContent(['b']) })]));
     expect(disagree.listings[0]).toMatchObject({ observedCompleteness: 'unknown', declared: 'incomplete' });
@@ -601,6 +612,35 @@ describe('correspondence tables and the validated boundary', () => {
       expect(r.ok).toBe(false);
       if (!r.ok) expect(['integrity-mismatch', 'overlay-rejected', 'malformed']).toContain(r.issues[0]?.code);
     }
+  });
+
+  it('a forged table with a recomputed digest is still rejected by the recomputed encodings', () => {
+    const forge = (change: (o: typeof plain) => void): ReturnType<typeof reread> => {
+      const o = copy(plain);
+      change(o);
+      const body: Partial<typeof plain> = { ...o };
+      delete body.artifactDigest;
+      const d = canonicalDigest(body);
+      if (!d.ok) throw new Error(d.error);
+      return reread({ ...body, artifactDigest: d.value });
+    };
+    const cases: [string, (o: typeof plain) => void][] = [
+      ['/subjects/0', (o) => (o.subjects[0] ? (o.subjects[0].owner = roleId(NEW)) : undefined)],
+      ['/records/0', (o) => (o.records[0] ? (o.records[0].observationId = 'someone-else') : undefined)],
+      ['/slots/0', (o) => (o.slots[0] ? (o.slots[0].slotKey.name = 'other') : undefined)],
+      ['/slots/0', (o) => (o.slots[0] ? (o.slots[0].existenceAttribute = 'e:identity-inline:n-0') : undefined)],
+      ['/overlay/listings', (o) => (o.listings[0] ? (o.listings[0].declared = 'incomplete') : undefined)],
+    ];
+    for (const [pointer, change] of cases) {
+      const r = forge(change);
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.issues.every((i) => i.code === 'integrity-mismatch')).toBe(true);
+        expect(r.issues.map((i) => i.pointer)).toContain(pointer);
+      }
+    }
+    // The unforged table passes the same path.
+    expect(forge(() => undefined).ok).toBe(true);
   });
 
   it('a slot table entry removed is an integrity error (bindings no longer match)', () => {
