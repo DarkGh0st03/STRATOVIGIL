@@ -434,6 +434,38 @@ describe('completeness and membership (corrections 3.2, 3.4)', () => {
     expect(inspect(conflict, 'x').existence.observed.status).toBe('conflicting');
   });
 
+  it('no page fetched, an item outside a complete listing, or a denied listing: incomplete, nothing absent', () => {
+    const noPageWorld = world([roleObs(), obs({ subject: inlineListing(), content: { ...listingContent([]), pagination: { pagesFetched: 0, truncated: true } } }), obs({ id: 's-b', subject: inlineSlot('b'), outcome: 'access-denied' })]);
+    const noPage = adapted(noPageWorld);
+    expect(noPage.listings[0]).toMatchObject({ observedCompleteness: 'incomplete', declared: 'incomplete' });
+    expect(inspect(noPage, 'b').existence.observed.status).toBe('unknown');
+    // M1 refuses an untruncated listing with no page; a snapshot claiming one is not the evidence.
+    const claimed = tampered(noPageWorld, (s) => {
+      const l = s.listings[0];
+      if (l === undefined) throw new Error('listing');
+      l.pagination = { pagesFetched: 0, truncated: false };
+      l.completeness = 'complete';
+    });
+    expect(codes(claimed)).toEqual(['evidence-mismatch']);
+    const outside = adapted(world([roleObs(), obs({ id: 'l-c', subject: inlineListing(), content: listingContent(['a']) }), obs({ id: 'l-p', subject: inlineListing(), content: listingContent(['a', 'b'], true) })]));
+    expect(outside.listings[0]).toMatchObject({ observedCompleteness: 'unknown', declared: 'incomplete', members: [name('a'), name('b')] });
+    expect(inspect(outside, 'never').existence.observed.status).toBe('unknown');
+    const denied = adapted(world([roleObs(), obs({ id: 'l-d', subject: inlineListing(), outcome: 'access-denied' }), obs({ id: 's-b', subject: inlineSlot('b'), outcome: 'access-denied' })]));
+    expect(denied.listings[0]).toMatchObject({ observedCompleteness: 'unknown', declared: 'incomplete', basis: [] });
+    expect(denied.state.records.find((r) => r.recordId === denied.listings[0]?.parts[0]?.recordId)?.observation.status).toBe('unavailable');
+    expect(inspect(denied, 'b').existence.observed.status).toBe('unknown');
+  });
+
+  it('not-attempted and errored reads give unavailable records, never a definite state', () => {
+    const out = adapted(world([roleObs(), obs({ id: 'na', subject: inlineSlot('x'), outcome: 'not-attempted' }), obs({ id: 'er', subject: inlineSlot('y'), outcome: 'error' })]));
+    for (const n of ['x', 'y']) {
+      const v = inspect(out, n);
+      expect(v.entry?.m1Status).toBe('unknown');
+      expect(v.existence.observed.status).toBe('unknown');
+      expect(v.content).toMatchObject({ status: 'unknown', unknownReason: 'unavailable' });
+    }
+  });
+
   it('members are what the listing enumerates, not every bound slot', () => {
     const out = adapted(world([roleObs(), obs({ subject: inlineListing(), content: listingContent(['a'], true) }), docSlot('s-b', 'b', 'b.json')], { 'b.json': POLICY }));
     const l = m1ListingOf(out, ID, 'identity-inline');
@@ -469,6 +501,18 @@ describe('singleton classes', () => {
     const v = inspectM1Slot(out, ID, 'permissions-boundary', { by: 'singleton' });
     expect(v.ok && v.value.existence.observed.records).toHaveLength(2);
     expect(issuesOf(inspectM1Slot(out, ID, 'permissions-boundary', name('x')))[0]?.code).toBe('unsupported');
+  });
+
+  it('a singleton listing with two items, or a slot key of the wrong form, is not M1 evidence', () => {
+    const w = world([roleObs(), obs({ subject: boundaryListing, content: { pagination: { pagesFetched: 1, truncated: false }, filters: [], partialResults: false, items: [{ by: 'singleton' }] } })]);
+    const two = tampered(w, (s) => s.listings[0]?.items.push({ by: 'singleton' }));
+    expect(codes(two)).toEqual(['evidence-mismatch']);
+    const wrongForm = tampered(BASIC(), (s) => {
+      const slot = s.policySlots[0];
+      if (slot) slot.slotKey = { by: 'singleton' };
+    });
+    expect(codes(wrongForm)).not.toHaveLength(0);
+    expect(adaptM1Snapshot(wrongForm).ok).toBe(false);
   });
 
   it('an empty incomplete or not-current singleton listing derives nothing', () => {
