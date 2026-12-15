@@ -104,12 +104,16 @@ describe('properties of state overlays', () => {
         const o = names.length === 0 ? base : ok(applyWriteSet(base, writeSetDoc(base.overlayDigest, 'w', names.map((n) => put(named('c', 'label', n), n)))));
         const seen: string[] = [];
         let after: string | null = null;
-        for (;;) {
+        // Bounded: a cursor that does not advance must fail the property, not hang it.
+        const maxPages = Math.ceil(names.length / size) + 1;
+        let done = false;
+        for (let i = 0; i < maxPages && !done; i++) {
           const p: ListingView = ok(listSlots(o, BASE, { owner: { subjectKind: 'item', subject: 'c' }, slotClass: 'label', after, limit: size }));
           seen.push(...p.entries.map((e) => (e.slot.slotKey.by === 'name' ? e.slot.slotKey.name : '')));
-          if (p.nextAfter === null) break;
+          done = p.nextAfter === null;
           after = p.nextAfter;
         }
+        expect(done).toBe(true);
         expect(seen).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       }),
     );
