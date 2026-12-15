@@ -1,0 +1,4 @@
+# gitleaks exceptions: exact fingerprints only (commit:file:rule:line).
+# This repository currently has none. An entry is added only for a reviewed,
+# confirmed false positive, with its justification in a comment above it.
+# Path- or rule-wide exclusions are not used (docs/phase-08/m0/SUPPLY_CHAIN.md).

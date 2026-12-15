@@ -1,0 +1,18 @@
+{
+  "comment": "Expected access review outcomes of review-a, written from docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md before the first run. Never edit to match observed output.",
+  "groups": [
+    { "name": "conflict", "groupId": "AGPA00000000000000007", "existence": "current", "membership": "conflicting", "inline": "unknown", "managed": "unknown", "membershipComplete": false, "documentsComplete": false },
+    { "name": "denied", "groupId": "AGPA00000000000000004", "existence": "current", "membership": "acquisition-failed", "inline": "unknown", "managed": "unknown", "membershipComplete": false, "documentsComplete": false },
+    { "name": "empty", "groupId": "AGPA00000000000000002", "existence": "current", "membership": "complete-empty", "inline": "complete-empty", "managed": "complete-empty", "membershipComplete": true, "documentsComplete": true },
+    { "name": "ops", "groupId": "AGPA00000000000000001", "existence": "current", "membership": "complete-non-empty", "inline": "complete-non-empty", "managed": "complete-non-empty", "membershipComplete": true, "documentsComplete": true },
+    { "name": "partial", "groupId": "AGPA00000000000000005", "existence": "current", "membership": "partial", "inline": "unknown", "managed": "unknown", "membershipComplete": false, "documentsComplete": false },
+    { "name": "reborn", "groupId": "AGPA00000000000000008", "existence": "superseded", "membership": "historical", "inline": "historical", "managed": "historical", "membershipComplete": false, "documentsComplete": false },
+    { "name": "reborn", "groupId": "AGPA00000000000000009", "existence": "current", "membership": "complete-empty", "inline": "unknown", "managed": "unknown", "membershipComplete": true, "documentsComplete": false },
+    { "name": "silent", "groupId": "AGPA00000000000000003", "existence": "current", "membership": "unknown", "inline": "unknown", "managed": "unknown", "membershipComplete": false, "documentsComplete": false },
+    { "name": "stale", "groupId": "AGPA00000000000000006", "existence": "current", "membership": "not-fresh", "inline": "unknown", "managed": "unknown", "membershipComplete": false, "documentsComplete": false }
+  ],
+  "coverage": { "groupsObserved": 9, "groupsCurrent": 8, "membershipEvidenceComplete": 3, "policyEvidenceComplete": 2, "reviewEvidenceComplete": 2, "outOfScopeObservations": 1 },
+  "conflicts": 1,
+  "unattributed": 0,
+  "decisionCoverage": "not-assessed"
+}

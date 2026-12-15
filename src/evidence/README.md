@@ -1,0 +1,13 @@
+# Module `evidence`
+
+**Status (M1c):** implemented: bundle validation, document classification (P6), acquisition-status and freshness rules, scoped identities and alias resolution, observed and derived assertions (P3/P4 prerequisites), effective values with conflicts and declared precedence, PolicySlot and listing completeness, coverage entries, blockers. No semantic resolver, no authorisation semantics.
+
+**Responsibility:** Evidence management: provenance, PolicySlot and listing coverage, freshness, contradictions, immutable snapshot and lookup (FR07–FR09). Part of the certified-result TCB (S3).
+
+**Planned in:** M1.
+
+Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
+
+**IAM group evidence extension (v0.2, component 0.2.1; review corrections IAM-G-R1/R2, pre-M4 R-2):** `group-validate.ts` (bundle `stratovigil.group-evidence-bundle/v0.1`: IAM operations, ARN kinds, names and paths, listing metadata, confined document paths), `group-normalize.ts` (artefact `stratovigil.group-evidence/v0.2`, component `stratovigil-group-evidence` 0.2.0: group, user and managed policy incarnations with the M1 identity registry, membership and policy attachment inventories with completeness, current applicability, contradictions and blockers, exact policy versions, order-independent default-version reconciliation, and document provenance that keeps canonical support and exact raw representations apart) and `group-summary.ts` (read-only `stratovigil.access-review-summary/v0.2`, evidence coverage only). Separate from the M1 snapshot, whose rules and versions are unchanged; the identity registry only gained a type parameter for the entity type. See `docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md`.
+
+**M4a state foundation (rules 0.2.0):** `state.ts` implements pure construction, append-only atomic update, read view, canonical serialization and checked read of evidence states: deterministic order and digests, deep freezing, isolation of derived copies, scope and reference checks, conflict retention, unavailable distinct from absent, hypotheses without observed authority, bounded inputs, issues and outputs. Invalid content is a structured issue, never an exception (M4A-S-R1). Update, view and serialization accept only states validated by this module, checked by identity; `validateEvidenceState` validates an in-memory value (M4A-S-R2). Validation establishes internal consistency, not ancestry or the authenticity of the evidence. Not used by the engine or the verifier. See `docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md`.

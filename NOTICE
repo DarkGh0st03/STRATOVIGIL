@@ -1,0 +1,33 @@
+STRATOVIGIL
+Copyright (C) 2026 The STRATOVIGIL authors
+
+Project-owned source code in this repository (src/, test/, tools/ and the root
+build configuration) is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your option)
+any later version (SPDX: AGPL-3.0-or-later). See LICENSE for the full text
+(verbatim copy of https://www.gnu.org/licenses/agpl-3.0.txt).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+Third-party material
+--------------------
+No third-party source file is committed in this repository. Dependencies are
+installed from the npm registry at the exact versions recorded in
+package-lock.json and keep their own licences; this notice does not relicense
+them.
+
+Runtime dependencies:
+
+- @actsecurity/iam-simulate 0.1.214 (AGPL-3.0-or-later) and its dependencies
+  @actsecurity/iam-policy and @actsecurity/iam-utils (AGPL-3.0-or-later).
+  @actsecurity/iam-utils bundles a Unicode License V3 notice
+  (UNICODE-LICENSE.txt) for embedded Unicode data; a distribution that
+  includes it must preserve that notice.
+- zod 4.6.7 (MIT).
+
+Development dependencies (npm devDependencies) are not distributed with the
+product; their licences are recorded per package in the licence report
+produced by `npm run check:licences` (see docs/phase-08/m0/SUPPLY_CHAIN.md).

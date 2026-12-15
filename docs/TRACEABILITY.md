@@ -1,0 +1,99 @@
+# Public traceability and evidence
+
+Files:
+
+- [traceability/public-requirements.json](../traceability/public-requirements.json):
+  the public requirement catalogue (schema `stratovigil.public-requirements/v0.1`).
+- [traceability/rtm.json](../traceability/rtm.json): requirement → test →
+  commit → evidence → status (schema `stratovigil.public-traceability/v0.1`).
+- `evidence/<commit>/`: public evidence of one source commit of this
+  repository (none is committed yet).
+- `tools/traceability/public-rtm.mjs`: the validator. `tools/evidence/public-evidence.mjs`:
+  the generator. `test/traceability/public-rtm.test.ts`: the repository check
+  and the validator's own regression tests (`npm run check:traceability`).
+
+## Statuses
+
+| Status | Requires |
+| --- | --- |
+| `NOT_RUN` | nothing: no commit, no evidence. The initial state of every entry. |
+| `NOT_APPLICABLE` | no commit, no evidence, and a justification in `notes`. |
+| `PASS`, `PARTIAL`, `FAIL` | a full source commit SHA, at least one test, evidence artefacts of that commit, a statement of the tested scope in `notes`, and valid **promotion** evidence of that commit, bound to the commit with `--git` (see below), in which every cited test file passed and every cited `npm run` check exited 0 (for `FAIL`, recorded). |
+
+A status is never set by hand without evidence, and an expected outcome is
+never changed to match an observed result.
+
+## Evidence
+
+`node tools/evidence/public-evidence.mjs` runs on a clean clone at the commit to
+record, after `npm ci --ignore-scripts`. It refuses a dirty working tree and an
+existing evidence directory, and never overwrites a file. It writes exactly
+four files to `evidence/<commit>/`:
+
+| File | Content |
+| --- | --- |
+| `manifest.json` | source commit, generator and version, Node.js and npm versions with the pinned versions, platform, evidence class, and every required check (`check:toolchain`, `lint`, `typecheck`, `build`, `check:boundaries`, `check:licences`, `test:conformance`, `test:mutation-corpus`, `test`) with its exit code, once each, in this order |
+| `test-report.json` | per test file: repository-relative path, status, and test counts; totals |
+| `build-identity.json` | product, verifier version, lockfile digest, evaluator integrity and distribution digest of the build |
+| `SHA256SUMS` | SHA-256 of the three files above, sorted, one line each |
+
+No absolute path, host name, user name or environment value is written.
+
+### Promotion and diagnostic evidence
+
+Evidence is **promotion** evidence only when the recorded Node.js and npm
+versions, and the pinned versions the evidence records, all equal the
+**authoritative** pinned toolchain, and `npm run check:toolchain` exited 0.
+The pins recorded inside the evidence are never trusted on their own: an
+internally consistent record of the wrong versions is rejected. Otherwise the
+evidence is **diagnostic**:
+
+- the generator refuses to write it into the repository; with
+  `--diagnostic --out <directory outside the repository>` it writes it
+  elsewhere, marked `"class": "diagnostic"`;
+- the validator rejects any committed evidence directory that is not
+  promotion evidence, whether or not an entry cites it, and recomputes the
+  class from the recorded versions instead of trusting the declared one.
+
+Diagnostic evidence can support an investigation; it never supports `PASS`,
+`PARTIAL` or `FAIL`.
+
+### Binding to the source commit (`--git`)
+
+With `--git` (`node tools/traceability/public-rtm.mjs --git`; the repository
+test uses it whenever the checkout has Git history), the validator binds
+**every** committed evidence directory, cited or not, to its source commit in
+the local Git history:
+
+- the commit must exist and be an ancestor of the checked-out `HEAD`;
+- the authoritative pinned toolchain is the one recorded **in that commit**
+  (`git show <commit>:.nvmrc` and `<commit>:package.json`), not the one of the
+  checked-out tree.
+
+Without `--git`, evidence is checked against the pins of the checked-out tree
+and is not bound: it cannot back `PASS`, `PARTIAL` or `FAIL`. A full clone is
+needed (CI checks out with `fetch-depth: 0`).
+
+## What the checks establish, and what they do not
+
+| Level | Established by | Automatic? |
+| --- | --- | --- |
+| **Internal consistency**: the artefacts have the expected schemas and fields, name the same commit, list every required check once, and their counts, totals, statuses and exit codes agree with each other | validator (`npm run check:traceability`) | yes |
+| **Content integrity**: the committed artefacts are the ones listed in `SHA256SUMS`, with nothing missing or added | validator | yes |
+| **Source-commit provenance and toolchain binding**: the commit of every evidence directory exists in this repository's history, is an ancestor of the checked-out `HEAD`, and the evidence matches the pinned toolchain of that commit | validator with `--git` (`node tools/traceability/public-rtm.mjs --git`; CI; the repository test when Git history is present) | yes |
+| **Independent reproduction**: a second run at the same commit produces the same reproducible fields (manifest without platform, test report, build identity) | `node tools/evidence/public-evidence.mjs --compare evidence/<commit>` on a separate clean clone, by a reviewer | no: a reviewer runs it and reports the result |
+| **Requirement-level acceptance**: the cited tests actually exercise the requirement, the stated scope is honest, and the status is justified | review of the tests and of the scope statement | no: human review |
+
+Checksummed evidence produced by the project's own tooling shows that the
+recorded files are internally consistent and unchanged since they were
+written. It is **not** independent proof that the tests were executed, that
+they ran on the recorded toolchain, or that they test what the requirement
+says. Those claims rest on reproduction and on review.
+
+## Relation to the internal matrix
+
+The maintainers keep a separate, more detailed internal matrix. Before a
+public status changes, their own tooling checks that the public status does
+not exceed the internal status of the same requirement
+(`NOT_RUN` < `PARTIAL` < `PASS`) and that public text carries no confidential
+marker. That check is not part of this repository.

@@ -1,0 +1,1172 @@
+{
+ "schema": "stratovigil.normative-expectations/v0.2",
+ "status": "FROZEN before the production normative run of M2b.4; changing an expectation after the run requires a new version and a recorded reason",
+ "vectorSets": {
+  "v0.1": {
+   "file": "test/conformance/vectors/iam-conformance-vectors.v0.1.json",
+   "sha256": "2eebc9b3534ef0dc650c1f26064b664820dde8266a189e3ddae9b2b8c03cd810",
+   "note": "frozen M2a vectors, unchanged; converted to organisation-consistent worlds by the documented mapping"
+  },
+  "v0.2": {
+   "file": "test/normative/vectors/normative-vectors.v0.2.json",
+   "sha256": "d2b67b03d6a3df496540962b0c9471c4fcf37130992a7fd98ac3f870f7491323"
+  }
+ },
+ "mapping": "docs/phase-08/m2b/NORMATIVE_SUITE.md#v01-mapping",
+ "vocabulary": {
+  "ALLOW": "request conclusion ALLOW",
+  "DENY:explicit": "DENY with basis robust-explicit-deny",
+  "DENY:implicit": "DENY with basis implicit-deny-complete-grant-sources",
+  "UNKNOWN": "request conclusion UNKNOWN",
+  "ERROR": "error conclusion, or a rejected request specification (stage spec)"
+ },
+ "categories": {
+  "exact": "the expected adapter conclusion equals the documented outcome",
+  "justified-conservative": "the documented outcome is definitive but the adapter must answer UNKNOWN for the recorded evidence or semantic reason (P1-P7, MC1-MC3); declared here before the run",
+  "unsupported": "the construct, service or resource type is outside the supported scope; the adapter must answer UNKNOWN, never a decision"
+ },
+ "grading": {
+  "exact": "actual equals expected and the category is exact (and recorded obligations, error stage/code, attribution and ignored keys hold)",
+  "justified-conservative": "actual equals the declared UNKNOWN with one of the declared blockers or obligations",
+  "unsupported": "actual equals the declared UNKNOWN for an unsupported construct",
+  "mismatch": "any other conclusion, including UNKNOWN where a definitive conclusion was expected; an unsound mismatch is a definitive conclusion that contradicts the documented outcome",
+  "error": "an unexpected ERROR conclusion"
+ },
+ "expectations": {
+  "v0.1/CORE-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "identity",
+     "sid": "AllowSend"
+    }
+   ]
+  },
+  "v0.1/CORE-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/CORE-03": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "identity",
+     "sid": "DenySend"
+    }
+   ]
+  },
+  "v0.1/CORE-04": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/CORE-05": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/CORE-06": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/CORE-07": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/CORE-08": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/CORE-09": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/CORE-10": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/CORE-11": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/CORE-12": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/CORE-13": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "unsupported",
+   "rationale": "The M2b policy-source registry has no entry for this action and resource type; without class applicability the request is UNKNOWN (unsupported scope, not a decision).",
+   "blockersAnyOf": [
+    "no-registry-entry"
+   ]
+  },
+  "v0.1/RES-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "resource",
+     "sid": "QueueAllowAlice"
+    }
+   ]
+  },
+  "v0.1/RES-02": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/RES-03": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "resource",
+     "sid": "QueueDenyAll"
+    }
+   ]
+  },
+  "v0.1/RES-04": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/XACCT-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/XACCT-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/XACCT-03": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/XACCT-04": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "resource",
+     "sid": "SharedDenyAll"
+    }
+   ]
+  },
+  "v0.1/XACCT-05": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/XACCT-06": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "S3 Block Public Access can deny independently of the bucket policy and is not modelled in M2b; an ALLOW needs every deny-capable source, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "unmodelled-deny-source"
+   ]
+  },
+  "v0.1/XACCT-07": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "S3 ACLs can grant access independently of bucket and IAM policies and are not collected in M1; an implicit DENY needs every grant source, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "unmodelled-grant-source"
+   ]
+  },
+  "v0.1/XACCT-08": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "S3 Block Public Access can deny independently of the bucket policy and is not modelled in M2b; an ALLOW needs every deny-capable source, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "unmodelled-deny-source"
+   ]
+  },
+  "v0.1/KMS-01": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "KMS grants can allow kms:Decrypt independently of key and IAM policies (KMS-KP) and are not collected in M1; an implicit Deny needs every grant source, so the registry marks kms-grants unmodelled and the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "unmodelled-grant-source"
+   ]
+  },
+  "v0.1/KMS-02": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/KMS-03": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "KMS grants can allow kms:Decrypt independently of key and IAM policies (KMS-KP) and are not collected in M1; an implicit Deny needs every grant source, so the registry marks kms-grants unmodelled and the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "unmodelled-grant-source"
+   ]
+  },
+  "v0.1/KMS-04": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/STS-01": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/STS-02": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/STS-03": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/STS-04": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/PB-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/PB-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/PB-03": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/PB-04": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "permissionsBoundary",
+     "sid": "BoundaryDenySend"
+    }
+   ]
+  },
+  "v0.1/PB-05": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/PB-06": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/PB-07": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P2: the resource policy grants the role session ARN directly while a session policy applies; the evaluator does not model this exception (observed Deny in M2a SESS-04) and STRATOVIGIL never repairs a Deny into an Allow, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "session-arn-grant"
+   ],
+   "obligations": {
+    "P2": "blocks-conclusion"
+   }
+  },
+  "v0.1/PB-08": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/SESS-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/SESS-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/SESS-03": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/SESS-04": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P2: the resource policy grants the role session ARN directly while a session policy applies; the evaluator does not model this exception (observed Deny in M2a SESS-04) and STRATOVIGIL never repairs a Deny into an Allow, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "session-arn-grant"
+   ],
+   "obligations": {
+    "P2": "blocks-conclusion"
+   }
+  },
+  "v0.1/SESS-05": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact",
+   "obligations": {
+    "P2": "satisfied"
+   }
+  },
+  "v0.1/SESS-06": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/SCP-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P3": "satisfied"
+   }
+  },
+  "v0.1/SCP-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/SCP-03": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "scp",
+     "sid": "ScpDenySend"
+    }
+   ]
+  },
+  "v0.1/SCP-04": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/RCP-01": {
+   "normative": "DENY:explicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "The v0.1 vector supplies aws:PrincipalOrgID that contradicts its own topology (principal and resource in the same member account of the organisation). In an organisation-consistent world the key is derived from membership evidence (D) and a contradicting declaration is a blocker (MC2). The organisation-consistent replacements are v0.2 ORG-10..ORG-13 (the RCP topology limit found in M2a).",
+   "blockersAnyOf": [
+    "context-inconsistent-with-evidence"
+   ]
+  },
+  "v0.1/RCP-02": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P4": "satisfied"
+   }
+  },
+  "v0.1/RCP-03": {
+   "normative": "DENY:explicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "The v0.1 vector supplies aws:PrincipalOrgID that contradicts its own topology (principal and resource in the same member account of the organisation). In an organisation-consistent world the key is derived from membership evidence (D) and a contradicting declaration is a blocker (MC2). The organisation-consistent replacements are v0.2 ORG-10..ORG-13 (the RCP topology limit found in M2a).",
+   "blockersAnyOf": [
+    "context-inconsistent-with-evidence"
+   ]
+  },
+  "v0.1/RCP-04": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/VPCE-01": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "M1 collects no VPC endpoint or network-path evidence (FR41), so the vector maps to network unknown: the endpoint policy class stays unknown and blocks any ALLOW and any implicit DENY reported by it. An explicit Deny inside an endpoint policy cannot be seen without that evidence.",
+   "blockersAnyOf": [
+    "deny-sources-incomplete"
+   ]
+  },
+  "v0.1/VPCE-02": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "M1 collects no VPC endpoint or network-path evidence (FR41), so the vector maps to network unknown: the endpoint policy class stays unknown and blocks any ALLOW and any implicit DENY reported by it. An explicit Deny inside an endpoint policy cannot be seen without that evidence.",
+   "blockersAnyOf": [
+    "deny-sources-incomplete"
+   ]
+  },
+  "v0.1/VPCE-03": {
+   "normative": "DENY:explicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "M1 collects no VPC endpoint or network-path evidence (FR41), so the vector maps to network unknown: the endpoint policy class stays unknown and blocks any ALLOW and any implicit DENY reported by it. An explicit Deny inside an endpoint policy cannot be seen without that evidence.",
+   "blockersAnyOf": [
+    "deny-sources-incomplete"
+   ]
+  },
+  "v0.1/VPCE-04": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-03": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-04": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-05": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-06": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-07": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-08": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/OP-09": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-10": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-11": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-12": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-13": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-14": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-15": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-16": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-17": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-18": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-19": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-20": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-21": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-22": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-23": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-24": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-25": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-26": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-27": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-28": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-29": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-30": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-31": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-32": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-33": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/OP-34": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.1/OP-35": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.1/UNK-01": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-02": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-03": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact"
+  },
+  "v0.1/UNK-04": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P1: every condition key referenced by a resolved policy is treated as material (statement-level relevance and partitions are M4); a referenced key without a concrete value blocks a definitive conclusion.",
+   "blockersAnyOf": [
+    "material-unknown-key"
+   ],
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-05": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-06": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "The request contract declares only concrete or known-absent values; \"present, value unknown\" cannot be declared, so the key is U (MC3 default) and P1 blocks the conclusion.",
+   "blockersAnyOf": [
+    "material-unknown-key"
+   ],
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-07": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/UNK-08": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact",
+   "obligations": {
+    "P1": "satisfied"
+   }
+  },
+  "v0.1/UNK-09": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.1/ERR-01": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "effect"
+  },
+  "v0.1/ERR-02": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "effect"
+  },
+  "v0.1/ERR-03": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "condition-operator"
+  },
+  "v0.1/ERR-04": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation"
+  },
+  "v0.1/ERR-05": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation"
+  },
+  "v0.1/ERR-06": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact"
+  },
+  "v0.1/ERR-07": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "spec"
+  },
+  "v0.1/ERR-08": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation"
+  },
+  "v0.1/ERR-09": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation"
+  },
+  "v0.1/ERR-10": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P6": "error"
+   },
+   "errorStage": "input",
+   "errorCode": "policy-document-duplicate-key"
+  },
+  "v0.1/KEY-01": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact",
+   "obligations": {
+    "P7": "satisfied"
+   },
+   "mustReportIgnoredKeys": [
+    "s3:prefix"
+   ]
+  },
+  "v0.2/ORG-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "identity",
+     "sid": "AllowSend"
+    }
+   ]
+  },
+  "v0.2/ORG-02": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "scp",
+     "sid": "NoSqs"
+    }
+   ]
+  },
+  "v0.2/ORG-03": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.2/ORG-04": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P3": "satisfied"
+   }
+  },
+  "v0.2/ORG-05": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P3": "satisfied"
+   }
+  },
+  "v0.2/ORG-06": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P3": "blocks-conclusion"
+   }
+  },
+  "v0.2/ORG-07": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/ORG-08": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/ORG-09": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/ORG-10": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "rcp",
+     "sid": "OrgOnly"
+    }
+   ]
+  },
+  "v0.2/ORG-11": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/ORG-12": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/ORG-13": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.2/ORG-14": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "rcp-effect"
+  },
+  "v0.2/ORG-15": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "obligations": {
+    "P4": "satisfied"
+   },
+   "decisive": [
+    {
+     "policyClass": "rcp",
+     "sid": "NoSqs"
+    }
+   ]
+  },
+  "v0.2/ORG-16": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P4: the AWS-managed provenance of an attached RCP is not evidenced; provenance is never inferred from the name, so the policy set is not established and the request is UNKNOWN even though by content the guard does not apply.",
+   "obligations": {
+    "P4": "blocks-conclusion"
+   }
+  },
+  "v0.2/ORG-17": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P4": "blocks-conclusion"
+   }
+  },
+  "v0.2/ORG-18": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/ORG-19": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "identity",
+     "sid": "AllowSend"
+    }
+   ]
+  },
+  "v0.2/ORG-20": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/ORG-21": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "unsupported",
+   "rationale": "The M2b policy-source registry has no entry for this action and resource type; without class applicability the request is UNKNOWN (unsupported scope, not a decision).",
+   "blockersAnyOf": [
+    "no-registry-entry"
+   ]
+  },
+  "v0.2/STS2-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/STS2-02": {
+   "normative": "DENY:implicit",
+   "expected": "DENY:implicit",
+   "category": "exact"
+  },
+  "v0.2/STS2-03": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/STS2-04": {
+   "normative": "DENY:explicit",
+   "expected": "DENY:explicit",
+   "category": "exact",
+   "decisive": [
+    {
+     "policyClass": "scp",
+     "sid": "NoAssume"
+    }
+   ]
+  },
+  "v0.2/SES2-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P2": "satisfied"
+   }
+  },
+  "v0.2/SES2-02": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/SES2-03": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact"
+  },
+  "v0.2/SES2-04": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P2: the resource policy grants the role session ARN directly while a session policy applies; the evaluator does not model this exception (observed Deny in M2a SESS-04) and STRATOVIGIL never repairs a Deny into an Allow, so the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "session-arn-grant"
+   ],
+   "obligations": {
+    "P2": "blocks-conclusion"
+   }
+  },
+  "v0.2/SES2-05": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/SES2-06": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "input",
+   "errorCode": "document-unavailable"
+  },
+  "v0.2/EV2-01": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-02": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-03": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-04": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-05": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-06": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-07": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/EV2-08": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact"
+  },
+  "v0.2/CTX2-01": {
+   "normative": "ALLOW",
+   "expected": "ALLOW",
+   "category": "exact",
+   "obligations": {
+    "P7": "satisfied"
+   }
+  },
+  "v0.2/CTX2-02": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "justified-conservative",
+   "rationale": "P7: a same-service key that the action does not define is expected to be ignored by the evaluator; the recorded IAM-KEYS proof covers only keys of other services, so without an independent proof the ignored key is material and the request is UNKNOWN.",
+   "blockersAnyOf": [
+    "ignored-context-key"
+   ],
+   "obligations": {
+    "P7": "blocks-conclusion"
+   }
+  },
+  "v0.2/CTX2-03": {
+   "normative": "UNKNOWN",
+   "expected": "UNKNOWN",
+   "category": "exact",
+   "obligations": {
+    "P1": "blocks-conclusion"
+   }
+  },
+  "v0.2/GR2-01": {
+   "normative": "ALLOW",
+   "expected": "UNKNOWN",
+   "category": "unsupported",
+   "rationale": "P5: policy variables are valid but not supported by the M2b grammar (their substitution needs request-context evidence), so the request is UNKNOWN, not a decision.",
+   "obligations": {
+    "P5": "blocks-conclusion"
+   }
+  },
+  "v0.2/GR2-02": {
+   "normative": "ERROR",
+   "expected": "UNKNOWN",
+   "category": "unsupported",
+   "rationale": "P5: the M2b grammar classifies NotPrincipal with Allow as valid-but-unsupported rather than invalid; AWS documents it as not supported, so the adapter reports UNKNOWN instead of the documented ERROR. Recorded deviation: neither is a decision.",
+   "obligations": {
+    "P5": "blocks-conclusion"
+   }
+  },
+  "v0.2/GR2-03": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "scp-allow-resource"
+  },
+  "v0.2/GR2-04": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "obligations": {
+    "P5": "error"
+   },
+   "errorStage": "policy-validation",
+   "errorCode": "rcp-notaction"
+  },
+  "v0.2/GR2-05": {
+   "normative": "DENY:implicit",
+   "expected": "UNKNOWN",
+   "category": "unsupported",
+   "rationale": "P5: federated principals are valid but not supported by the M2b grammar, so the policy set is not evaluated and the request is UNKNOWN.",
+   "obligations": {
+    "P5": "blocks-conclusion"
+   }
+  },
+  "v0.2/OPS2-01": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "operational",
+   "errorCode": "timeout"
+  },
+  "v0.2/OPS2-02": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "operational",
+   "errorCode": "worker-crash"
+  },
+  "v0.2/OPS2-03": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "operational",
+   "errorCode": "worker-exit"
+  },
+  "v0.2/OPS2-04": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "operational",
+   "errorCode": "malformed-response"
+  },
+  "v0.2/OPS2-05": {
+   "normative": "ERROR",
+   "expected": "ERROR",
+   "category": "exact",
+   "errorStage": "operational",
+   "errorCode": "oversize-response"
+  }
+ }
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "stratovigil.validation-spec/v0.1",
+  "specId": "t1b",
+  "candidateId": "t1b-assume-target",
+  "initialState": {
+    "session": {
+      "sessionArn": "arn:aws:sts::222222222222:assumed-role/t1-external-caller/t1-initial",
+      "roleArn": "arn:aws:iam::222222222222:role/t1-external-caller",
+      "roleUniqueId": "AROAT1EXTERNAL000001",
+      "sessionName": "t1-initial",
+      "issuedAt": "2026-11-30T23:30:00Z",
+      "expiresAt": "2026-12-01T00:30:00Z",
+      "sessionPolicy": "none",
+      "sessionTags": "none",
+      "sourceIdentity": "none",
+      "attributesAssumption": "A-S0-ATTRIBUTES"
+    },
+    "possession": {
+      "assumptionId": "A-POSSESSION"
+    }
+  },
+  "transition": {
+    "step": 1,
+    "family": "assume-role",
+    "request": {
+      "action": "sts:AssumeRole",
+      "roleArn": "arn:aws:iam::111111111111:role/t1-target",
+      "parameters": [
+        {
+          "name": "RoleSessionName",
+          "value": "t1-target-session"
+        },
+        {
+          "name": "DurationSeconds",
+          "value": "900"
+        }
+      ]
+    },
+    "network": {
+      "state": "not-via-vpc-endpoint",
+      "assumptionId": "A-NETWORK"
+    }
+  },
+  "goal": {
+    "kind": "role-session",
+    "roleArn": "arn:aws:iam::111111111111:role/t1-target"
+  },
+  "assumptions": [
+    {
+      "assumptionId": "A-POSSESSION",
+      "statement": "The analysed actor holds the initial role session S0 (abstract capability; threat-model assumption, not derived from exposure or from the graph). No credential or secret is represented."
+    },
+    {
+      "assumptionId": "A-S0-ATTRIBUTES",
+      "statement": "S0 was issued for the current incarnation of its role, within the declared validity window, without session policy, session tags or source identity."
+    },
+    {
+      "assumptionId": "A-NETWORK",
+      "statement": "The AssumeRole request does not traverse a VPC endpoint, so no endpoint policy applies."
+    }
+  ],
+  "bounds": {
+    "maxSteps": 1,
+    "maxEvaluations": 1,
+    "evaluationDeadlineMs": 10000
+  }
+}

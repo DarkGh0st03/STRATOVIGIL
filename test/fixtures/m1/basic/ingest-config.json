@@ -1,0 +1,44 @@
+{
+  "schema": "stratovigil.ingest-config/v0.1",
+  "analysisAsOf": "2026-12-01T00:00:00Z",
+  "scope": {
+    "partition": "aws",
+    "accountIds": [
+      "111111111111",
+      "222222222222"
+    ],
+    "regions": [
+      "us-east-1"
+    ],
+    "evidenceClasses": [
+      "principal",
+      "identity-inline",
+      "scp-attachment",
+      "rcp-attachment",
+      "resource"
+    ]
+  },
+  "freshness": {
+    "policyVersion": "m1-demo-1",
+    "defaultMaxAgeSeconds": 604800,
+    "perClass": [
+      {
+        "evidenceClass": "organization",
+        "maxAgeSeconds": 2592000
+      }
+    ]
+  },
+  "consistencyWindowSeconds": 300,
+  "sourcePrecedence": [
+    "api",
+    "emu"
+  ],
+  "assumptions": [
+    {
+      "assumptionId": "A-SYN-1",
+      "statement": "All evidence is synthetic; no AWS account was contacted.",
+      "scope": "run"
+    }
+  ],
+  "inputBoundsProfile": "m1-default"
+}

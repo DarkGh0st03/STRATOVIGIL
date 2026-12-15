@@ -1,0 +1,1218 @@
+{
+  "schema": "stratovigil.fixture-bundle/v0.1",
+  "bundleId": "m1-basic",
+  "origin": "synthetic",
+  "description": "Synthetic M1 fixture: two accounts in one organization, SCP/RCP evidence, roles with inline, managed, boundary and trust slots, a recreated role, an emulator gap, a collection AccessDenied, a stale attachment, a duplicate-key policy (ERR-10 bytes), an S3 bucket and a VPC endpoint. No real accounts or credentials.",
+  "sources": [
+    {
+      "sourceId": "api",
+      "sourceKind": "synthetic-api",
+      "tool": "handwritten-fixture",
+      "toolVersion": "0.1",
+      "knownGaps": []
+    },
+    {
+      "sourceId": "emu",
+      "sourceKind": "emulator",
+      "tool": "example-emulator",
+      "toolVersion": "0.1",
+      "knownGaps": [
+        {
+          "service": "iam",
+          "operation": "ListRolePolicies"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "observationId": "org-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribeOrganization",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "organization",
+        "organizationId": "o-exampleorg1"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "managementAccountId": "111111111111",
+        "rootId": "r-ab12",
+        "policyTypes": {
+          "listing": "complete",
+          "entries": [
+            {
+              "policyType": "SERVICE_CONTROL_POLICY",
+              "status": "ENABLED"
+            },
+            {
+              "policyType": "RESOURCE_CONTROL_POLICY",
+              "status": "ENABLED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "observationId": "ou-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribeOrganizationalUnit",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "organizational-unit",
+        "ouId": "ou-ab12-11111111"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "parentId": "r-ab12",
+        "organizationId": "o-exampleorg1"
+      }
+    },
+    {
+      "observationId": "acct-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribeAccount",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "account",
+        "accountId": "111111111111"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "displayName": "shared-services"
+      }
+    },
+    {
+      "observationId": "acct-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribeAccount",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "account",
+        "accountId": "222222222222"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "displayName": "management"
+      }
+    },
+    {
+      "observationId": "mem-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListParents",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "account-membership",
+        "accountId": "111111111111"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "state": "member",
+        "organizationId": "o-exampleorg1",
+        "parentId": "r-ab12"
+      }
+    },
+    {
+      "observationId": "mem-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListParents",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "account-membership",
+        "accountId": "222222222222"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "state": "member",
+        "organizationId": "o-exampleorg1",
+        "parentId": "ou-ab12-11111111"
+      }
+    },
+    {
+      "observationId": "scp-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribePolicy",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "org-policy",
+        "policyId": "p-FullAWSAccess"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyType": "SERVICE_CONTROL_POLICY",
+        "name": "FullAWSAccess",
+        "awsManaged": true,
+        "documentFile": "policies/scp-full.json"
+      }
+    },
+    {
+      "observationId": "scp-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribePolicy",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "org-policy",
+        "policyId": "p-denyregion01"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyType": "SERVICE_CONTROL_POLICY",
+        "name": "DenyOtherRegions",
+        "awsManaged": false,
+        "documentFile": "policies/scp-deny-regions.json"
+      }
+    },
+    {
+      "observationId": "rcp-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribePolicy",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "org-policy",
+        "policyId": "p-RCPFullAWSAccess"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyType": "RESOURCE_CONTROL_POLICY",
+        "name": "RCPFullAWSAccess",
+        "awsManaged": true,
+        "documentFile": "policies/rcp-full.json"
+      }
+    },
+    {
+      "observationId": "rcp-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "DescribePolicy",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "org-policy",
+        "policyId": "p-rcpcustom01"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyType": "RESOURCE_CONTROL_POLICY",
+        "name": "RCPFullAWSAccess",
+        "awsManaged": false,
+        "documentFile": "policies/rcp-custom.json"
+      }
+    },
+    {
+      "observationId": "orgatt-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListPoliciesForTarget",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "org-root",
+          "rootId": "r-ab12"
+        },
+        "slotClass": "scp-attachment",
+        "slotKey": {
+          "by": "org-policy-id",
+          "policyId": "p-FullAWSAccess"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "org-policy-id",
+          "policyId": "p-FullAWSAccess"
+        }
+      }
+    },
+    {
+      "observationId": "orgatt-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListPoliciesForTarget",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "organizational-unit",
+          "ouId": "ou-ab12-11111111"
+        },
+        "slotClass": "scp-attachment",
+        "slotKey": {
+          "by": "org-policy-id",
+          "policyId": "p-denyregion01"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "org-policy-id",
+          "policyId": "p-denyregion01"
+        }
+      }
+    },
+    {
+      "observationId": "orgatt-3",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListPoliciesForTarget",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "org-root",
+          "rootId": "r-ab12"
+        },
+        "slotClass": "rcp-attachment",
+        "slotKey": {
+          "by": "org-policy-id",
+          "policyId": "p-RCPFullAWSAccess"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "org-policy-id",
+          "policyId": "p-RCPFullAWSAccess"
+        }
+      }
+    },
+    {
+      "observationId": "orgatt-4",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "ListPoliciesForTarget",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "organizational-unit",
+          "ouId": "ou-ab12-11111111"
+        },
+        "slotClass": "rcp-attachment",
+        "slotKey": {
+          "by": "org-policy-id",
+          "policyId": "p-rcpcustom01"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "org-policy-id",
+          "policyId": "p-rcpcustom01"
+        }
+      }
+    },
+    {
+      "observationId": "role-app",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::222222222222:role/app"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROAAPPAPPAPPAPPAPP1",
+        "name": "app",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "role-data",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::222222222222:role/data-reader"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROADATADATADATADAT1",
+        "name": "data-reader",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "role-old",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::222222222222:role/legacy"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-28T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROALEGACYOLDOLDOLD1",
+        "name": "legacy",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "role-old-gone",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::222222222222:role/legacy"
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": "NoSuchEntity"
+      },
+      "observedAt": "2026-11-29T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "role-new",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::222222222222:role/legacy"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROALEGACYNEWNEWNEW1",
+        "name": "legacy",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "user-ops",
+      "sourceId": "emu",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "user",
+        "arn": "arn:aws:iam::222222222222:user/ops"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "unknown",
+        "name": "ops",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "mp-guard",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetPolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "managed-policy",
+        "arn": "arn:aws:iam::222222222222:policy/guard"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyId": "ANPAGUARDGUARDGUARD1",
+        "awsManaged": false,
+        "defaultVersionId": "v2",
+        "documentFile": "policies/guard.json"
+      }
+    },
+    {
+      "observationId": "mp-ro",
+      "sourceId": "emu",
+      "request": {
+        "service": "iam",
+        "operation": "GetPolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "managed-policy",
+        "arn": "arn:aws:iam::aws:policy/ReadOnlyAccess"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "policyId": "unknown",
+        "awsManaged": "unknown",
+        "defaultVersionId": "unknown",
+        "documentFile": null
+      }
+    },
+    {
+      "observationId": "list-inline-app",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "ListRolePolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": [
+          {
+            "by": "name",
+            "name": "app-inline"
+          },
+          {
+            "by": "name",
+            "name": "dup-statement"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "inl-app",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRolePolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline",
+        "slotKey": {
+          "by": "name",
+          "name": "app-inline"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "policies/app-inline.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "inl-dup",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRolePolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline",
+        "slotKey": {
+          "by": "name",
+          "name": "dup-statement"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "policies/dup-statement.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "inl-absent",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRolePolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline",
+        "slotKey": {
+          "by": "name",
+          "name": "old-inline"
+        }
+      },
+      "transport": {
+        "outcome": "access-denied",
+        "code": "AccessDenied"
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "att-app-guard",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "ListAttachedRolePolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-managed-attachment",
+        "slotKey": {
+          "by": "policy-arn",
+          "policyArn": "arn:aws:iam::222222222222:policy/guard"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "policy-arn",
+          "policyArn": "arn:aws:iam::222222222222:policy/guard"
+        }
+      }
+    },
+    {
+      "observationId": "pb-app",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "policy-arn",
+          "policyArn": "arn:aws:iam::222222222222:policy/guard"
+        }
+      }
+    },
+    {
+      "observationId": "trust-app",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/app",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "policies/trust-app.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "trust-data",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "GetRole",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/data-reader",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "policies/trust-data-reader.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "list-inline-data",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "ListRolePolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/data-reader",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": true
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": [
+          {
+            "by": "name",
+            "name": "read-bucket"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "list-inline-ops",
+      "sourceId": "emu",
+      "request": {
+        "service": "iam",
+        "operation": "ListUserPolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "user",
+          "arn": "arn:aws:iam::222222222222:user/ops",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "access-denied",
+        "code": "AccessDenied"
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "emu-gap",
+      "sourceId": "emu",
+      "request": {
+        "service": "iam",
+        "operation": "ListRolePolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/legacy",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "access-denied",
+        "code": "AccessDenied"
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "stale-ro",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "ListAttachedRolePolicies",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::222222222222:role/data-reader",
+          "uniqueId": "unknown"
+        },
+        "slotClass": "identity-managed-attachment",
+        "slotKey": {
+          "by": "policy-arn",
+          "policyArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-06-01T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": null,
+        "attachedPolicy": {
+          "by": "policy-arn",
+          "policyArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"
+        }
+      }
+    },
+    {
+      "observationId": "sess-1",
+      "sourceId": "api",
+      "request": {
+        "service": "sts",
+        "operation": "GetCallerIdentity",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": null
+      },
+      "subject": {
+        "kind": "session",
+        "sessionArn": "arn:aws:sts::222222222222:assumed-role/app/ci-run"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "roleArn": "arn:aws:iam::222222222222:role/app",
+        "sessionName": "ci-run"
+      }
+    },
+    {
+      "observationId": "bucket",
+      "sourceId": "api",
+      "request": {
+        "service": "s3",
+        "operation": "GetBucket",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": "us-east-1"
+      },
+      "subject": {
+        "kind": "resource",
+        "resourceType": "s3-bucket",
+        "arn": "arn:aws:s3:::example-data-bucket"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "region": "us-east-1",
+        "attributes": [
+          {
+            "name": "versioning",
+            "state": "present",
+            "value": "Enabled"
+          },
+          {
+            "name": "objectOwnership",
+            "state": "present-unknown-value"
+          },
+          {
+            "name": "tags",
+            "state": "present",
+            "value": null
+          }
+        ],
+        "networkAssociations": []
+      }
+    },
+    {
+      "observationId": "bucket-policy",
+      "sourceId": "api",
+      "request": {
+        "service": "s3",
+        "operation": "GetBucketPolicy",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": "us-east-1"
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "resource",
+          "resourceType": "s3-bucket",
+          "arn": "arn:aws:s3:::example-data-bucket"
+        },
+        "slotClass": "resource-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "policies/bucket-policy.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "vpce",
+      "sourceId": "api",
+      "request": {
+        "service": "ec2",
+        "operation": "DescribeVpcEndpoints",
+        "partition": "aws",
+        "accountId": "222222222222",
+        "region": "us-east-1"
+      },
+      "subject": {
+        "kind": "resource",
+        "resourceType": "vpc-endpoint",
+        "arn": "arn:aws:ec2:us-east-1:222222222222:vpc-endpoint/vpce-0example"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "region": "us-east-1",
+        "attributes": [
+          {
+            "name": "serviceName",
+            "state": "present",
+            "value": "com.amazonaws.us-east-1.s3"
+          }
+        ],
+        "networkAssociations": [
+          {
+            "targetArn": "arn:aws:ec2:us-east-1:222222222222:vpc/vpc-0example"
+          }
+        ]
+      }
+    }
+  ]
+}

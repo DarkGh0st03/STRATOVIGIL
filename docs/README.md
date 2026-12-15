@@ -1,0 +1,55 @@
+# Documentation
+
+Technical documents of STRATOVIGIL, grouped by the milestone that introduced
+them. They describe the code in this repository; results they mention from the
+development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md)).
+
+## Repository-wide
+
+- [TRACEABILITY.md](TRACEABILITY.md): public requirements, traceability matrix,
+  evidence contracts and what they establish.
+- [PROVENANCE.md](PROVENANCE.md): relation to the development history, labels
+  used in the documents, frozen data.
+
+## Foundation (M0)
+
+- [MODULES.md](phase-08/m0/MODULES.md): module layout and import boundaries.
+- [SUPPLY_CHAIN.md](phase-08/m0/SUPPLY_CHAIN.md): licences, dependency policy,
+  SBOM, audit, signatures and secret scanning.
+
+## Evidence model and ingestion (M1)
+
+- [INFORMATION_MODEL.md](phase-08/m1/INFORMATION_MODEL.md): snapshot, coverage,
+  graph and candidate schemas.
+- [INPUT_BOUNDS.md](phase-08/m1/INPUT_BOUNDS.md): input limits and AWS policy
+  quotas.
+
+## IAM evaluator (M2a, M2b)
+
+- [IDENTITY_AND_LICENCE_GATE.md](phase-08/m2a/IDENTITY_AND_LICENCE_GATE.md):
+  identity, provenance and licence of the evaluator.
+- [CONFORMANCE_VECTORS.md](phase-08/m2a/CONFORMANCE_VECTORS.md) and
+  [CAPABILITY_MATRIX.md](phase-08/m2a/CAPABILITY_MATRIX.md): frozen conformance
+  vectors and the evaluator's capability matrix.
+- [NORMATIVE_SUITE.md](phase-08/m2b/NORMATIVE_SUITE.md),
+  [NORMATIVE_SUITE_V0.2.1.md](phase-08/m2b/NORMATIVE_SUITE_V0.2.1.md) and
+  [SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md): normative adapter suite
+  and the supported scope of the production adapter.
+
+## Single-step path validation and verifier (M3)
+
+- [T1_FIXTURE_FREEZE.md](phase-08/m3/T1_FIXTURE_FREEZE.md) and
+  [T1_CONSISTENCY_CHECK.md](phase-08/m3/T1_CONSISTENCY_CHECK.md): synthetic
+  fixtures and their frozen expected outcomes.
+- [VERIFIER_SUPPORT_MATRIX.md](phase-08/m3/VERIFIER_SUPPORT_MATRIX.md): the
+  independent verifier, its support matrix and limitations.
+
+## IAM group evidence
+
+- [IAM_GROUP_EVIDENCE_MODEL.md](phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md):
+  read-only group evidence review (`access-review`).
+
+## Evidence state foundation (first increment of M4a)
+
+- [EVIDENCE_STATE_MODEL.md](phase-08/m4a/EVIDENCE_STATE_MODEL.md): versioned
+  evidence-state contracts. Not wired into path validation yet.

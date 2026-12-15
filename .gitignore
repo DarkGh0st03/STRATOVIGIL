@@ -1,0 +1,47 @@
+# --- Dependencies and build output -------------------------------------------
+/node_modules/
+/dist/
+/coverage/
+*.tsbuildinfo
+
+# --- Project-local tool binaries (downloaded, checksum-verified; never committed)
+/.tools/
+
+# --- Local analysis workspaces and generated artefacts ----------------------
+# The content-addressed artefact store and run outputs are never committed.
+# Public evidence is committed explicitly under evidence/<commit>/ (see
+# docs/TRACEABILITY.md).
+/.stratovigil/
+/workspace/
+/artifacts/
+/out/
+
+# --- Holdout and label material: must never enter Git (threat model S1) ------
+# Holdout archives are kept by the custodian outside the repository. These
+# patterns are a last line of defence, not the control itself.
+/holdout/
+*.holdout.*
+*.labels.json
+*.7z
+*.age
+
+# --- Secrets and local environment ------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.json
+.aws/
+
+# --- Editors and OS -----------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+npm-debug.log*

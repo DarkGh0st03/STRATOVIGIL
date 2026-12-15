@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Policy-source registry, AC/DC seed (M2b.1; MC1, FR37 support data).
+ *
+ * For each supported request context the registry declares which policy
+ * classes can grant (allow-capable, AC), which can deny or limit by the
+ * absence of an Allow (deny-capable and filters, DC), under which documented
+ * conditions each class applies, and which grant-capable or deny-capable
+ * sources exist but are not modelled. There is no universal list and no
+ * default: a request context without an entry, or a class whose
+ * applicability cannot be established, is a blocker (UNKNOWN), never an
+ * assumed answer. Applicability that depends on evidence (organisation
+ * membership, account role, policy types) is resolved by the effective
+ * policy resolver; the registry only states the documented rule.
+ *
+ * Action scope (M2b-R4): each entry lists the exact actions it supports for
+ * definitive evaluation; another action of the same service and resource type
+ * is evaluated only to detect invalid input and is otherwise UNKNOWN. An
+ * entry also lists the action-specific limitations of a conclusion: a
+ * conclusion is about IAM authorization of one request, not about whether the
+ * operation succeeds.
+ *
+ * IAM groups (M2b-R1): the policies of the groups of an IAM user are
+ * allow-capable and deny-capable identity sources. M1 records no group
+ * membership, so for a user the class is applicable with unknown coverage;
+ * roles and role sessions are never group members.
+ *
+ * Shared with the future verifier (declared TCB); contains no resolver or
+ * context-builder logic.
+ */
+import type { PolicyClass, RequestFacts } from '../domain/index.js';
+import type { Citation } from './sources.js';
+
+export const REGISTRY_VERSION = '0.2.0';
+
+/** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
+export type ApplicabilityRule =
+  /** Identity-based policies of the requesting user or role (for a role session: of its role). */
+  | 'principal-identity'
+  /** Identity-based policies of the groups of a requesting IAM user (not users' own policies; never roles). */
+  | 'identity-group'
+  /** Resource-based policy of the requested resource. */
+  | 'resource-policy'
+  /** Trust policy of the role being assumed. */
+  | 'trust-policy'
+  /** Permissions boundary of the requesting user or role, when one is set. */
+  | 'permissions-boundary'
+  /** Session policy, only for role sessions, from the request declaration. */
+  | 'session-policy'
+  /** SCPs of the principal's account: member accounts only, not the management account, not service-linked roles. */
+  | 'scp'
+  /** RCPs of the resource's account: member accounts only, supported services, not service-linked roles, not AWS managed KMS keys. */
+  | 'rcp'
+  /** VPC endpoint policy, only when the request goes through an endpoint. */
+  | 'vpc-endpoint';
+
+export interface ClassRule {
+  readonly policyClass: PolicyClass;
+  readonly capability: { readonly grant: boolean; readonly deny: boolean; readonly filter: boolean };
+  readonly applicability: ApplicabilityRule;
+  readonly citations: readonly Citation[];
+}
+
+/** A source that can grant or deny but is not modelled: it keeps AC or DC incomplete. */
+export interface UnmodelledSource {
+  readonly name: string;
+  readonly capability: { readonly grant: boolean; readonly deny: boolean };
+  readonly reason: string;
+  readonly citations: readonly Citation[];
+}
+
+/** A documented reason why an IAM conclusion is not a statement that the operation succeeds. */
+export interface Limitation {
+  readonly text: string;
+  readonly citations: readonly Citation[];
+}
+
+export interface RegistryEntry {
+  readonly entryId: string;
+  readonly description: string;
+  readonly service: string;
+  /** Exact actions (case-insensitive) supported for definitive evaluation; never 'any' (M2b-R4). */
+  readonly actions: readonly string[];
+  /** Resource types (from the ARN) this entry covers. */
+  readonly resourceTypes: readonly string[];
+  /** Whether the resource-based (or trust) policy must grant: always, or only cross-account. */
+  readonly resourceGrantRequired: 'always' | 'cross-account';
+  readonly classes: readonly ClassRule[];
+  readonly unmodelled: readonly UnmodelledSource[];
+  /** Action-specific limitations of a conclusion (authorization, not operational feasibility). */
+  readonly limitations: readonly Limitation[];
+  readonly citations: readonly Citation[];
+}
+
+const C = (source: Citation['source'], section: string): Citation => ({ source, section });
+
+const IDENTITY: ClassRule = {
+  policyClass: 'identity',
+  capability: { grant: true, deny: true, filter: false },
+  applicability: 'principal-identity',
+  citations: [C('IAM-EL', 'Identity-based policies'), C('IAM-XA', 'Cross-account policy evaluation logic')],
+};
+const IDENTITY_GROUP: ClassRule = {
+  policyClass: 'identity-group',
+  capability: { grant: true, deny: true, filter: false },
+  applicability: 'identity-group',
+  citations: [
+    C('IAM-GROUPS', 'attach an identity-based policy to a user group so that all of the users in the user group receive the policy permissions'),
+    C('IAM-GROUPS', 'user groups can contain only users; they cannot be nested'),
+  ],
+};
+const AUTHORIZATION_ONLY: Limitation = {
+  text: 'IAM authorization of this single request only: resource existence, quotas, throttling and service-side validation are not evaluated',
+  citations: [C('IAM-EL', 'Policy evaluation logic')],
+};
+const BOUNDARY: ClassRule = {
+  policyClass: 'permissions-boundary',
+  capability: { grant: false, deny: true, filter: true },
+  applicability: 'permissions-boundary',
+  citations: [C('IAM-BND', 'Evaluating effective permissions with boundaries')],
+};
+const SESSION: ClassRule = {
+  policyClass: 'session',
+  capability: { grant: false, deny: true, filter: true },
+  applicability: 'session-policy',
+  citations: [C('IAM-AP', 'Session policies'), C('IAM-EL', 'Session policies')],
+};
+const SCP: ClassRule = {
+  policyClass: 'scp',
+  capability: { grant: false, deny: true, filter: true },
+  applicability: 'scp',
+  citations: [
+    C('ORG-SCP', 'SCPs do not affect users or roles in the management account; SCPs do not affect any service-linked role; an SCP never grants permissions'),
+    C('ORG-SCP', 'SCPs do not affect users or roles from accounts outside the organization'),
+  ],
+};
+const RCP: ClassRule = {
+  policyClass: 'rcp',
+  capability: { grant: false, deny: true, filter: true },
+  applicability: 'rcp',
+  citations: [
+    C('ORG-RCP', 'List of AWS services that support RCPs; RCPs do not affect resources in the management account; service-linked roles; AWS managed KMS keys'),
+    C('ORG-RCPSYN', 'RCPFullAWSAccess is attached automatically to the root, every OU and every account and cannot be detached'),
+  ],
+};
+const ENDPOINT: ClassRule = {
+  policyClass: 'vpc-endpoint',
+  capability: { grant: false, deny: true, filter: true },
+  applicability: 'vpc-endpoint',
+  citations: [C('VPCE', 'Control access to VPC endpoints using endpoint policies')],
+};
+const resourceRule = (policyClass: 'resource' | 'trust', citations: readonly Citation[]): ClassRule => ({
+  policyClass,
+  capability: { grant: true, deny: true, filter: false },
+  applicability: policyClass === 'trust' ? 'trust-policy' : 'resource-policy',
+  citations,
+});
+
+export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
+  {
+    entryId: 'sts-assume-role',
+    description: 'sts:AssumeRole on an IAM role (the request context needed by the AssumeRole transition family)',
+    service: 'sts',
+    actions: ['AssumeRole'],
+    resourceTypes: ['role'],
+    resourceGrantRequired: 'always',
+    classes: [
+      IDENTITY,
+      IDENTITY_GROUP,
+      resourceRule('trust', [
+        C('IAM-ROLEUSER', 'Granting a user permissions to switch roles: the trust policy and the identity policy'),
+        C('IAM-XA', 'Cross-account policy evaluation logic'),
+      ]),
+      BOUNDARY,
+      SESSION,
+      SCP,
+      RCP,
+      ENDPOINT,
+    ],
+    unmodelled: [],
+    limitations: [
+      AUTHORIZATION_ONLY,
+      { text: 'session duration, role chaining limits, session tags, source identity and external id requirements are not evaluated unless their keys are concrete', citations: [C('STS-AR', 'AssumeRole request parameters')] },
+    ],
+    citations: [C('IAM-ROLEUSER', 'Granting a user permissions to switch roles'), C('ORG-RCP', 'AWS Security Token Service (sts) supports RCPs')],
+  },
+  {
+    entryId: 'sqs-queue',
+    description: 'sqs:SendMessage on a queue',
+    service: 'sqs',
+    actions: ['SendMessage'],
+    resourceTypes: ['queue'],
+    resourceGrantRequired: 'cross-account',
+    classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('IAM-EL', 'Resource-based policies'), C('IAM-XA', 'Cross-account policy evaluation logic')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+    unmodelled: [],
+    limitations: [
+      AUTHORIZATION_ONLY,
+      { text: 'a queue encrypted with a KMS key also needs kms:GenerateDataKey and kms:Decrypt on the key for the producer; not evaluated here', citations: [C('SQS-KMS', 'Configure AWS KMS permissions for producers')] },
+    ],
+    citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon SQS (sqs) supports RCPs')],
+  },
+  {
+    entryId: 'kms-key',
+    description: 'kms:Decrypt on a key; the key policy must always allow',
+    service: 'kms',
+    actions: ['Decrypt'],
+    resourceTypes: ['key'],
+    resourceGrantRequired: 'always',
+    classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('KMS-KP', 'Key policies: every KMS key must have exactly one key policy')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+    unmodelled: [
+      {
+        name: 'kms-grants',
+        capability: { grant: true, deny: false },
+        reason: 'KMS grants can allow use of a key; grants are not in the M1 evidence model, so grant sources are never complete',
+        citations: [C('KMS-KP', 'Key policies, IAM policies and grants')],
+      },
+    ],
+    limitations: [
+      AUTHORIZATION_ONLY,
+      { text: 'the key state is not evaluated: an operation on a disabled, pending-deletion or unavailable key fails whatever the authorization', citations: [C('KMS-STATE', 'Key states and their effect on operations')] },
+      { text: 'encryption context and ciphertext validity are not evaluated', citations: [C('KMS-KP', 'Key policies')] },
+    ],
+    citations: [C('KMS-KP', 'Key policies'), C('ORG-RCP', 'AWS Key Management Service (kms) supports RCPs; not AWS managed keys')],
+  },
+  {
+    entryId: 's3',
+    description: 's3:GetObject on an object; ACLs and Block Public Access are not modelled',
+    service: 's3',
+    actions: ['GetObject'],
+    resourceTypes: ['object'],
+    resourceGrantRequired: 'cross-account',
+    classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('IAM-EL', 'Resource-based policies')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+    unmodelled: [
+      {
+        name: 's3-acl',
+        capability: { grant: true, deny: false },
+        reason: 'bucket and object ACLs can grant access; not modelled, so S3 grant sources are never complete',
+        citations: [C('S3-ACL', 'Access control list (ACL) overview')],
+      },
+      {
+        name: 's3-block-public-access',
+        capability: { grant: false, deny: true },
+        reason: 'Block Public Access settings can deny access; not modelled, so S3 deny-capable sources are never complete',
+        citations: [C('S3-BPA', 'Blocking public access to your Amazon S3 storage')],
+      },
+    ],
+    limitations: [
+      AUTHORIZATION_ONLY,
+      { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key; not evaluated here', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
+      { text: 'object existence, versions and object ownership are not evaluated', citations: [C('S3-ACL', 'Access control list (ACL) overview')] },
+    ],
+    citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon S3 (s3) supports RCPs')],
+  },
+] satisfies readonly RegistryEntry[]);
+
+/**
+ * Service prefixes listed as supporting RCPs on ORG-RCP (read 2026-12-08).
+ * A service outside this list: RCPs do not apply (documented); the list can
+ * grow, so it is versioned with the registry.
+ */
+export const RCP_SUPPORTED_SERVICES: ReadonlySet<string> = new Set([
+  'appflow', 'app-integrations', 'appstream', 'dsql', 'bedrock-agentcore', 'clouddirectory', 'cloudfront', 'cloudsearch', 'cloudwatch',
+  'internetmonitor', 'logs', 'networkmonitor', 'rum', 'cognito-identity', 'cognito-idp', 'comprehend', 'comprehendmedical', 'firehose',
+  'devops-guru', 'dynamodb', 'dax', 'autoscaling', 'ebs', 'ecr', 'ecr-public', 'elasticfilesystem', 'schemas', 'gamelift', 'inspector-scan',
+  'kendra', 'kinesisvideo', 'lexv2-runtime', 'macie2', 'managedblockchain', 'grafana', 'memorydb', 'aoss', 'personalize', 'polly', 's3',
+  'securitylake', 'sns', 'swf', 'sqs', 'textract', 'timestream-influxdb', 'transcribe', 'translate', 'workspaces', 'agent-registry',
+  'amplify', 'appconfig', 'application-autoscaling', 'auditmanager', 'autoscaling-plans', 'backup', 'budgets', 'cleanrooms',
+  'servicediscovery', 'cloudtrail-data', 'codeartifact', 'codebuild', 'codecommit', 'codepipeline', 'compute-optimizer',
+  'cost-optimization-hub', 'events', 'fms', 'fis', 'health', 'rolesanywhere', 'kms', 'refactor-spaces', 'opensearch', 'pricing',
+  'pca-connector-ad', 'acm-pca', 'resiliencehub', 'resource-groups', 'secretsmanager', 'ssm-incidents', 'sts', 'signin', 'signer',
+  'support', 'transfer', 'notifications', 'wafv2', 'xray',
+]);
+
+/**
+ * The registry entry of the service and resource type, and whether the action
+ * is supported for definitive evaluation (M2b-R4); null without an entry.
+ */
+export function registryContextFor(facts: Pick<RequestFacts, 'service' | 'action' | 'resource'>): { readonly entry: RegistryEntry; readonly actionSupported: boolean } | null {
+  const action = facts.action.slice(facts.action.indexOf(':') + 1).toLowerCase();
+  for (const entry of REGISTRY) {
+    if (entry.service !== facts.service) continue;
+    if (!entry.resourceTypes.includes(facts.resource.type)) continue;
+    return { entry, actionSupported: entry.actions.some((a) => a.toLowerCase() === action) };
+  }
+  return null;
+}
+
+/** The registry entry for a supported request context, or null (outside the supported scope). */
+export function registryEntryFor(facts: Pick<RequestFacts, 'service' | 'action' | 'resource'>): RegistryEntry | null {
+  const context = registryContextFor(facts);
+  return context?.actionSupported === true ? context.entry : null;
+}
+
+/** Documented RCP service applicability: whether the service is listed as supporting RCPs. */
+export function rcpSupportsService(service: string): boolean {
+  return RCP_SUPPORTED_SERVICES.has(service);
+}

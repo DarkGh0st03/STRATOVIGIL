@@ -1,0 +1,13 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "ec2:Describe*",
+        "s3:List*"
+      ],
+      "Effect": "Allow",
+      "Resource": "*"
+    }
+  ],
+  "Version": "2012-10-17"
+}

@@ -1,0 +1,358 @@
+{
+  "schema": "stratovigil.public-traceability/v0.1",
+  "description": "Public requirement -> test -> commit -> evidence -> status matrix. A status other than NOT_RUN or NOT_APPLICABLE is bound to a public source commit and to promotion evidence of that commit under evidence/ (see docs/TRACEABILITY.md). Initial state: no requirement has public evidence yet, so every entry is NOT_RUN; the tests listed are the tests that will be cited.",
+  "entries": [
+    {
+      "id": "FR02",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR04",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR05",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR06",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR07",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR08",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR09",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR11",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR12",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR13",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR14",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR15",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR16",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR17",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR18",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR36",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR37",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR38",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "FR40",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR01",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR02",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR03",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR04",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR05",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR08",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR09",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR10",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR13",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "NFR14",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC02",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC03",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC04",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC05",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC07",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC08",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "SEC10",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC01",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC02",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC03",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC05",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC08",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC10",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC12",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "AC15",
+      "status": "NOT_RUN",
+      "commit": null,
+      "tests": [],
+      "evidence": [],
+      "notes": null
+    }
+  ]
+}

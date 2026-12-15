@@ -1,0 +1,52 @@
+{
+  "schema": "stratovigil.m3-expected-outcomes/v0.1",
+  "status": "frozen before any run of the M3 engine (validate) or verifier (verify); developer regression only, no holdout claim",
+  "labels": "docs/phase-08/m3/T1_REFERENCE_LABELS.md (coordinator reference labels v0.1); consistency check docs/phase-08/m3/T1_CONSISTENCY_CHECK.md",
+  "fieldOrigin": {
+    "normative": ["requestConclusion", "engineLabel", "exposedBeforeVerification.label", "exposedAfterVerification.label"],
+    "developerDeclared": ["denyBasis", "certificate", "requestBlockers", "verificationStatus", "exposedBeforeVerification.provisional", "exposedBeforeVerification.blocker", "exposedAfterVerification.provisional"],
+    "note": "Normative fields restate the coordinator labels and MC8; developer-declared fields are the expected shape of the M3 artefacts, declared before the run. A difference in a developer-declared field is reported, never fixed by editing this file."
+  },
+  "scenarios": {
+    "t1a": {
+      "requestConclusion": "ALLOW",
+      "denyBasis": null,
+      "requestBlockers": [],
+      "engineLabel": "VALIDATED",
+      "certificate": { "kind": "witness" },
+      "verificationStatus": "VERIFIED",
+      "exposedBeforeVerification": { "label": "VALIDATED", "provisional": true, "blocker": null },
+      "exposedAfterVerification": { "label": "VALIDATED", "provisional": false, "blocker": null }
+    },
+    "t1b": {
+      "requestConclusion": "DENY",
+      "denyBasis": "implicit-deny-required-resource-grant",
+      "requestBlockers": [],
+      "engineLabel": "REJECTED",
+      "certificate": { "kind": "direct-refutation", "refutation": "required-resource-grant-absent" },
+      "verificationStatus": "VERIFIED",
+      "exposedBeforeVerification": { "label": "UNKNOWN", "provisional": false, "blocker": "verification-pending" },
+      "exposedAfterVerification": { "label": "REJECTED", "provisional": false, "blocker": null }
+    },
+    "t1c": {
+      "requestConclusion": "UNKNOWN",
+      "denyBasis": null,
+      "requestBlockers": ["material-unknown-key"],
+      "engineLabel": "UNKNOWN",
+      "certificate": null,
+      "verificationStatus": "INCONCLUSIVE",
+      "exposedBeforeVerification": { "label": "UNKNOWN", "provisional": false, "blocker": null },
+      "exposedAfterVerification": { "label": "UNKNOWN", "provisional": false, "blocker": null }
+    },
+    "t1d": {
+      "requestConclusion": "DENY",
+      "denyBasis": "robust-explicit-deny",
+      "requestBlockers": [],
+      "engineLabel": "REJECTED",
+      "certificate": { "kind": "direct-refutation", "refutation": "robust-explicit-deny" },
+      "verificationStatus": "VERIFIED",
+      "exposedBeforeVerification": { "label": "UNKNOWN", "provisional": false, "blocker": "verification-pending" },
+      "exposedAfterVerification": { "label": "REJECTED", "provisional": false, "blocker": null }
+    }
+  }
+}

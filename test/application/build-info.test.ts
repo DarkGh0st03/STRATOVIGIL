@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Build identity of the verification and exposure pipeline (M3-R4): the
+ * distribution digest covers the compiled closure of verify, inspect, the
+ * build identity and the evaluator worker; a change to any covered module
+ * (domain, foundation, evidence, application, verification, transitions,
+ * adapters) changes the identity and makes an earlier record PENDING.
+ */
+import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { TCB_ENTRY_MODULES, buildIdentity, trustedModules } from '../../src/application/build-info.js';
+import { inspect } from '../../src/application/inspect.js';
+import { verify } from '../../src/application/verify.js';
+import { Scratch, fixtureCopy, ingestAndValidate, requireBuild, ROOT, summaryOf, workerFactory } from './m3-world.js';
+
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
+
+const copies: string[] = [];
+function distCopy(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'stratovigil-build-'));
+  copies.push(dir);
+  cpSync(path.join(ROOT, 'dist'), path.join(dir, 'dist'), { recursive: true });
+  copyFileSync(path.join(ROOT, 'package-lock.json'), path.join(dir, 'package-lock.json'));
+  return dir;
+}
+
+beforeAll(() => {
+  requireBuild();
+});
+afterAll(() => {
+  for (const d of copies) rmSync(d, { recursive: true, force: true });
+});
+
+describe('trusted computing base of the verification pipeline', () => {
+  it('is the import closure of verify, inspect, build identity and the worker, without the engine', async () => {
+    const modules = await trustedModules(ROOT);
+    expect(modules).not.toBeNull();
+    const list = modules ?? [];
+    for (const entry of TCB_ENTRY_MODULES) expect(list).toContain(entry);
+    for (const area of ['domain/', 'foundation/', 'evidence/', 'verification/', 'transitions/', 'adapters/']) expect(list.some((m) => m.startsWith(area)), area).toBe(true);
+    for (const m of ['application/path-common.js', 'application/workspace.js', 'application/integrity.js', 'domain/path.js', 'foundation/index.js', 'evidence/index.js']) expect(list).toContain(m);
+    expect(list.filter((m) => m.startsWith('validation/'))).toEqual([]);
+    expect(list).not.toContain('application/validate.js');
+    expect(list).not.toContain('application/cli.js');
+  });
+
+  it('a missing module makes the identity unavailable instead of partial', async () => {
+    const dir = distCopy();
+    rmSync(path.join(dir, 'dist', 'evidence'), { recursive: true, force: true });
+    expect(await trustedModules(dir)).toBeNull();
+    await expect(buildIdentity(dir)).rejects.toThrow();
+  });
+});
+
+describe('a change to any covered compiled module changes the build identity', () => {
+  it.each([['domain/path.js'], ['foundation/index.js'], ['evidence/index.js'], ['application/inspect.js'], ['application/path-common.js'], ['verification/path-verifier.js'], ['transitions/assume-role.js'], ['adapters/iam-evaluator/worker.js']])('%s', async (rel) => {
+    const dir = distCopy();
+    const before = await buildIdentity(dir);
+    expect(before).toEqual(await buildIdentity(ROOT));
+    appendFileSync(path.join(dir, 'dist', ...rel.split('/')), '\n// changed\n');
+    const after = await buildIdentity(dir);
+    expect(after.distributionSha256).not.toBe(before.distributionSha256);
+    expect({ ...after, distributionSha256: '' }).toEqual({ ...before, distributionSha256: '' });
+  });
+
+  it('a module outside the scope (the engine) does not change it (documented limitation of scope)', async () => {
+    const dir = distCopy();
+    const before = await buildIdentity(dir);
+    appendFileSync(path.join(dir, 'dist', 'validation', 'path-engine.js'), '\n// changed\n');
+    expect((await buildIdentity(dir)).distributionSha256).toBe(before.distributionSha256);
+  });
+
+  it('a record made by a build with another domain module is not reused (PENDING)', async () => {
+    const scratch = new Scratch('m3-build');
+    try {
+      const v = await ingestAndValidate(scratch, fixtureCopy(scratch, 't1a'));
+      const validateRun = summaryOf(v.outcome).runId;
+      const verified = await verify({ workspace: v.workspace, run: validateRun, evaluatorFactory: workerFactory });
+      const verifyRun = summaryOf(verified).runId;
+      const same = summaryOf(await inspect({ workspace: v.workspace, run: validateRun, verification: verifyRun }));
+      expect(same['verificationStatus']).toBe('VERIFIED');
+      const dir = distCopy();
+      appendFileSync(path.join(dir, 'dist', 'domain', 'path.js'), '\n// changed\n');
+      const other = summaryOf(await inspect({ workspace: v.workspace, run: validateRun, verification: verifyRun, build: await buildIdentity(dir) }));
+      expect(other['verificationStatus']).toBe('PENDING');
+      expect(other['recordBound']).toBe(false);
+      expect(JSON.stringify(other['notBoundReasons'])).toMatch(/build identity differs/);
+    } finally {
+      scratch.dispose();
+    }
+  });
+});

@@ -1,0 +1,87 @@
+{
+  "schema": "stratovigil.candidate-set/v0.1",
+  "origin": "synthetic",
+  "producer": "m3-t1-fixture-generator",
+  "candidates": [
+    {
+      "candidateId": "t1a-assume-target",
+      "initialState": {
+        "foothold": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:role/t1-caller"
+        },
+        "capabilities": [
+          "role-session"
+        ],
+        "abstractState": [
+          {
+            "name": "initial-session-name",
+            "value": "t1-initial"
+          }
+        ]
+      },
+      "goal": {
+        "kind": "action-on-resource",
+        "action": "sts:AssumeRole",
+        "resource": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:role/t1-target"
+        }
+      },
+      "transitions": [
+        {
+          "step": 1,
+          "family": "assume-role",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::111111111111:role/t1-caller"
+          },
+          "target": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::111111111111:role/t1-target"
+          },
+          "parameters": [
+            {
+              "name": "RoleSessionName",
+              "value": "t1-target-session"
+            },
+            {
+              "name": "DurationSeconds",
+              "value": "900"
+            }
+          ]
+        }
+      ],
+      "controlledParameters": [],
+      "assumptions": [
+        {
+          "assumptionId": "A-POSSESSION",
+          "statement": "The analysed actor holds the initial role session S0 (abstract capability; threat-model assumption, not derived from exposure or from the graph). No credential or secret is represented."
+        },
+        {
+          "assumptionId": "A-S0-ATTRIBUTES",
+          "statement": "S0 was issued for the current incarnation of its role, within the declared validity window, without session policy, session tags or source identity."
+        },
+        {
+          "assumptionId": "A-NETWORK",
+          "statement": "The AssumeRole request does not traverse a VPC endpoint, so no endpoint policy applies."
+        }
+      ],
+      "domain": {
+        "accountIds": [
+          "111111111111",
+          "333333333333"
+        ],
+        "regions": [],
+        "services": [
+          "sts"
+        ]
+      },
+      "bounds": {
+        "maxSteps": 1,
+        "maxBranches": 1,
+        "maxEvaluations": 1
+      }
+    }
+  ]
+}

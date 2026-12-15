@@ -1,0 +1,270 @@
+{
+  "schema": "stratovigil.public-requirements/v0.1",
+  "description": "Public requirement catalogue. Identifiers are shared with the project's internal requirement set and are therefore not consecutive. Titles and statements are limited to capabilities present in this repository; a requirement listed here is a target, and its status in traceability/rtm.json says what has been shown publicly.",
+  "requirements": [
+    {
+      "id": "FR02",
+      "kind": "FR",
+      "title": "Import independent fixtures",
+      "statement": "Import synthetic, offline fixture bundles in a format owned by the project."
+    },
+    {
+      "id": "FR04",
+      "kind": "FR",
+      "title": "Normalise into an independent model",
+      "statement": "Normalise accepted input into the project's own snapshot model."
+    },
+    {
+      "id": "FR05",
+      "kind": "FR",
+      "title": "Identify in-scope resources and identities",
+      "statement": "Identify in-scope resources and identities; for IAM, keep unique IDs and ARNs and distinguish deletion from re-creation."
+    },
+    {
+      "id": "FR06",
+      "kind": "FR",
+      "title": "Represent entities, relations and paths",
+      "statement": "Represent entities and structural relations as a typed, directed multigraph."
+    },
+    {
+      "id": "FR07",
+      "kind": "FR",
+      "title": "Keep provenance",
+      "statement": "Keep provenance, source, version and evidence reference for every derived element."
+    },
+    {
+      "id": "FR08",
+      "kind": "FR",
+      "title": "Keep time and coverage",
+      "statement": "Keep observation times, coverage per evidence class, account, region and resource type, and the acquisition status recorded in the input."
+    },
+    {
+      "id": "FR09",
+      "kind": "FR",
+      "title": "Detect missing, stale or conflicting evidence",
+      "statement": "Detect relevant missing, stale or contradictory evidence using declared freshness windows and precedence."
+    },
+    {
+      "id": "FR11",
+      "kind": "FR",
+      "title": "Represent transition preconditions",
+      "statement": "Represent the explicit preconditions of supported transitions."
+    },
+    {
+      "id": "FR12",
+      "kind": "FR",
+      "title": "Integrate an external IAM evaluator",
+      "statement": "Integrate an external IAM policy evaluator behind a project-owned interface."
+    },
+    {
+      "id": "FR13",
+      "kind": "FR",
+      "title": "Build the request context",
+      "statement": "Build the request context distinguishing present, known-absent and unknown keys."
+    },
+    {
+      "id": "FR14",
+      "kind": "FR",
+      "title": "Represent state effects",
+      "statement": "Represent the state effects of supported transitions."
+    },
+    {
+      "id": "FR15",
+      "kind": "FR",
+      "title": "Propagate state along a path",
+      "statement": "Propagate state, principal or session and modelled effects along each supported transition with a consistent history."
+    },
+    {
+      "id": "FR16",
+      "kind": "FR",
+      "title": "Detect unsupported semantics",
+      "statement": "Detect unsupported semantics, residual conditions, missing sources and evaluator errors; never default to permissive."
+    },
+    {
+      "id": "FR17",
+      "kind": "FR",
+      "title": "Classify transitions and paths",
+      "statement": "Classify transitions and paths within the supported scope."
+    },
+    {
+      "id": "FR18",
+      "kind": "FR",
+      "title": "Justify classifications",
+      "statement": "Justify each classification with evidence and rules."
+    },
+    {
+      "id": "FR36",
+      "kind": "FR",
+      "title": "Declare candidate path structure",
+      "statement": "Declare, for every candidate, the initial state, goal, ordered transitions and controllable parameters."
+    },
+    {
+      "id": "FR37",
+      "kind": "FR",
+      "title": "Versioned transition catalogue",
+      "statement": "Provide a versioned catalogue of transition families with preconditions, required data, limits and support status."
+    },
+    {
+      "id": "FR38",
+      "kind": "FR",
+      "title": "Produce verifiable artefacts",
+      "statement": "Produce automatically verifiable artefacts for every outcome: witness, certificate, residual conditions or blockers."
+    },
+    {
+      "id": "FR40",
+      "kind": "FR",
+      "title": "Declare bounds",
+      "statement": "Declare evaluation bounds; a breached bound yields ERROR or UNKNOWN, never a conclusive result."
+    },
+    {
+      "id": "NFR01",
+      "kind": "NFR",
+      "title": "Modularity",
+      "statement": "Modules with separated responsibilities and enforced import boundaries."
+    },
+    {
+      "id": "NFR02",
+      "kind": "NFR",
+      "title": "Independence from third-party schemas",
+      "statement": "Independence from the schemas and lifecycles of third-party security tools."
+    },
+    {
+      "id": "NFR03",
+      "kind": "NFR",
+      "title": "Reproducibility",
+      "statement": "Identical inputs, configuration and versions give identical results."
+    },
+    {
+      "id": "NFR04",
+      "kind": "NFR",
+      "title": "Traceable conclusions",
+      "statement": "Conclusions carry their provenance."
+    },
+    {
+      "id": "NFR05",
+      "kind": "NFR",
+      "title": "Explicit errors and incomplete results",
+      "statement": "Errors and incomplete results are explicit and structured."
+    },
+    {
+      "id": "NFR08",
+      "kind": "NFR",
+      "title": "Versioning",
+      "statement": "Dependencies, schemas, rules and fixtures are versioned."
+    },
+    {
+      "id": "NFR09",
+      "kind": "NFR",
+      "title": "Automated tests and CI",
+      "statement": "Automated tests run locally and in continuous integration."
+    },
+    {
+      "id": "NFR10",
+      "kind": "NFR",
+      "title": "Reproducible documentation",
+      "statement": "Documented commands reproduce the documented results."
+    },
+    {
+      "id": "NFR13",
+      "kind": "NFR",
+      "title": "Dependency and licence policy",
+      "statement": "A dependency and licence policy with traceable versions."
+    },
+    {
+      "id": "NFR14",
+      "kind": "NFR",
+      "title": "Versioned evaluator conformance suite",
+      "statement": "A versioned conformance suite for the IAM evaluator, re-run on every evaluator update."
+    },
+    {
+      "id": "SEC02",
+      "kind": "SEC",
+      "title": "No secrets in code or reports",
+      "statement": "No secret in source code, fixtures or reports."
+    },
+    {
+      "id": "SEC03",
+      "kind": "SEC",
+      "title": "Artefact integrity",
+      "statement": "Stored artefacts are content-addressed, never overwritten and checked for integrity on every read (integrity, not authentication)."
+    },
+    {
+      "id": "SEC04",
+      "kind": "SEC",
+      "title": "External input validation",
+      "statement": "All external input is validated."
+    },
+    {
+      "id": "SEC05",
+      "kind": "SEC",
+      "title": "Input limits and evaluator isolation",
+      "statement": "Limits on input size and structure; the IAM evaluator runs in a separate worker with memory, time, call and response limits, and a breach yields ERROR or UNKNOWN, never a decision."
+    },
+    {
+      "id": "SEC07",
+      "kind": "SEC",
+      "title": "No execution of modelled actions",
+      "statement": "No modelled action is executed; analysis is offline only."
+    },
+    {
+      "id": "SEC08",
+      "kind": "SEC",
+      "title": "Synthetic data only",
+      "statement": "Only synthetic input is accepted; no cloud access, credentials or cloud resources are used."
+    },
+    {
+      "id": "SEC10",
+      "kind": "SEC",
+      "title": "Protected supply chain",
+      "statement": "Pinned versions and integrity digests, SBOM, licence, vulnerability and signature checks, and secret scanning."
+    },
+    {
+      "id": "AC01",
+      "kind": "AC",
+      "title": "Synthetic fixture import",
+      "statement": "A supported synthetic fixture is imported end to end."
+    },
+    {
+      "id": "AC02",
+      "kind": "AC",
+      "title": "Path with a coherent witness",
+      "statement": "A path is reported with a coherent witness."
+    },
+    {
+      "id": "AC03",
+      "kind": "AC",
+      "title": "Conclusive denial within scope",
+      "statement": "A denial is concluded only within the supported scope."
+    },
+    {
+      "id": "AC05",
+      "kind": "AC",
+      "title": "Missing or stale evidence, evaluator errors",
+      "statement": "Missing or stale evidence and evaluator errors prevent a conclusive result."
+    },
+    {
+      "id": "AC08",
+      "kind": "AC",
+      "title": "Repeated runs",
+      "statement": "Repeated runs with fixed inputs and versions give identical results."
+    },
+    {
+      "id": "AC10",
+      "kind": "AC",
+      "title": "Hostile or malformed input",
+      "statement": "Hostile or malformed input is rejected without side effects."
+    },
+    {
+      "id": "AC12",
+      "kind": "AC",
+      "title": "Missing relevant Allow or Deny sources",
+      "statement": "Missing relevant Allow or Deny sources prevent a conclusive result."
+    },
+    {
+      "id": "AC15",
+      "kind": "AC",
+      "title": "Incomplete candidate or unsupported transition",
+      "statement": "An incomplete candidate or an unsupported transition is reported, never concluded."
+    }
+  ]
+}

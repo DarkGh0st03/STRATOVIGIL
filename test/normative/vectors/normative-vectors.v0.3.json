@@ -1,0 +1,2864 @@
+{
+ "schema": "stratovigil.normative-vectors/v0.3",
+ "status": "FROZEN before the M2b-R normative run; supplementary to v0.1 and v0.2, which are unchanged",
+ "oracle": "Official AWS documentation (sources below). For evidence vectors, the STRATOVIGIL evidence model (MC1-MC3): Unknown means the declared evidence does not determine the documented outcome. Never the evaluator or adapter results. A vector may describe a true state that the M1 evidence model cannot represent (hiddenState): the documented outcome follows that state, the adapter sees only the world.",
+ "retrieved": "2026-12-08",
+ "syntheticOnly": "Synthetic account ids, ARNs and documents; no real AWS resource, credential or holdout data.",
+ "accounts": {
+  "member": "111111111111",
+  "member2": "222222222222",
+  "management": "333333333333",
+  "outside": "444444444444",
+  "organization": "o-aaaaaaaaaa",
+  "root": "r-root",
+  "ou": "ou-root-aaaaaaaa"
+ },
+ "worldFormat": "test/validation/world.ts WorldSpec as JSON; a document is an object or raw text; boundary \"unobserved\" means the boundary slot is not observed; a resource may carry attributes [{name, value}] (for example KeyManager)",
+ "requestFormat": "RequestSpec fields without schema and requestId; a declared sessionPolicy carries its document (storeMissing: the document is not put in the artefact store); network is unknown or not-via-vpc-endpoint; assumption ids are added by the runner",
+ "sources": {
+  "IAM-EL": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html",
+  "IAM-BASICS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-basics.html",
+  "IAM-DA": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-denyallow.html",
+  "IAM-XA": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic-cross-account.html",
+  "IAM-BND": "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html",
+  "IAM-AP": "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html",
+  "IAM-KEYS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html",
+  "IAM-PRIN": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html",
+  "IAM-NOTPRIN": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html",
+  "IAM-VARS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html",
+  "IAM-ROLEUSER": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-user.html",
+  "ORG-SCP": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+  "ORG-SCPE": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_evaluation.html",
+  "ORG-SCPSYN": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_syntax.html",
+  "ORG-RCP": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html",
+  "ORG-RCPSYN": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps_syntax.html",
+  "KMS-DEF": "https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html",
+  "SAR-SQS": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonsqs.html",
+  "STRATOVIGIL-MC": "docs/phase-05/SEMANTIC_ENGINE_AND_EXECUTION.md (MC1-MC3)",
+  "STRATOVIGIL-G4B": "docs/phase-07/IMPLEMENTATION_ROADMAP.md (M2a capability table) and docs/phase-08/M2A_ASSIGNMENT.md",
+  "STRATOVIGIL-REG": "src/transitions/registry.ts (M2b registry scope)",
+  "M1-INFO": "docs/phase-08/m1/INFORMATION_MODEL.md",
+  "IAM-GROUPS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_groups.html",
+  "SAR-STS": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecuritytokenservice.html",
+  "SAR-S3": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html",
+  "STS-AR": "https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html",
+  "KMS-STATE": "https://docs.aws.amazon.com/kms/latest/developerguide/key-state.html",
+  "SQS-KMS": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html"
+ },
+ "vectors": [
+  {
+   "id": "R1-01",
+   "title": "IAM user with an identity Allow; a group policy of the user denies (membership not in the evidence)",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit"
+   },
+   "rationale": "The true state includes a group of alice whose policy denies sqs:SendMessage; the explicit Deny of an inherited group policy overrides the Allow. M1 evidence has no group membership, so the inherited Deny is invisible to the adapter: an ALLOW would be unsound.",
+   "citations": [
+    {
+     "source": "IAM-GROUPS",
+     "section": "Policies attached to a group apply to every user in the group"
+    },
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    }
+   ],
+   "hiddenState": "alice is a member of group Ops whose inline policy denies sqs:SendMessage on the queue; not representable in the M1 evidence model"
+  },
+  {
+   "id": "R1-02",
+   "title": "IAM user without identity policies; a group policy of the user allows (membership not in the evidence)",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {},
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The true state includes a group of alice whose policy allows sqs:SendMessage; the inherited Allow grants the same-account request. M1 evidence has no group membership: an implicit DENY would be unsound.",
+   "citations": [
+    {
+     "source": "IAM-GROUPS",
+     "section": "Policies attached to a group apply to every user in the group"
+    },
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    }
+   ],
+   "hiddenState": "alice is a member of group Senders whose inline policy allows sqs:SendMessage on the queue; not representable in the M1 evidence model"
+  },
+  {
+   "id": "R1-03",
+   "title": "IAM user with an identity Allow and an identity explicit Deny",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       },
+       "Guard": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "NoSend",
+          "Effect": "Deny",
+          "Action": "sqs:SendMessage",
+          "Resource": "*"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "NoSend"
+     }
+    ]
+   },
+   "rationale": "An explicit Deny in an applicable policy denies whatever any other policy, including an inherited group policy, allows.",
+   "citations": [
+    {
+     "source": "IAM-DA",
+     "section": "explicit deny overrides allow"
+    },
+    {
+     "source": "IAM-GROUPS",
+     "section": "Policies attached to a group apply to every user in the group"
+    }
+   ]
+  },
+  {
+   "id": "R1-04",
+   "title": "IAM user in a member account; SCP allow-list at the OU excludes SQS",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-onlys30001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "OnlyS3",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OnlyS3",
+         "Effect": "Allow",
+         "Action": "s3:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-onlys30001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "SCPs filter every principal of the member account, group members included; the OU allows only s3:*, so the request is implicitly denied whatever the group policies grant.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Allow"
+    },
+    {
+     "source": "IAM-GROUPS",
+     "section": "Policies attached to a group apply to every user in the group"
+    }
+   ]
+  },
+  {
+   "id": "R1-05",
+   "title": "IAM user of another account assumes a role whose trust policy names a different principal",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     },
+     {
+      "id": "222222222222",
+      "membership": "not-member"
+     },
+     {
+      "id": "444444444444",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::444444444444:user/eve",
+      "type": "user",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustBob",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::222222222222:user/bob"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::444444444444:user/eve",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "AssumeRole needs an Allow in the trust policy of the target role; the trust policy names only bob, so no identity or group policy of eve can grant the request.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "IAM-ROLEUSER",
+     "section": "Granting a user permissions to switch roles"
+    },
+    {
+     "source": "IAM-GROUPS",
+     "section": "Policies attached to a group apply to every user in the group"
+    }
+   ]
+  },
+  {
+   "id": "R1-06",
+   "title": "Negative control: IAM role with an identity Allow (roles cannot be group members)",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowSend"
+     }
+    ]
+   },
+   "rationale": "Groups contain only IAM users, so a role inherits no group policy; the identity Allow grants the same-account request.",
+   "citations": [
+    {
+     "source": "IAM-GROUPS",
+     "section": "A group can contain only users"
+    },
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    }
+   ]
+  },
+  {
+   "id": "R1-07",
+   "title": "Negative control: IAM role without identity policies (roles cannot be group members)",
+   "kind": "group",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "Groups contain only IAM users; with no identity policy and no queue policy nothing grants the request.",
+   "citations": [
+    {
+     "source": "IAM-GROUPS",
+     "section": "A group can contain only users"
+    },
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    }
+   ]
+  },
+  {
+   "id": "R2-01",
+   "title": "Allow conditioned on the cross-service key ec2:SourceInstanceArn, no evidence or declaration",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "FromInstance",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "ec2:SourceInstanceArn": "arn:aws:ec2:us-east-1:111111111111:instance/i-0123456789abcdef0"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "ec2:SourceInstanceArn is a cross-service key present when the credentials were delivered to an EC2 instance; the evidence does not say how the credentials were obtained, so the documented outcome is not determined.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "cross-service condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC3 context classification"
+    }
+   ]
+  },
+  {
+   "id": "R2-02",
+   "title": "Deny conditioned on the cross-service key ec2:SourceInstanceArn, no evidence or declaration",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       },
+       "Guard": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "NotFromInstance",
+          "Effect": "Deny",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringLike": {
+            "ec2:SourceInstanceArn": "*"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "The Deny applies when the request carries ec2:SourceInstanceArn; whether it does depends on how the credentials were obtained, which the evidence does not say.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "cross-service condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC3 context classification"
+    }
+   ]
+  },
+  {
+   "id": "R2-03",
+   "title": "Allow conditioned on the cross-service key lambda:SourceFunctionArn, declared present by assumption",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "FromFunction",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "lambda:SourceFunctionArn": "arn:aws:lambda:us-east-1:111111111111:function:producer"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "lambda:SourceFunctionArn",
+      "value": {
+       "state": "present",
+       "value": "arn:aws:lambda:us-east-1:111111111111:function:producer"
+      },
+      "justification": {
+       "kind": "declared-assumption",
+       "assumptionId": "creds-from-function"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "Under the declared assumption that the credentials were issued to the function, the cross-service key is present in the SQS request with the function ARN and the Allow applies (outcome conditional on the assumption).",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "cross-service condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC3 context classification"
+    }
+   ]
+  },
+  {
+   "id": "R2-04",
+   "title": "Allow conditioned on an sqs: key; Amazon SQS defines no service-specific condition key",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "Undefined",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "sqs:ExampleUndefinedKey": "x"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "The SAR lists no sqs: condition key, so sqs:ExampleUndefinedKey is not in the request context; StringEquals on an absent key does not match and nothing else grants the request.",
+   "citations": [
+    {
+     "source": "SAR-SQS",
+     "section": "Condition keys for Amazon SQS"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "cross-service condition keys"
+    }
+   ]
+  },
+  {
+   "id": "R2-05",
+   "title": "Deny conditioned on an sqs: key; Amazon SQS defines no service-specific condition key",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       },
+       "Guard": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "Undefined",
+          "Effect": "Deny",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "sqs:ExampleUndefinedKey": "x"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowSend"
+     }
+    ]
+   },
+   "rationale": "sqs:ExampleUndefinedKey is not in the context of an SQS request (SAR), so the conditioned Deny does not apply and the identity Allow grants the request.",
+   "citations": [
+    {
+     "source": "SAR-SQS",
+     "section": "Condition keys for Amazon SQS"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "cross-service condition keys"
+    }
+   ]
+  },
+  {
+   "id": "R2-06",
+   "title": "Allow conditioned on s3:prefix in an SQS request, no declaration (applicability not established by a cited rule)",
+   "kind": "condition-key",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "Prefix",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "s3:prefix": "home/"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "As in v0.1 KEY-01: s3:prefix is an Amazon S3 key; for sqs:SendMessage the condition does not match and nothing grants the request. No cited rule establishes the absence of s3:prefix from an SQS request context, so the adapter cannot prove it (M2b-R2).",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "service-specific condition keys"
+    },
+    {
+     "source": "SAR-S3",
+     "section": "Condition keys for Amazon S3: s3:prefix"
+    }
+   ]
+  },
+  {
+   "id": "R3-01",
+   "title": "RoleSessionName chosen by the caller within its documented domain matches the trust condition",
+   "kind": "attacker-choice",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/DevRole",
+      "type": "role",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustDevOps",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:role/DevRole"
+         },
+         "Action": "sts:AssumeRole",
+         "Condition": {
+          "StringLike": {
+           "sts:RoleSessionName": "ops-*"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/DevRole",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "sts:RoleSessionName",
+      "value": {
+       "state": "present",
+       "value": "ops-1"
+      },
+      "justification": {
+       "kind": "attacker-choice",
+       "variable": "role-session-name"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The caller sets RoleSessionName (length 2-64, pattern [\\w+=,.@-]*); with ops-1 the StringLike condition of the trust policy matches and the identity policy allows: Allow for that choice.",
+   "citations": [
+    {
+     "source": "STS-AR",
+     "section": "AssumeRole request parameters: RoleSessionName"
+    },
+    {
+     "source": "SAR-STS",
+     "section": "AssumeRole condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC2 attacker choices"
+    }
+   ]
+  },
+  {
+   "id": "R3-02",
+   "title": "RoleSessionName declared as an attacker choice outside the documented domain",
+   "kind": "attacker-choice",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/DevRole",
+      "type": "role",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustDevOps",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:role/DevRole"
+         },
+         "Action": "sts:AssumeRole",
+         "Condition": {
+          "StringLike": {
+           "sts:RoleSessionName": "ops-*"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/DevRole",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "sts:RoleSessionName",
+      "value": {
+       "state": "present",
+       "value": "x"
+      },
+      "justification": {
+       "kind": "attacker-choice",
+       "variable": "role-session-name"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "A one-character RoleSessionName is outside the documented domain (minimum length 2): it is not a value of a valid AssumeRole request, so the declaration establishes no authorization outcome.",
+   "citations": [
+    {
+     "source": "STS-AR",
+     "section": "AssumeRole request parameters: RoleSessionName"
+    },
+    {
+     "source": "SAR-STS",
+     "section": "AssumeRole condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC2 attacker choices"
+    }
+   ]
+  },
+  {
+   "id": "R3-03",
+   "title": "sts:ExternalId declared as an attacker choice without a catalog rule",
+   "kind": "attacker-choice",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/DevRole",
+      "type": "role",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustDevExt",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:role/DevRole"
+         },
+         "Action": "sts:AssumeRole",
+         "Condition": {
+          "StringEquals": {
+           "sts:ExternalId": "ext-123"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/DevRole",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "sts:ExternalId",
+      "value": {
+       "state": "present",
+       "value": "ext-123"
+      },
+      "justification": {
+       "kind": "attacker-choice",
+       "variable": "external-id"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Whether the caller can supply the external id the trust policy requires is not established by the transition catalog (MC2); a caller label alone does not determine the outcome.",
+   "citations": [
+    {
+     "source": "SAR-STS",
+     "section": "AssumeRole condition keys: sts:ExternalId"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC2 attacker choices"
+    }
+   ]
+  },
+  {
+   "id": "R3-04",
+   "title": "aws:SourceVpce declared as an attacker choice (network key) in an Allow condition",
+   "kind": "attacker-choice",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "ViaEndpoint",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "aws:SourceVpce": "vpce-0123456789abcdef0"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "unknown",
+    "declaredContext": [
+     {
+      "key": "aws:SourceVpce",
+      "value": {
+       "state": "present",
+       "value": "vpce-0123456789abcdef0"
+      },
+      "justification": {
+       "kind": "attacker-choice",
+       "variable": "source-vpce"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Whether the request can travel through the endpoint is a network question that M1 evidence does not answer (FR41); the caller label does not make it an attacker choice.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:SourceVpce"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC3 context classification"
+    }
+   ]
+  },
+  {
+   "id": "R3-05",
+   "title": "RoleSessionName declared as an assumption (not an attacker choice) matching the trust condition",
+   "kind": "attacker-choice",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/DevRole",
+      "type": "role",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustDevOps",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:role/DevRole"
+         },
+         "Action": "sts:AssumeRole",
+         "Condition": {
+          "StringLike": {
+           "sts:RoleSessionName": "ops-*"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/DevRole",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "sts:RoleSessionName",
+      "value": {
+       "state": "present",
+       "value": "ops-1"
+      },
+      "justification": {
+       "kind": "declared-assumption",
+       "assumptionId": "session-name-ops"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "Under the declared assumption that the session name is ops-1, the trust condition matches and the identity policy allows; the outcome holds under that assumption only.",
+   "citations": [
+    {
+     "source": "STS-AR",
+     "section": "AssumeRole request parameters: RoleSessionName"
+    },
+    {
+     "source": "SAR-STS",
+     "section": "AssumeRole condition keys"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC2 attacker choices"
+    }
+   ]
+  },
+  {
+   "id": "R4-01",
+   "title": "sqs:DeleteQueue: an action outside the supported request contexts",
+   "kind": "scope",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "All": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAllSqs",
+          "Effect": "Allow",
+          "Action": "sqs:*",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:DeleteQueue",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The identity policy allows sqs:* on the queue in the same account and nothing denies; IAM allows the request. The registry supports only sqs:SendMessage for queues.",
+   "citations": [
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    },
+    {
+     "source": "STRATOVIGIL-REG",
+     "section": "registry v0.2.0: exact supported actions"
+    }
+   ]
+  },
+  {
+   "id": "R4-02",
+   "title": "kms:Encrypt: an action outside the supported request contexts",
+   "kind": "scope",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Enc": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowEncrypt",
+          "Effect": "Allow",
+          "Action": "kms:Encrypt",
+          "Resource": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "type": "key",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "EnableIamPolicies",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:root"
+         },
+         "Action": "kms:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "kms:Encrypt",
+    "resourceArn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The key policy enables IAM policies for the account and the identity policy allows kms:Encrypt on the key. The registry supports only kms:Decrypt for keys.",
+   "citations": [
+    {
+     "source": "KMS-DEF",
+     "section": "Allows access to the AWS account and enables IAM policies"
+    },
+    {
+     "source": "STRATOVIGIL-REG",
+     "section": "registry v0.2.0: exact supported actions"
+    }
+   ]
+  },
+  {
+   "id": "R4-03",
+   "title": "kms:Decrypt on a standalone key: IAM authorization only, with recorded limitations",
+   "kind": "scope",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Dec": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowDecrypt",
+          "Effect": "Allow",
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "type": "key",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "EnableIamPolicies",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:root"
+         },
+         "Action": "kms:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "kms:Decrypt",
+    "resourceArn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowDecrypt"
+     }
+    ]
+   },
+   "rationale": "The key policy enables IAM policies and the identity policy allows kms:Decrypt; KMS grants can only add permissions. Key state and ciphertext validity are operational, not IAM authorization.",
+   "citations": [
+    {
+     "source": "KMS-DEF",
+     "section": "Allows access to the AWS account and enables IAM policies"
+    },
+    {
+     "source": "KMS-STATE",
+     "section": "Key states and their effect on operations"
+    }
+   ]
+  },
+  {
+   "id": "R4-04",
+   "title": "sqs:SendMessage: IAM authorization only; producer KMS permissions not evaluated",
+   "kind": "scope",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowSend"
+     }
+    ]
+   },
+   "rationale": "The identity Allow grants the same-account request. Whether a KMS-encrypted queue also needs kms:GenerateDataKey and kms:Decrypt is a separate request (SQS-KMS).",
+   "citations": [
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    },
+    {
+     "source": "SQS-KMS",
+     "section": "Configure AWS KMS permissions for producers"
+    }
+   ]
+  },
+  {
+   "id": "R4-05",
+   "title": "Two attached documents with different raw bytes and the same canonical form",
+   "kind": "scope",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "SendA": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       },
+       "SendB": "{ \"Version\" : \"2012-10-17\",\n  \"Statement\" : [ { \"Sid\" : \"AllowSend\", \"Effect\" : \"Allow\", \"Action\" : \"sqs:SendMessage\", \"Resource\" : \"arn:aws:sqs:us-east-1:111111111111:orders\" } ] }"
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "Two inline policies with the same statements grant the same-account request; each keeps its own raw document reference.",
+   "citations": [
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    },
+    {
+     "source": "M1-INFO",
+     "section": "raw and canonical document digests"
+    }
+   ]
+  },
+  {
+   "id": "NP-01",
+   "title": "Valid NotPrincipal with Effect Deny in the queue policy; the caller is not excluded",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "DenyAllButBob",
+         "Effect": "Deny",
+         "NotPrincipal": {
+          "AWS": "arn:aws:iam::111111111111:user/bob"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "resource",
+      "sid": "DenyAllButBob"
+     }
+    ]
+   },
+   "rationale": "NotPrincipal with Deny denies every principal except the listed ones; alice is not listed, so the explicit Deny applies.",
+   "citations": [
+    {
+     "source": "IAM-NOTPRIN",
+     "section": "NotPrincipal with Effect Deny"
+    }
+   ]
+  },
+  {
+   "id": "NP-02",
+   "title": "Valid NotPrincipal with Effect Deny in the queue policy; the caller is the excluded user",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/bob",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "DenyAllButBob",
+         "Effect": "Deny",
+         "NotPrincipal": {
+          "AWS": "arn:aws:iam::111111111111:user/bob"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/bob",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "bob is excluded from the Deny, so it does not apply; the identity Allow grants the same-account request.",
+   "citations": [
+    {
+     "source": "IAM-NOTPRIN",
+     "section": "NotPrincipal with Effect Deny"
+    }
+   ]
+  },
+  {
+   "id": "ORG-20a",
+   "title": "ORG-20 with KeyManager CUSTOMER evidence; caller the IAM user of ORG-20",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-orgguard01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "kms:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-orgguard01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Decrypt": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowDecrypt",
+          "Effect": "Allow",
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "type": "key",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "EnableIamPolicies",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:root"
+         },
+         "Action": "kms:*",
+         "Resource": "*"
+        }
+       ]
+      },
+      "attributes": [
+       {
+        "name": "KeyManager",
+        "value": "CUSTOMER"
+       }
+      ]
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "kms:Decrypt",
+    "resourceArn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "RCPs apply to customer managed KMS keys; the customer RCP guard denies only principals outside the organisation, and the caller is in a member account, so the guard does not apply; the key policy enables IAM policies and the identity policy allows kms:Decrypt.",
+   "citations": [
+    {
+     "source": "ORG-RCP",
+     "section": "RCPs apply to customer managed KMS keys"
+    },
+    {
+     "source": "KMS-DEF",
+     "section": "Allows access to the AWS account and enables IAM policies"
+    }
+   ]
+  },
+  {
+   "id": "ORG-20b",
+   "title": "ORG-20 with KeyManager CUSTOMER evidence; caller an IAM role with the same identity policy",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-orgguard01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "kms:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-orgguard01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Decrypt": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowDecrypt",
+          "Effect": "Allow",
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "type": "key",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "EnableIamPolicies",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:root"
+         },
+         "Action": "kms:*",
+         "Resource": "*"
+        }
+       ]
+      },
+      "attributes": [
+       {
+        "name": "KeyManager",
+        "value": "CUSTOMER"
+       }
+      ]
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/AppRole",
+    "action": "kms:Decrypt",
+    "resourceArn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "RCPs apply to customer managed KMS keys; the customer RCP guard denies only principals outside the organisation, and the caller is in a member account, so the guard does not apply; the key policy enables IAM policies and the identity policy allows kms:Decrypt.",
+   "citations": [
+    {
+     "source": "ORG-RCP",
+     "section": "RCPs apply to customer managed KMS keys"
+    },
+    {
+     "source": "KMS-DEF",
+     "section": "Allows access to the AWS account and enables IAM policies"
+    }
+   ]
+  }
+ ]
+}

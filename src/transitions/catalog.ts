@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Transition catalog seed (M2b.1; FR11, FR37, 5.3).
+ *
+ * Declares the six FR37 families with their inputs, preconditions, required
+ * evidence, request contexts and unsupported markers. M2b implements no
+ * transition effect and no path classification: every family records its
+ * effects as not implemented. AssumeRole is the priority family for M3; its
+ * request context (sts:AssumeRole on the target role) is resolvable and
+ * evaluable now. A family or input marked unsupported yields UNKNOWN with a
+ * blocker when it is relevant; nothing here is a fake implementation.
+ *
+ * Shared with the future verifier (declared TCB). Defensive analysis only:
+ * no family describes an operation to execute.
+ */
+import type { EvidenceClass } from '../domain/index.js';
+import type { Citation } from './sources.js';
+
+export const CATALOG_VERSION = '0.2.0';
+
+export type FamilyStatus =
+  /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
+  | 'request-context'
+  /** Declared only: no request context, no effect; any use is UNKNOWN. */
+  | 'unsupported';
+
+export interface FamilyInput {
+  readonly name: string;
+  /** How the value is classified when it reaches the context builder (MC2). */
+  readonly classification: 'D' | 'A' | 'V' | 'U';
+  readonly note: string;
+}
+
+export interface TransitionFamily {
+  readonly familyId: string;
+  readonly version: string;
+  readonly title: string;
+  readonly status: FamilyStatus;
+  readonly inputs: readonly FamilyInput[];
+  readonly preconditions: readonly string[];
+  readonly requiredEvidence: readonly EvidenceClass[];
+  /** Registry entries whose request contexts the family needs. */
+  readonly requestContexts: readonly { readonly registryEntry: string; readonly action: string; readonly resource: string }[];
+  readonly effects: { readonly state: 'not-implemented'; readonly plannedIn: string };
+  readonly unsupported: readonly string[];
+  readonly citations: readonly Citation[];
+}
+
+const PRINCIPAL_EVIDENCE: readonly EvidenceClass[] = [
+  'principal',
+  'identity-inline',
+  'identity-managed-attachment',
+  'managed-policy',
+  'permissions-boundary',
+  'slot-listing',
+  'account-membership',
+  'organization',
+  'organizational-unit',
+  'scp-attachment',
+  'rcp-attachment',
+  'org-policy',
+];
+
+export const CATALOG: readonly TransitionFamily[] = Object.freeze([
+  {
+    familyId: 'assume-role',
+    version: '0.1.0',
+    title: 'AssumeRole: a principal obtains a session of a role',
+    status: 'request-context',
+    inputs: [
+      { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity in the snapshot' },
+      { name: 'target role ARN', classification: 'D', note: 'must resolve to a current role with a known trust policy slot' },
+      { name: 'role session name', classification: 'A', note: 'the RoleSessionName request parameter; A only through the attacker-choice rule assume-role/role-session-name and within its documented domain' },
+      { name: 'session policy', classification: 'A', note: 'optional; declared with the request (none, a document, or unknown)' },
+      { name: 'external id, source identity, session tags, MFA', classification: 'U', note: 'not modelled: U unless declared' },
+    ],
+    preconditions: [
+      'caller principal exists at the analysis time (current identity)',
+      'target role exists at the analysis time (current identity)',
+      'sts:AssumeRole on the target role ARN is authorised: trust policy, identity policies, boundary, session policy, SCPs, RCPs, endpoint policy',
+    ],
+    requiredEvidence: [...PRINCIPAL_EVIDENCE, 'trust-policy'],
+    requestContexts: [{ registryEntry: 'sts-assume-role', action: 'sts:AssumeRole', resource: 'target role ARN' }],
+    effects: { state: 'not-implemented', plannedIn: 'M3 (session identity state), M4 (general effects)' },
+    unsupported: ['sts:TagSession and session tags', 'sts:SetSourceIdentity', 'role chaining limits and session duration', 'web identity and SAML federation'],
+    citations: [
+      { source: 'IAM-ROLEUSER', section: 'Granting a user permissions to switch roles' },
+      { source: 'IAM-XA', section: 'Cross-account policy evaluation logic' },
+    ],
+  },
+  {
+    familyId: 'pass-role-run-instances',
+    version: '0.1.0',
+    title: 'iam:PassRole with ec2:RunInstances',
+    status: 'unsupported',
+    inputs: [],
+    preconditions: [],
+    requiredEvidence: [...PRINCIPAL_EVIDENCE, 'resource'],
+    requestContexts: [],
+    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    unsupported: ['no registry entry for iam:PassRole or ec2:RunInstances in v0.1'],
+    citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
+  },
+  {
+    familyId: 'instance-credentials',
+    version: '0.1.0',
+    title: 'Use of the instance profile credentials as a modelled identity state',
+    status: 'unsupported',
+    inputs: [],
+    preconditions: [],
+    requiredEvidence: ['resource', 'session'],
+    requestContexts: [],
+    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    unsupported: ['identity state transitions are not implemented'],
+    citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
+  },
+  {
+    familyId: 's3-get-object',
+    version: '0.1.0',
+    title: 's3:GetObject on an object',
+    status: 'request-context',
+    inputs: [
+      { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity' },
+      { name: 'object ARN', classification: 'D', note: 'the bucket must resolve to a current resource' },
+    ],
+    preconditions: ['bucket exists at the analysis time', 's3:GetObject on the object ARN is authorised'],
+    requiredEvidence: [...PRINCIPAL_EVIDENCE, 'resource', 'resource-policy'],
+    requestContexts: [{ registryEntry: 's3', action: 's3:GetObject', resource: 'object ARN' }],
+    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    unsupported: ['ACLs, Block Public Access and access points are not modelled: only a robust explicit Deny can conclude'],
+    citations: [{ source: 'S3-ACL', section: 'ACL overview' }, { source: 'S3-BPA', section: 'Block Public Access' }],
+  },
+  {
+    familyId: 'iam-policy-modification',
+    version: '0.1.0',
+    title: 'Modification of a relevant IAM policy',
+    status: 'unsupported',
+    inputs: [],
+    preconditions: [],
+    requiredEvidence: PRINCIPAL_EVIDENCE,
+    requestContexts: [],
+    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    unsupported: ['no registry entry for IAM write actions in v0.1; slot effects (MC6) are M4'],
+    citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
+  },
+  {
+    familyId: 'boundary-removal',
+    version: '0.1.0',
+    title: 'Removal of a permissions boundary',
+    status: 'unsupported',
+    inputs: [],
+    preconditions: [],
+    requiredEvidence: PRINCIPAL_EVIDENCE,
+    requestContexts: [],
+    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    unsupported: ['no registry entry for iam:DeleteRolePermissionsBoundary or iam:DeleteUserPermissionsBoundary in v0.1'],
+    citations: [{ source: 'IAM-BND', section: 'Permissions boundaries' }],
+  },
+] satisfies readonly TransitionFamily[]);
+
+export function familyById(familyId: string): TransitionFamily | null {
+  return CATALOG.find((f) => f.familyId === familyId) ?? null;
+}
+
+/**
+ * Attacker-choice rules (M2b-R3; MC2, MC3). A declared attacker choice for a
+ * context key becomes A only when a rule here admits that key for the
+ * request context and the declared value is in the rule's documented domain.
+ * Any other declared choice stays U with a blocker: it is neither promoted to
+ * A nor turned into an environmental variable V. The rules describe request
+ * parameters the caller supplies; they do not explore choices (M4).
+ */
+export interface AttackerChoiceRule {
+  readonly ruleId: string;
+  readonly familyId: string;
+  readonly registryEntry: string;
+  /** Exact action (case-insensitive). */
+  readonly action: string;
+  /** Condition key (case-insensitive) whose value the request parameter sets. */
+  readonly key: string;
+  readonly parameter: string;
+  /** Documented value domain: one string within the length bounds matching the pattern. */
+  readonly domain: { readonly minLength: number; readonly maxLength: number; readonly pattern: string };
+  readonly citations: readonly Citation[];
+}
+
+export const ATTACKER_CHOICE_RULES: readonly AttackerChoiceRule[] = Object.freeze([
+  {
+    ruleId: 'assume-role/role-session-name',
+    familyId: 'assume-role',
+    registryEntry: 'sts-assume-role',
+    action: 'sts:AssumeRole',
+    key: 'sts:RoleSessionName',
+    parameter: 'RoleSessionName',
+    domain: { minLength: 2, maxLength: 64, pattern: String.raw`^[\w+=,.@-]*$` },
+    citations: [
+      { source: 'STS-AR', section: String.raw`RoleSessionName: length 2 to 64, pattern [\w+=,.@-]*` },
+      { source: 'SAR-STS', section: 'AssumeRole condition keys: sts:RoleSessionName' },
+    ],
+  },
+] satisfies readonly AttackerChoiceRule[]);
+
+/** The rule admitting an attacker choice of `key` in this request context, or null. */
+export function attackerChoiceRule(key: string, registryEntry: string | null, action: string): AttackerChoiceRule | null {
+  return ATTACKER_CHOICE_RULES.find((r) => r.registryEntry === registryEntry && r.action.toLowerCase() === action.toLowerCase() && r.key.toLowerCase() === key.toLowerCase()) ?? null;
+}
+
+/** Whether a declared value is one string in the rule's documented domain. */
+export function inChoiceDomain(rule: AttackerChoiceRule, value: string | readonly string[]): boolean {
+  if (typeof value !== 'string') return false;
+  return value.length >= rule.domain.minLength && value.length <= rule.domain.maxLength && new RegExp(rule.domain.pattern, 'u').test(value);
+}

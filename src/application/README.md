@@ -1,0 +1,11 @@
+# Module `application`
+
+**Status (M1d):** implemented: CLI shell (`--version`, `--help`) and `ingest`: offline ingestion of a synthetic fixture into a content-addressed workspace (`ingest.ts`), with the semantic configuration and its digest (`semantic-config.ts`, ST11 initial). Exit codes: 0 run published; 64 usage or unsupported command (`validate`, `verify`, `report`, `gate`, `bench`, `score` are still not implemented); 65 input rejected, no run published; 74 artefact store failure, no run published. No command produces an authorisation verdict in M1.
+
+**Responsibility:** Composition root and CLI. The only module that may depend on every other module.
+
+**Planned in:** M0 (shell); M1+ (commands).
+
+Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
+
+**IAM group evidence extension (v0.2):** `access-review.ts`, command `access-review --fixture <dir> --config <file> [--output summary|evidence]`: read-only normalisation of a synthetic group evidence bundle and its access review summary; writes nothing and publishes no run. See `docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md`.

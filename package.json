@@ -1,0 +1,44 @@
+{
+  "name": "stratovigil",
+  "version": "0.0.0",
+  "private": true,
+  "description": "STRATOVIGIL: offline, evidence-aware semantic validation of AWS attack-path candidates (v0.1 under construction).",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=26.14.0 <27",
+    "npm": ">=11.21.3 <12"
+  },
+  "packageManager": "npm@11.21.3",
+  "scripts": {
+    "check:toolchain": "node tools/toolchain/check-toolchain.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "test:mutation-corpus": "vitest run test/verification",
+    "test:conformance": "vitest run test/conformance",
+    "check:boundaries": "node tools/architecture/check-boundaries.mjs",
+    "check:licences": "node tools/supply-chain/check-licences.mjs",
+    "check:audit": "npm audit --audit-level=high",
+    "check:traceability": "vitest run test/traceability",
+    "sbom": "npm sbom --package-lock-only --sbom-format cyclonedx --sbom-type application",
+    "demo:ingest": "npm run build && node dist/application/main.js ingest --fixture test/fixtures/m1/basic --config test/fixtures/m1/basic/ingest-config.json --candidates test/fixtures/m1/basic/candidates.json --workspace .stratovigil/demo",
+    "demo:m3": "npm run build && node tools/demo/m3-demo.mjs",
+    "measure:m1": "node tools/evidence/m1-resources.mjs",
+    "verify": "npm run check:toolchain && npm run lint && npm run typecheck && npm run build && npm run test && npm run check:boundaries && npm run check:licences"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "fast-check": "4.11.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@actsecurity/iam-simulate": "0.1.214",
+    "zod": "4.6.7"
+  }
+}

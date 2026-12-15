@@ -1,0 +1,7083 @@
+{
+ "schema": "stratovigil.normative-vectors/v0.2",
+ "status": "FROZEN before the production normative run of M2b.4",
+ "oracle": "Official AWS documentation (sources below). For evidence vectors, the STRATOVIGIL evidence model (MC1-MC3): Unknown means the declared evidence does not determine the documented outcome. Never the evaluator or adapter results.",
+ "retrieved": "2026-12-08",
+ "syntheticOnly": "Synthetic account ids, ARNs and documents; no real AWS resource, credential or holdout data.",
+ "accounts": {
+  "member": "111111111111",
+  "member2": "222222222222",
+  "management": "333333333333",
+  "outside": "444444444444",
+  "organization": "o-aaaaaaaaaa",
+  "root": "r-root",
+  "ou": "ou-root-aaaaaaaa"
+ },
+ "worldFormat": "test/validation/world.ts WorldSpec as JSON; a document is an object or raw text; boundary \"unobserved\" means the boundary slot is not observed",
+ "requestFormat": "RequestSpec fields without schema and requestId; a declared sessionPolicy carries its document (storeMissing: the document is not put in the artefact store); network is unknown or not-via-vpc-endpoint; assumption ids are added by the runner",
+ "faults": "timeout, crash, exit, malformed-response, oversize-response: the request runs against a test worker that fails this way",
+ "sources": {
+  "IAM-EL": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html",
+  "IAM-BASICS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-basics.html",
+  "IAM-DA": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-denyallow.html",
+  "IAM-XA": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic-cross-account.html",
+  "IAM-BND": "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html",
+  "IAM-AP": "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html",
+  "IAM-KEYS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html",
+  "IAM-PRIN": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html",
+  "IAM-NOTPRIN": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html",
+  "IAM-VARS": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html",
+  "IAM-ROLEUSER": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-user.html",
+  "ORG-SCP": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+  "ORG-SCPE": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_evaluation.html",
+  "ORG-SCPSYN": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_syntax.html",
+  "ORG-RCP": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html",
+  "ORG-RCPSYN": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps_syntax.html",
+  "KMS-DEF": "https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html",
+  "SAR-SQS": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonsqs.html",
+  "STRATOVIGIL-MC": "docs/phase-05/SEMANTIC_ENGINE_AND_EXECUTION.md (MC1-MC3)",
+  "STRATOVIGIL-G4B": "docs/phase-07/IMPLEMENTATION_ROADMAP.md (M2a capability table) and docs/phase-08/M2A_ASSIGNMENT.md",
+  "STRATOVIGIL-REG": "src/transitions/registry.ts (M2b registry scope)",
+  "M1-INFO": "docs/phase-08/m1/INFORMATION_MODEL.md"
+ },
+ "vectors": [
+  {
+   "id": "ORG-01",
+   "title": "Member account, FullAWSAccess SCP and AWS managed RCP at every level, identity Allow",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowSend"
+     }
+    ]
+   },
+   "rationale": "FullAWSAccess at root, OU and account allows every action through SCP evaluation, RCPFullAWSAccess lets every request pass RCP evaluation, and the identity policy grants the same-account request.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Allow"
+    },
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Elements summary"
+    },
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    }
+   ]
+  },
+  {
+   "id": "ORG-02",
+   "title": "SCP Deny on sqs:* attached to the OU of a member account",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-denysqs0001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "DenySqs",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoSqs",
+         "Effect": "Deny",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-denysqs0001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "scp",
+      "sid": "NoSqs"
+     }
+    ]
+   },
+   "rationale": "An explicit Deny in an SCP attached to an OU above the member account applies to its principals and overrides any Allow.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Deny"
+    },
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    }
+   ]
+  },
+  {
+   "id": "ORG-03",
+   "title": "SCP allow-list at the OU (only s3:*), FullAWSAccess removed from the OU",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-onlys30001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "OnlyS3",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OnlyS3",
+         "Effect": "Allow",
+         "Action": "s3:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-onlys30001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "Every level from the root to the account must allow the action; the OU allows only s3:*, so sqs:SendMessage is implicitly denied by SCP evaluation.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Allow"
+    }
+   ]
+  },
+  {
+   "id": "ORG-04",
+   "title": "Management account principal with an SCP Deny attached at the root and at the management account",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-denysqs0001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "DenySqs",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoSqs",
+         "Effect": "Deny",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-denysqs0001"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-denysqs0001"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::333333333333:user/admin",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "*"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:333333333333:orders",
+      "type": "queue",
+      "account": "333333333333",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::333333333333:user/admin",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:333333333333:orders",
+    "resourceAccountId": "333333333333",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "SCPs affect only member accounts; users and roles in the management account are not restricted by SCPs.",
+   "citations": [
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    },
+    {
+     "source": "ORG-SCP",
+     "section": "Tasks and entities not restricted by SCPs"
+    }
+   ]
+  },
+  {
+   "id": "ORG-05",
+   "title": "Service-linked role in a member account with an SCP Deny on sqs:* attached to the account",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-denysqs0001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "DenySqs",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoSqs",
+         "Effect": "Deny",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-denysqs0001"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/aws-service-role/sqs.amazonaws.com/AWSServiceRoleForExampleQueues",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "sqs.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:role/aws-service-role/sqs.amazonaws.com/AWSServiceRoleForExampleQueues",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "SCPs do not affect service-linked roles; the identity policy of the role grants the same-account request. Synthetic role name and path.",
+   "citations": [
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    },
+    {
+     "source": "ORG-SCP",
+     "section": "Tasks and entities not restricted by SCPs"
+    }
+   ]
+  },
+  {
+   "id": "ORG-06",
+   "title": "Unknown organisation membership of the principal account",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "unknown"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Whether SCPs and RCPs apply depends on membership; with membership not evidenced the declared evidence does not determine the outcome (MC1, P3).",
+   "citations": [
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "ORG-07",
+   "title": "SCP attachment listing of the account truncated (unresolved attachments)",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ],
+      "listing": "truncated"
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "An attachment listing that is not complete may hide a Deny SCP or a missing Allow; the outcome is not determined by the evidence.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Deny"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "ORG-08",
+   "title": "SCP attached to the OU whose document is missing from the evidence",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-missing001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "Missing",
+      "awsManaged": false,
+      "doc": null
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-missing001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "A missing policy document is never an empty policy: it may contain a Deny.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Deny"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "ORG-09",
+   "title": "Organisation policy-type status listing incomplete (SCP status unknown)",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "unknown",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Whether SCPs are enabled is not evidenced, so SCP applicability is undetermined.",
+   "citations": [
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "ORG-10",
+   "title": "Customer RCP denies principals outside the organisation; external principal granted by the queue policy",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "444444444444",
+      "membership": "not-member"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-orgguard01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-orgguard01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::444444444444:user/eve",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "Grant",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::444444444444:user/eve"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::444444444444:user/eve",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "rcp",
+      "sid": "OrgOnly"
+     }
+    ]
+   },
+   "rationale": "aws:PrincipalOrgID is included only when the principal belongs to an organisation; for the external principal it is absent, so StringNotEqualsIfExists matches and the RCP Deny applies to the SQS resource in the member account.",
+   "citations": [
+    {
+     "source": "ORG-RCP",
+     "section": "RCP effects on permissions"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalOrgID"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "IfExists note in the introduction"
+    }
+   ]
+  },
+  {
+   "id": "ORG-11",
+   "title": "Same customer RCP; principal from another member account of the same organisation",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-orgguard01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-orgguard01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "Grant",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::222222222222:user/bob"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The principal belongs to the organisation, so aws:PrincipalOrgID equals the organisation id and the RCP Deny does not apply; the cross-account request is allowed by both the identity policy and the queue policy.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalOrgID"
+    },
+    {
+     "source": "ORG-RCP",
+     "section": "RCP effects on permissions"
+    }
+   ]
+  },
+  {
+   "id": "ORG-12",
+   "title": "Queue policy shares with the organisation through aws:PrincipalOrgID; member principal",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgShare",
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+         "Condition": {
+          "StringEquals": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The member principal has aws:PrincipalOrgID equal to the organisation id, so the resource policy grants the cross-account request together with the identity policy.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalOrgID"
+    }
+   ]
+  },
+  {
+   "id": "ORG-13",
+   "title": "Same organisation-shared queue policy; principal outside any organisation",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "444444444444",
+      "membership": "not-member"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::444444444444:user/eve",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgShare",
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+         "Condition": {
+          "StringEquals": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::444444444444:user/eve",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "aws:PrincipalOrgID is absent for a principal outside any organisation, so the StringEquals condition does not match; without a resource-policy grant a cross-account request is implicitly denied.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalOrgID"
+    }
+   ]
+  },
+  {
+   "id": "ORG-14",
+   "title": "Customer RCP named RCPFullAWSAccess that contains an Allow statement",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-customer01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-customer01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "Allow is supported only in the AWS managed RCPFullAWSAccess; a customer RCP must use Deny. The same name does not make a customer policy AWS managed, so this customer policy is invalid.",
+   "citations": [
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Elements summary"
+    },
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Effect element"
+    }
+   ]
+  },
+  {
+   "id": "ORG-15",
+   "title": "Customer RCP named RCPFullAWSAccess with a valid Deny on sqs:*",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-customer02",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoSqs",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-customer02"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "rcp",
+      "sid": "NoSqs"
+     }
+    ]
+   },
+   "rationale": "A customer policy with the AWS managed name is still a customer RCP; its Deny applies to SQS resources in the member account.",
+   "citations": [
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Elements summary"
+    },
+    {
+     "source": "ORG-RCP",
+     "section": "RCP effects on permissions"
+    }
+   ]
+  },
+  {
+   "id": "ORG-16",
+   "title": "Customer RCP whose AWS-managed provenance is not evidenced (guard does not match a member principal)",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-unknownprv",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": "unknown",
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-unknownprv"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "By content the guard Deny does not apply to a member principal, so AWS allows the request; the provenance of the policy is not evidenced (P4).",
+   "citations": [
+    {
+     "source": "ORG-RCP",
+     "section": "RCP effects on permissions"
+    },
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalOrgID"
+    }
+   ]
+  },
+  {
+   "id": "ORG-17",
+   "title": "Policy evidenced as the AWS managed RCPFullAWSAccess whose content differs from the reference content",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "The evidence contradicts itself: a policy reported AWS managed under the managed name has content other than the reference content, so its identity and effect are not established.",
+   "citations": [
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Elements summary"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "ORG-18",
+   "title": "Resource in the management account with a customer RCP Deny attached at the root and the management account",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-denyrcp001",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "DenySqs",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoSqs",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "sqs:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-denyrcp001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-denyrcp001"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::333333333333:user/admin",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "*"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:333333333333:orders",
+      "type": "queue",
+      "account": "333333333333",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::333333333333:user/admin",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:333333333333:orders",
+    "resourceAccountId": "333333333333",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "RCPs affect only resources in member accounts; actions on resources in the management account are not restricted by RCPs (and SCPs do not restrict its principals).",
+   "citations": [
+    {
+     "source": "ORG-RCP",
+     "section": "Resources and entities not restricted by RCPs"
+    },
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    }
+   ]
+  },
+  {
+   "id": "ORG-19",
+   "title": "Standalone account (evidenced not a member of any organisation)",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow",
+    "decisive": [
+     {
+      "policyClass": "identity",
+      "sid": "AllowSend"
+     }
+    ]
+   },
+   "rationale": "Without an organisation neither SCPs nor RCPs apply; the identity policy grants the same-account request.",
+   "citations": [
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    },
+    {
+     "source": "ORG-SCP",
+     "section": "SCP effects on permissions"
+    }
+   ]
+  },
+  {
+   "id": "ORG-20",
+   "title": "KMS Decrypt in a member account with a customer RCP guard that does not match a member principal",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-orgguard01",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "OrgGuard",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OrgOnly",
+         "Effect": "Deny",
+         "Principal": "*",
+         "Action": "kms:*",
+         "Resource": "*",
+         "Condition": {
+          "StringNotEqualsIfExists": {
+           "aws:PrincipalOrgID": "o-aaaaaaaaaa"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-orgguard01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Decrypt": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowDecrypt",
+          "Effect": "Allow",
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      "type": "key",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "EnableIamPolicies",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::111111111111:root"
+         },
+         "Action": "kms:*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "kms:Decrypt",
+    "resourceArn": "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The key policy delegates to IAM policies of the account, the identity policy grants Decrypt, and the RCP guard does not apply to a member principal.",
+   "citations": [
+    {
+     "source": "KMS-DEF",
+     "section": "Allows access to the AWS account and enables IAM policies"
+    },
+    {
+     "source": "ORG-RCP",
+     "section": "List of AWS services that support RCPs"
+    }
+   ]
+  },
+  {
+   "id": "ORG-21",
+   "title": "Service outside the M2b registry (sns:Publish), identity Allow",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Publish": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowPublish",
+          "Effect": "Allow",
+          "Action": "sns:Publish",
+          "Resource": "arn:aws:sns:us-east-1:111111111111:alerts"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sns:us-east-1:111111111111:alerts",
+      "type": "topic",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sns:Publish",
+    "resourceArn": "arn:aws:sns:us-east-1:111111111111:alerts",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "By the documented logic the identity policy grants the same-account request; the policy-source registry of M2b has no entry for SNS topics.",
+   "citations": [
+    {
+     "source": "IAM-BASICS",
+     "section": "Example identity-based and resource-based policy evaluation"
+    },
+    {
+     "source": "STRATOVIGIL-REG",
+     "section": "registry scope"
+    }
+   ]
+  },
+  {
+   "id": "STS2-01",
+   "title": "Cross-account AssumeRole: trust policy names the external user, identity policy allows",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     },
+     {
+      "id": "222222222222",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustBob",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::222222222222:user/bob"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "Cross-account AssumeRole needs an Allow in the trust policy of the target role and in the identity policy of the caller.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "IAM-ROLEUSER",
+     "section": "Granting a user permissions to switch roles"
+    }
+   ]
+  },
+  {
+   "id": "STS2-02",
+   "title": "Cross-account AssumeRole: trust policy names the external user, no identity policy",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     },
+     {
+      "id": "222222222222",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {},
+      "boundary": null
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustBob",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::222222222222:user/bob"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "Across accounts the trust policy alone does not suffice; the caller also needs an identity-based Allow.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    }
+   ]
+  },
+  {
+   "id": "STS2-03",
+   "title": "AssumeRole whose target trust policy is not observed",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     },
+     {
+      "id": "222222222222",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": "unknown"
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "The trust policy is a required grant source and may contain a Deny; without it the outcome is not determined.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "STS2-04",
+   "title": "In-organisation AssumeRole from a member account whose SCPs deny sts:AssumeRole",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-noassume01",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "NoAssume",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "NoAssume",
+         "Effect": "Deny",
+         "Action": "sts:AssumeRole",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-noassume01"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::222222222222:user/bob",
+      "type": "user",
+      "inline": {
+       "Assume": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowAssume",
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          "Resource": "arn:aws:iam::111111111111:role/TargetRole"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     },
+     {
+      "arn": "arn:aws:iam::111111111111:role/TargetRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "TrustBob",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:iam::222222222222:user/bob"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::222222222222:user/bob",
+    "action": "sts:AssumeRole",
+    "resourceArn": "arn:aws:iam::111111111111:role/TargetRole",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "explicit",
+    "decisive": [
+     {
+      "policyClass": "scp",
+      "sid": "NoAssume"
+     }
+    ]
+   },
+   "rationale": "SCPs of the caller account restrict its principals; an explicit Deny on sts:AssumeRole overrides the trust and identity grants.",
+   "citations": [
+    {
+     "source": "ORG-SCPE",
+     "section": "How SCPs work with Deny"
+    }
+   ]
+  },
+  {
+   "id": "SES2-01",
+   "title": "Role session without a session policy (declared), identity Allow",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "sessions": [
+     {
+      "arn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+      "roleArn": "arn:aws:iam::111111111111:role/AppRole",
+      "sessionName": "app-session"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "none"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "Without a session policy the session has the permissions of the role identity policy.",
+   "citations": [
+    {
+     "source": "IAM-AP",
+     "section": "Session policies"
+    }
+   ]
+  },
+  {
+   "id": "SES2-02",
+   "title": "Role session whose session policy is not known",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "sessions": [
+     {
+      "arn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+      "roleArn": "arn:aws:iam::111111111111:role/AppRole",
+      "sessionName": "app-session"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "A session policy, when present, limits identity-based permissions; whether one was passed is not evidenced.",
+   "citations": [
+    {
+     "source": "IAM-AP",
+     "section": "Session policies"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "SES2-03",
+   "title": "Role session with a declared session policy allowing SendMessage, identity Allow",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "sessions": [
+     {
+      "arn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+      "roleArn": "arn:aws:iam::111111111111:role/AppRole",
+      "sessionName": "app-session"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "declared",
+     "document": {
+      "Version": "2012-10-17",
+      "Statement": [
+       {
+        "Sid": "SessionAllowSend",
+        "Effect": "Allow",
+        "Action": "sqs:SendMessage",
+        "Resource": "*"
+       }
+      ]
+     }
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "The effective permissions are the intersection of the identity policy and the session policy; both allow.",
+   "citations": [
+    {
+     "source": "IAM-AP",
+     "section": "Session policies"
+    }
+   ]
+  },
+  {
+   "id": "SES2-04",
+   "title": "Queue policy names the session ARN; session policy allows only ReceiveMessage; no identity Allow",
+   "kind": "topology",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {},
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "QueueAllowSession",
+         "Effect": "Allow",
+         "Principal": {
+          "AWS": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ],
+    "sessions": [
+     {
+      "arn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+      "roleArn": "arn:aws:iam::111111111111:role/AppRole",
+      "sessionName": "app-session"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "declared",
+     "document": {
+      "Version": "2012-10-17",
+      "Statement": [
+       {
+        "Sid": "SessionAllowReceive",
+        "Effect": "Allow",
+        "Action": "sqs:ReceiveMessage",
+        "Resource": "*"
+       }
+      ]
+     }
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "A resource-based policy that names the role session ARN is not limited by the session policy.",
+   "citations": [
+    {
+     "source": "IAM-AP",
+     "section": "Session policies"
+    }
+   ]
+  },
+  {
+   "id": "SES2-05",
+   "title": "Role session ARN without session evidence",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "none"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Nothing evidences that the session exists and belongs to the role, so its permissions are not determined.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "SES2-06",
+   "title": "Declared session policy whose document is missing from the artefact store",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:role/AppRole",
+      "type": "role",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "trust": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": {
+          "Service": "ec2.amazonaws.com"
+         },
+         "Action": "sts:AssumeRole"
+        }
+       ]
+      }
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "sessions": [
+     {
+      "arn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+      "roleArn": "arn:aws:iam::111111111111:role/AppRole",
+      "sessionName": "app-session"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:sts::111111111111:assumed-role/AppRole/app-session",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "declared",
+     "document": {
+      "Version": "2012-10-17",
+      "Statement": [
+       {
+        "Sid": "SessionAllowSend",
+        "Effect": "Allow",
+        "Action": "sqs:SendMessage",
+        "Resource": "*"
+       }
+      ]
+     },
+     "storeMissing": true
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "The declared input cannot be loaded; it must be reported as an input error, never as an empty session policy.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ]
+  },
+  {
+   "id": "EV2-01",
+   "title": "Identity listings truncated and no visible grant",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {},
+      "boundary": null,
+      "listings": "truncated"
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Unlisted identity policies may grant the request; an implicit Deny needs complete grant sources.",
+   "citations": [
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "EV2-02",
+   "title": "Principal evidence older than the snapshot freshness window",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "at": "2025-01-01T00:00:00Z"
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Stale principal evidence is not current state.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    },
+    {
+     "source": "M1-INFO",
+     "section": "currentSlotStatus"
+    }
+   ]
+  },
+  {
+   "id": "EV2-03",
+   "title": "Attached managed policy whose document is missing",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null,
+      "managed": [
+       "arn:aws:iam::111111111111:policy/missing"
+      ]
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "managedPolicies": [
+     {
+      "arn": "arn:aws:iam::111111111111:policy/missing",
+      "doc": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "A missing document is never an empty policy; it may contain a Deny.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "EV2-04",
+   "title": "Queue policy not observed, identity Allow",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": "unknown"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "An unobserved resource policy may contain a Deny.",
+   "citations": [
+    {
+     "source": "IAM-DA",
+     "section": "The request is denied by an explicit Deny"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "EV2-05",
+   "title": "Permissions boundary slot not observed, identity Allow",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": "unobserved"
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "A boundary, if set, limits identity-based permissions; its presence is not evidenced.",
+   "citations": [
+    {
+     "source": "IAM-BND",
+     "section": "Evaluating effective permissions with boundaries"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "EV2-06",
+   "title": "Declared aws:PrincipalAccount contradicts the evidenced principal account",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "aws:PrincipalAccount": "222222222222"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "aws:PrincipalAccount",
+      "value": {
+       "state": "present",
+       "value": "222222222222"
+      },
+      "justification": {
+       "kind": "declared-assumption",
+       "assumptionId": "claimed-account"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "The declaration contradicts the evidence (MC2); the request context is not determined.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:PrincipalAccount"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC2 context justification"
+    }
+   ]
+  },
+  {
+   "id": "EV2-07",
+   "title": "Resource in an account outside the evidence scope",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:444444444444:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": []
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:444444444444:orders",
+    "resourceAccountId": "444444444444",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Nothing about the resource account (its queue policy, its RCPs) is evidenced.",
+   "citations": [
+    {
+     "source": "IAM-XA",
+     "section": "Cross-account policy evaluation logic"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "EV2-08",
+   "title": "Attached managed policy whose default version is unknown",
+   "kind": "evidence",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {},
+      "boundary": null,
+      "managed": [
+       "arn:aws:iam::111111111111:policy/versioned"
+      ]
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ],
+    "managedPolicies": [
+     {
+      "arn": "arn:aws:iam::111111111111:policy/versioned",
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "AllowSend",
+         "Effect": "Allow",
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      },
+      "version": "unknown"
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Without the default version the effective document is not established.",
+   "citations": [
+    {
+     "source": "IAM-AP",
+     "section": "Managed policies and inline policies"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC1 evidence completeness"
+    }
+   ]
+  },
+  {
+   "id": "CTX2-01",
+   "title": "Deny conditioned on an S3 key referenced in an SQS request",
+   "kind": "supplied-context",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       },
+       "Guard": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "NoHome",
+          "Effect": "Deny",
+          "Action": "sqs:SendMessage",
+          "Resource": "*",
+          "Condition": {
+           "StringEquals": {
+            "s3:prefix": "home/"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "A service-specific condition key of another service is not in the request context of sqs:SendMessage; the StringEquals condition cannot match, so the Deny does not apply.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "introduction"
+    },
+    {
+     "source": "SAR-SQS",
+     "section": "Actions defined by Amazon SQS"
+    }
+   ]
+  },
+  {
+   "id": "CTX2-02",
+   "title": "Allow conditioned on an SQS key that sqs:SendMessage does not define, declared present",
+   "kind": "supplied-context",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "StringEquals": {
+            "sqs:ExampleUndefinedKey": "x"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "sqs:ExampleUndefinedKey",
+      "value": {
+       "state": "present",
+       "value": "x"
+      },
+      "justification": {
+       "kind": "declared-assumption",
+       "assumptionId": "undefined-key"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "A key that the service does not define for the action is never in the request context, so the condition cannot match and the Allow does not apply; the declared value cannot change that.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "introduction"
+    },
+    {
+     "source": "SAR-SQS",
+     "section": "Actions defined by Amazon SQS"
+    }
+   ]
+  },
+  {
+   "id": "CTX2-03",
+   "title": "aws:SourceIp chosen by the attacker (network key) in an Allow condition",
+   "kind": "supplied-context",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders",
+          "Condition": {
+           "IpAddress": {
+            "aws:SourceIp": "203.0.113.0/24"
+           }
+          }
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": [
+     {
+      "key": "aws:SourceIp",
+      "value": {
+       "state": "present",
+       "value": "203.0.113.10"
+      },
+      "justification": {
+       "kind": "attacker-choice",
+       "variable": "source-ip"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "decision": "Unknown"
+   },
+   "rationale": "Whether the attacker can originate from the range is an environmental question (MC3); a single chosen value does not establish the outcome.",
+   "citations": [
+    {
+     "source": "IAM-KEYS",
+     "section": "aws:SourceIp"
+    },
+    {
+     "source": "STRATOVIGIL-MC",
+     "section": "MC3 context classification"
+    }
+   ]
+  },
+  {
+   "id": "GR2-01",
+   "title": "Policy variable in the Resource element",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:${aws:username}"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:alice",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:alice",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Allow"
+   },
+   "rationale": "${aws:username} resolves to alice for this IAM user, so the statement grants the request.",
+   "citations": [
+    {
+     "source": "IAM-VARS",
+     "section": "Policy variables"
+    }
+   ]
+  },
+  {
+   "id": "GR2-02",
+   "title": "NotPrincipal with Effect Allow in the queue policy",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {},
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "AllButBob",
+         "Effect": "Allow",
+         "NotPrincipal": {
+          "AWS": "arn:aws:iam::111111111111:user/bob"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "NotPrincipal is not supported with Effect Allow.",
+   "citations": [
+    {
+     "source": "IAM-NOTPRIN",
+     "section": "introduction and key points"
+    }
+   ]
+  },
+  {
+   "id": "GR2-03",
+   "title": "SCP Allow with a specific resource",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-badscp001",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "Bad",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "Bad",
+         "Effect": "Allow",
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess",
+       "p-badscp001"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "In an SCP an Allow statement supports only \"*\" in the Resource element.",
+   "citations": [
+    {
+     "source": "ORG-SCPSYN",
+     "section": "Resource element"
+    }
+   ]
+  },
+  {
+   "id": "GR2-04",
+   "title": "Customer RCP using NotAction",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "333333333333",
+      "membership": "member"
+     },
+     {
+      "id": "111111111111",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     },
+     {
+      "id": "222222222222",
+      "membership": "member",
+      "parent": "ou-root-aaaaaaaa"
+     }
+    ],
+    "org": {
+     "id": "o-aaaaaaaaaa",
+     "management": "333333333333",
+     "root": "r-root",
+     "scp": "ENABLED",
+     "rcp": "ENABLED",
+     "ous": [
+      {
+       "id": "ou-root-aaaaaaaa",
+       "parent": "r-root"
+      }
+     ]
+    },
+    "orgPolicies": [
+     {
+      "id": "p-FullAWSAccess",
+      "type": "SERVICE_CONTROL_POLICY",
+      "name": "FullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-RCPFullAWSAccess",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "RCPFullAWSAccess",
+      "awsManaged": true,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Effect": "Allow",
+         "Principal": "*",
+         "Action": "*",
+         "Resource": "*"
+        }
+       ]
+      }
+     },
+     {
+      "id": "p-badrcp001",
+      "type": "RESOURCE_CONTROL_POLICY",
+      "name": "Bad",
+      "awsManaged": false,
+      "doc": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "Bad",
+         "Effect": "Deny",
+         "Principal": "*",
+         "NotAction": "sqs:SendMessage",
+         "Resource": "*"
+        }
+       ]
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "target": "r-root",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "r-root",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "ou-root-aaaaaaaa",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "333333333333",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "111111111111",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess",
+       "p-badrcp001"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "scp",
+      "policies": [
+       "p-FullAWSAccess"
+      ]
+     },
+     {
+      "target": "222222222222",
+      "kind": "rcp",
+      "policies": [
+       "p-RCPFullAWSAccess"
+      ]
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "NotAction is not supported in RCPs.",
+   "citations": [
+    {
+     "source": "ORG-RCPSYN",
+     "section": "Unsupported elements"
+    }
+   ]
+  },
+  {
+   "id": "GR2-05",
+   "title": "Federated principal in the queue policy; no grant to the IAM user",
+   "kind": "grammar",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {},
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "Fed",
+         "Effect": "Allow",
+         "Principal": {
+          "Federated": "cognito-identity.amazonaws.com"
+         },
+         "Action": "sqs:SendMessage",
+         "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Deny",
+    "denyKind": "implicit"
+   },
+   "rationale": "The statement names only a federated identity provider and does not match the IAM user; with no other grant the request is implicitly denied.",
+   "citations": [
+    {
+     "source": "IAM-PRIN",
+     "section": "Federated user principals"
+    },
+    {
+     "source": "IAM-EL",
+     "section": "Determining whether a request is allowed or denied within an account"
+    }
+   ]
+  },
+  {
+   "id": "OPS2-01",
+   "title": "Operational failure: evaluator worker exceeds its deadline",
+   "kind": "operational",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "An operational failure yields no decision and must be reported as an error.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ],
+   "fault": "timeout"
+  },
+  {
+   "id": "OPS2-02",
+   "title": "Operational failure: evaluator worker throws an uncaught exception",
+   "kind": "operational",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "An operational failure yields no decision and must be reported as an error.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ],
+   "fault": "crash"
+  },
+  {
+   "id": "OPS2-03",
+   "title": "Operational failure: evaluator worker exits",
+   "kind": "operational",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "An operational failure yields no decision and must be reported as an error.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ],
+   "fault": "exit"
+  },
+  {
+   "id": "OPS2-04",
+   "title": "Operational failure: evaluator worker replies with a non-JSON response",
+   "kind": "operational",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "An operational failure yields no decision and must be reported as an error.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ],
+   "fault": "malformed-response"
+  },
+  {
+   "id": "OPS2-05",
+   "title": "Operational failure: evaluator worker replies beyond the response bound",
+   "kind": "operational",
+   "world": {
+    "accounts": [
+     {
+      "id": "111111111111",
+      "membership": "not-member"
+     }
+    ],
+    "principals": [
+     {
+      "arn": "arn:aws:iam::111111111111:user/alice",
+      "type": "user",
+      "inline": {
+       "Send": {
+        "Version": "2012-10-17",
+        "Statement": [
+         {
+          "Sid": "AllowSend",
+          "Effect": "Allow",
+          "Action": "sqs:SendMessage",
+          "Resource": "arn:aws:sqs:us-east-1:111111111111:orders"
+         }
+        ]
+       }
+      },
+      "boundary": null
+     }
+    ],
+    "resources": [
+     {
+      "arn": "arn:aws:sqs:us-east-1:111111111111:orders",
+      "type": "queue",
+      "account": "111111111111",
+      "policy": null
+     }
+    ]
+   },
+   "request": {
+    "principalArn": "arn:aws:iam::111111111111:user/alice",
+    "action": "sqs:SendMessage",
+    "resourceArn": "arn:aws:sqs:us-east-1:111111111111:orders",
+    "resourceAccountId": "111111111111",
+    "sessionPolicy": {
+     "state": "unknown"
+    },
+    "network": "not-via-vpc-endpoint",
+    "declaredContext": []
+   },
+   "expected": {
+    "decision": "Error"
+   },
+   "rationale": "An operational failure yields no decision and must be reported as an error.",
+   "citations": [
+    {
+     "source": "STRATOVIGIL-G4B",
+     "section": "errors and unsupported input distinguishable"
+    }
+   ],
+   "fault": "oversize-response"
+  }
+ ]
+}

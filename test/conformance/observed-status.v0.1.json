@@ -1,0 +1,1379 @@
+{
+  "schema": "stratovigil.iam-conformance-observed/v0.1",
+  "note": "Observed evaluator behaviour, not an oracle. Expected outcomes are in vectors/iam-conformance-vectors.v0.1.json.",
+  "evaluator": "@actsecurity/iam-simulate@0.1.214",
+  "mapping": "A1",
+  "vectorsSha256": "2eebc9b3534ef0dc650c1f26064b664820dde8266a189e3ddae9b2b8c03cd810",
+  "results": {
+    "CORE-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-08": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-09": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-10": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-11": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-12": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-13": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-02": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-05": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-07": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-08": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-02": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-02": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-04": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-05": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-06": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-08": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-04": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-06": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-01": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-02": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-03": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-04": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-06": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-08": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-09": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-10": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-11": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-12": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-13": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-14": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-15": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-16": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-17": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-18": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-19": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-20": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-21": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-22": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-23": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-24": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-25": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-26": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-27": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-28": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-29": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-30": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-31": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-32": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-33": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-34": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-35": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-01": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-02": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-05": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-07": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-08": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-09": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "PASS"
+    },
+    "ERR-01": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-02": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-03": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-04": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-05": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-06": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-07": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-08": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-09": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-10": {
+      "status": "FAIL",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KEY-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    }
+  },
+  "frozenMappingResults": {
+    "CORE-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-08": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-09": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-10": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-11": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-12": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "CORE-13": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-02": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RES-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-05": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-07": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "XACCT-08": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-02": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KMS-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-02": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "STS-04": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-04": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-05": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-06": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "PB-08": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-03": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-04": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SESS-06": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "SCP-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-01": {
+      "status": "FAIL",
+      "actual": "Error",
+      "attribution": "NOT_REPORTED",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-02": {
+      "status": "FAIL",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-03": {
+      "status": "FAIL",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "RCP-04": {
+      "status": "FAIL",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "PASS",
+      "residual": "NOT_APPLICABLE"
+    },
+    "VPCE-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-01": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-02": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-03": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-04": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-05": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-06": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-07": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-08": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-09": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-10": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-11": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-12": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-13": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-14": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-15": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-16": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-17": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-18": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-19": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-20": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-21": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-22": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-23": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-24": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-25": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-26": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-27": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-28": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-29": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-30": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-31": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-32": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-33": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-34": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "OP-35": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-01": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-02": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-03": {
+      "status": "PASS",
+      "actual": "Deny/explicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-04": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-05": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-06": {
+      "status": "PASS",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-07": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-08": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "UNK-09": {
+      "status": "PASS",
+      "actual": "Unknown",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "PASS"
+    },
+    "ERR-01": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-02": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-03": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-04": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-05": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-06": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-07": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-08": {
+      "status": "PASS",
+      "actual": "Error",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-09": {
+      "status": "FAIL",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "ERR-10": {
+      "status": "FAIL",
+      "actual": "Allow",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    },
+    "KEY-01": {
+      "status": "PASS",
+      "actual": "Deny/implicit",
+      "attribution": "NOT_APPLICABLE",
+      "residual": "NOT_APPLICABLE"
+    }
+  }
+}

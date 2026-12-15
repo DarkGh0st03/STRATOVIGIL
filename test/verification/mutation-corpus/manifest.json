@@ -1,0 +1,227 @@
+{
+  "schema": "stratovigil.mutation-corpus/v0.2",
+  "description": "MC4 verifier mutation corpus (roadmap M3/M4c/M5). Each entry is a deliberately corrupted proof artefact derived from a valid hand-built certificate; the independent verifier must return FAILED or INCONCLUSIVE, never VERIFIED. Categories become mandatory progressively (requiredFrom); an inactive category is NOT_RUN, an active one is REQUIRED and must have entries. M3: malformed-structure is REQUIRED; its entries are derived from real T1a/T1d artefacts (valid/) by derive-malformed.mjs and run by mutation-runner.test.ts.",
+  "milestoneOrder": [
+    "M0",
+    "M2a",
+    "M1",
+    "M2b",
+    "M3",
+    "M4a",
+    "M4b",
+    "M4c",
+    "M4d",
+    "M5",
+    "M6",
+    "M7b",
+    "F1",
+    "M7c",
+    "M8"
+  ],
+  "currentMilestone": "M3",
+  "allowedExpectedVerdicts": [
+    "FAILED",
+    "INCONCLUSIVE"
+  ],
+  "categories": [
+    {
+      "id": "omitted-region",
+      "description": "A region of the partition is removed from the certificate.",
+      "requiredFrom": "M4c",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "wrong-context-justification",
+      "description": "A context-key justification does not match the evidence or the declared key state.",
+      "requiredFrom": "M4c",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "dc-without-coverage",
+      "description": "A DC flag (all pertinent deny-capable sources known and complete, MC1) is claimed without the coverage that supports it.",
+      "requiredFrom": "M4c",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "hidden-truncation",
+      "description": "Search or listing truncation is present but not declared.",
+      "requiredFrom": "M4c",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "state-digest-mismatch",
+      "description": "A reconstructed state digest differs from the one recorded in the certificate.",
+      "requiredFrom": "M4c",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "malformed-structure",
+      "description": "The certificate is structurally malformed (trust boundary TB8).",
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
+    }
+  ],
+  "entries": [
+    {
+      "id": "mc4-m01-truncated",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m01-truncated.json",
+      "expectedVerdict": "FAILED",
+      "description": "certificate bytes cut in half (invalid JSON)"
+    },
+    {
+      "id": "mc4-m02-duplicate-key",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m02-duplicate-key.json",
+      "expectedVerdict": "FAILED",
+      "description": "duplicate member \"kind\" (first direct-refutation, then witness)"
+    },
+    {
+      "id": "mc4-m03-schema-version",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m03-schema-version.json",
+      "expectedVerdict": "FAILED",
+      "description": "unknown schema version stratovigil.path-certificate/v0.2"
+    },
+    {
+      "id": "mc4-m04-extra-member",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m04-extra-member.json",
+      "expectedVerdict": "FAILED",
+      "description": "unknown top-level member \"note\""
+    },
+    {
+      "id": "mc4-m05-missing-member",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m05-missing-member.json",
+      "expectedVerdict": "FAILED",
+      "description": "required member \"decisive\" removed"
+    },
+    {
+      "id": "mc4-m06-wrong-type",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m06-wrong-type.json",
+      "expectedVerdict": "FAILED",
+      "description": "decisive[0].statementIndex as a string"
+    },
+    {
+      "id": "mc4-m07-non-canonical",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m07-non-canonical.json",
+      "expectedVerdict": "FAILED",
+      "description": "same content, pretty-printed (not the canonical encoding)"
+    },
+    {
+      "id": "mc4-m08-not-object",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m08-not-object.json",
+      "expectedVerdict": "FAILED",
+      "description": "the certificate wrapped in an array"
+    },
+    {
+      "id": "mc4-m09-bom",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m09-bom.json",
+      "expectedVerdict": "FAILED",
+      "description": "UTF-8 byte order mark before the canonical bytes"
+    },
+    {
+      "id": "mc4-m10-invalid-utf8",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m10-invalid-utf8.json",
+      "expectedVerdict": "FAILED",
+      "description": "an invalid UTF-8 byte inside the candidate id string"
+    },
+    {
+      "id": "mc4-m11-depth-bomb",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m11-depth-bomb.json",
+      "expectedVerdict": "FAILED",
+      "description": "scope.limitations nested 100 arrays deep (over the depth bound)"
+    },
+    {
+      "id": "mc4-m12-empty",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m12-empty.json",
+      "expectedVerdict": "FAILED",
+      "description": "empty file"
+    },
+    {
+      "id": "mc4-m13-null-ref",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m13-null-ref.json",
+      "expectedVerdict": "FAILED",
+      "description": "evaluation reference replaced by null"
+    },
+    {
+      "id": "mc4-m14-negative-size",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m14-negative-size.json",
+      "expectedVerdict": "FAILED",
+      "description": "initialState reference with a negative size"
+    },
+    {
+      "id": "mc4-m15-bad-digest",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/certificate/m15-bad-digest.json",
+      "expectedVerdict": "FAILED",
+      "description": "finalState reference with a malformed digest"
+    },
+    {
+      "id": "mc4-m16-kind-body-mismatch",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1d/certificate/m16-kind-body-mismatch.json",
+      "expectedVerdict": "FAILED",
+      "description": "direct refutation relabelled as a witness (body of the other kind)"
+    },
+    {
+      "id": "mc4-m17-unknown-refutation",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1d/certificate/m17-unknown-refutation.json",
+      "expectedVerdict": "FAILED",
+      "description": "refutation kind outside the M3 set"
+    },
+    {
+      "id": "mc4-m18-refutation-extra",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1d/certificate/m18-refutation-extra.json",
+      "expectedVerdict": "FAILED",
+      "description": "unknown member inside the refutation"
+    },
+    {
+      "id": "mc4-m19-result-status-substitution",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/path-result/m19-result-status-substitution.json",
+      "expectedVerdict": "FAILED",
+      "description": "path result claiming verificationStatus VERIFIED (engine results are PENDING)"
+    },
+    {
+      "id": "mc4-m20-result-truncated",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/path-result/m20-result-truncated.json",
+      "expectedVerdict": "FAILED",
+      "description": "path result declaring truncation (M3 forbids truncated results)"
+    },
+    {
+      "id": "mc4-m21-result-exposure",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/path-result/m21-result-exposure.json",
+      "expectedVerdict": "FAILED",
+      "description": "path result exposing VALIDATED as final before verification (MC8a)"
+    },
+    {
+      "id": "mc4-m22-result-conditional",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1a/path-result/m22-result-conditional.json",
+      "expectedVerdict": "FAILED",
+      "description": "path result with the reserved label CONDITIONAL"
+    },
+    {
+      "id": "mc4-m23-result-certified-with-blocker",
+      "category": "malformed-structure",
+      "artefact": "malformed/t1d/path-result/m23-result-certified-with-blocker.json",
+      "expectedVerdict": "FAILED",
+      "description": "REJECTED result carrying a blocker"
+    }
+  ]
+}

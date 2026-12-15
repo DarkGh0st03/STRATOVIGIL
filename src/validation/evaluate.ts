@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Request evaluation orchestration (M2b.3): specification → resolver →
+ * document loading through the artefact store → context builder → resolved
+ * request → evaluator call → evaluator (port) → conclusion.
+ *
+ * Documents are read from the content-addressed store and verified by
+ * digest. A declared session policy must come with its raw bytes, which are
+ * decoded with duplicate-key detection (P6) and must match the declared
+ * canonical digest. The function never throws for input, evaluator or
+ * operational failures: they are recorded as ERROR conclusions. A
+ * specification that violates its contract cannot be bound to a digest and is
+ * rejected before resolution.
+ */
+import { RequestSpec, type EvaluatorCall, type RequestConclusion, type ResolvedRequest, type Snapshot } from '../domain/index.js';
+import { classifyDocument } from '../evidence/index.js';
+import { sha256Hex } from '../foundation/index.js';
+import type { ArtifactStore, Evaluator } from '../ports/index.js';
+import { buildEvaluatorCall } from './call.js';
+import { concludeRequest } from './conclusion.js';
+import { buildRequestContext } from './context.js';
+import { assembleResolvedRequest } from './resolved.js';
+import { resolvePolicies, type PolicyResolution } from './resolver.js';
+
+export type EvaluationOutcome =
+  | { readonly kind: 'rejected'; readonly issues: readonly string[] }
+  | {
+      readonly kind: 'concluded';
+      readonly resolved: ResolvedRequest;
+      readonly conclusion: RequestConclusion;
+      /** The evaluator call, when one was built (M3: recorded in the evaluation record). */
+      readonly call: EvaluatorCall | null;
+    };
+
+export interface EvaluateRequestInput {
+  /** A snapshot read from a verified run (integrity is the caller's responsibility). */
+  readonly snapshot: Snapshot;
+  readonly spec: unknown;
+  readonly store: ArtifactStore;
+  readonly evaluator: Evaluator;
+}
+
+type Loaded = { readonly ok: true; readonly documents: Map<string, unknown> } | { readonly ok: false; readonly code: string; readonly message: string };
+
+async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution): Promise<Loaded> {
+  const documents = new Map<string, unknown>();
+  for (const policy of resolution.policies) {
+    const ref = policy.document;
+    if (policy.source.kind === 'declared') {
+      // A declared document is checked from its raw bytes (P6).
+      if (ref.raw === null) return { ok: false, code: 'raw-document-required', message: `${policy.entryId}: a declared policy needs its raw bytes` };
+      const raw = await store.read(ref.raw);
+      if (!raw.ok) return { ok: false, code: 'document-unavailable', message: `${policy.entryId}: ${raw.error.code}` };
+      const classified = classifyDocument(raw.value);
+      if (classified.state === 'rejected') {
+        const category = classified.error.category === 'duplicate-key' || classified.error.category === 'invalid' ? classified.error.category : 'unsupported';
+        return { ok: false, code: `policy-document-${category}`, message: `${policy.entryId}: ${classified.error.code}: ${classified.error.message}` };
+      }
+      if (sha256Hex(classified.canonical) !== ref.canonical.sha256) return { ok: false, code: 'document-mismatch', message: `${policy.entryId}: raw bytes do not canonicalise to the declared digest` };
+      documents.set(policy.entryId, classified.value);
+      continue;
+    }
+    const bytes = await store.read(ref.canonical);
+    if (!bytes.ok) return { ok: false, code: 'document-unavailable', message: `${policy.entryId}: ${bytes.error.code}` };
+    const classified = classifyDocument(bytes.value);
+    if (classified.state === 'rejected') return { ok: false, code: 'document-unavailable', message: `${policy.entryId}: stored canonical document does not decode` };
+    documents.set(policy.entryId, classified.value);
+  }
+  return { ok: true, documents };
+}
+
+export async function evaluateRequest(input: EvaluateRequestInput): Promise<EvaluationOutcome> {
+  const parsed = RequestSpec.safeParse(input.spec);
+  if (!parsed.success) return { kind: 'rejected', issues: parsed.error.issues.slice(0, 16).map((i) => `${i.path.join('/')}: ${i.message}`) };
+  const spec = parsed.data;
+  const resolution = resolvePolicies(input.snapshot, spec);
+  const loaded = resolution.inputErrors.length > 0 ? ({ ok: true, documents: new Map() } as const) : await loadDocuments(input.store, resolution);
+  const documents = loaded.ok ? loaded.documents : new Map<string, unknown>();
+  const built = buildRequestContext({ spec, resolution, documents });
+  const resolved = assembleResolvedRequest(input.snapshot, spec, resolution, built);
+  if (!loaded.ok) {
+    if (loaded.code.startsWith('policy-document-')) {
+      // P6 for declared documents: same treatment as a rejected snapshot document.
+      const withError: ResolvedRequest = { ...resolved, inputErrors: [{ code: loaded.code, message: loaded.message.slice(0, 1024), evidence: [] }] };
+      return { kind: 'concluded', resolved: withError, conclusion: concludeRequest({ resolved: withError, run: null, documents }), call: null };
+    }
+    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: loaded.code, message: loaded.message } }), call: null };
+  }
+  if (resolved.inputErrors.length > 0 || resolved.facts === null || resolved.registry.entryId === null) {
+    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents }), call: null };
+  }
+  const call = buildEvaluatorCall(resolved, documents);
+  if (!call.ok) return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: call.code, message: call.message } }), call: null };
+  const run = await input.evaluator.evaluate(call.call);
+  return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run, documents }), call: call.call };
+}

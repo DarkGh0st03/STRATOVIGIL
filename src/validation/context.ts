@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Request context builder (M2b.2; MC2, MC3, FR13, FR41).
+ *
+ * Builds the context of one concrete request from the resolved facts, the
+ * snapshot evidence and the caller's declarations. Every key carries one of
+ * four value states (present, known absent, present with unknown value,
+ * unknown presence), a classification D/A/V/U and its justification:
+ *
+ * - D comes only from evidence, an evidenced absence, a documented absence
+ *   rule (key applicability, M2b-R2) or a recorded declared assumption; never
+ *   from a default or from the prefix of a key;
+ * - A is an attacker choice that a catalog rule admits for this request
+ *   context, with a value in the rule's documented domain (M2b-R3); a
+ *   declared choice without such a rule stays U and is never turned into V;
+ *   V is a declared environmental variable; neither A nor V is treated as
+ *   determined by evidence;
+ * - every key referenced by an applicable policy that is neither derived nor
+ *   declared is U, with a blocker justification. U is the default;
+ * - network keys (FR41) come only from declarations;
+ * - a declaration that contradicts evidence is not used: the key becomes U
+ *   and the inconsistency is a blocker (for example an `aws:PrincipalOrgID`
+ *   other than the evidenced organisation of the principal).
+ *
+ * No environmental domain is explored and no partition is built (M4).
+ */
+import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
+import { EVALUATION_LIMITS } from '../domain/index.js';
+import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
+import type { AccountFacts, PolicyResolution } from './resolver.js';
+
+export const CONTEXT_BUILDER_VERSION = '0.2.0';
+
+/** Keys describing the network path: only declared assumptions may determine them (FR41). */
+export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
+
+/**
+ * Condition keys referenced by the documents, case-insensitively (original
+ * spelling of the first occurrence kept). Shapes that are not objects are
+ * skipped; policy grammar is checked by the adapter (P5).
+ */
+export function referencedConditionKeys(documents: Iterable<unknown>): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const doc of documents) {
+    if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) continue;
+    const raw = (doc as Record<string, unknown>)['Statement'];
+    const statements: unknown[] = Array.isArray(raw) ? raw : [raw];
+    for (const statement of statements) {
+      if (typeof statement !== 'object' || statement === null || Array.isArray(statement)) continue;
+      const condition = (statement as Record<string, unknown>)['Condition'];
+      if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) continue;
+      for (const block of Object.values(condition as Record<string, unknown>)) {
+        if (typeof block !== 'object' || block === null || Array.isArray(block)) continue;
+        for (const key of Object.keys(block)) {
+          const lower = key.toLowerCase();
+          if (!keys.has(lower)) keys.set(lower, key);
+        }
+      }
+    }
+  }
+  return keys;
+}
+
+export interface ContextInput {
+  readonly spec: RequestSpec;
+  readonly resolution: PolicyResolution;
+  /** Parsed documents of the resolved policies (loaded and verified by the caller). */
+  readonly documents: ReadonlyMap<string, unknown>;
+}
+
+export interface BuiltContext {
+  readonly context: RequestContext;
+  readonly blockers: readonly EvaluationBlocker[];
+  /** Referenced keys (lower case) for the obligations (P7) and the conclusion. */
+  readonly referencedKeys: ReadonlySet<string>;
+}
+
+type Derived = Omit<ContextEntry, 'key'> & { readonly key: string };
+
+function evidenceRefs(refs: readonly string[], fallback: string): string[] {
+  const list = refs.filter((r) => r.length > 0).slice(0, 64);
+  return list.length > 0 ? list : [fallback];
+}
+
+/** Organisation keys of an account (IAM-KEYS: present only if the account is a member). */
+function orgKey(key: string, account: AccountFacts | null): Derived {
+  if (account === null || account.role === 'unknown') {
+    return { key, value: { state: 'unknown-presence' }, classification: 'U', justification: { kind: 'blocker', reason: 'organisation membership of the account not evidenced' } };
+  }
+  const refs = evidenceRefs(account.evidence, `account:${account.accountId}`);
+  if (account.role === 'standalone') {
+    return { key, value: { state: 'known-absent' }, classification: 'D', justification: { kind: 'known-absent', refs, rule: 'not a member of an organisation: key absent (IAM-KEYS)' } };
+  }
+  if (account.organizationId === null) {
+    return { key, value: { state: 'present-unknown-value' }, classification: 'U', justification: { kind: 'blocker', reason: 'member account whose organisation id is not evidenced' } };
+  }
+  return { key, value: { state: 'present', value: account.organizationId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'organisation id of the evidenced membership' } };
+}
+
+/** Keys the evidence determines for this request. */
+function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
+  const out = new Map<string, Derived>();
+  const facts = resolution.facts;
+  if (facts === null) return out;
+  const p = facts.principal;
+  const principalRefs = evidenceRefs(resolution.principalEvidence, `request:principal:${p.arn}`);
+  const put = (d: Derived): void => {
+    out.set(d.key.toLowerCase(), d);
+  };
+  put({ key: 'aws:PrincipalAccount', value: { state: 'present', value: p.accountId }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'account of the principal ARN' } });
+  put({ key: 'aws:PrincipalIsAWSService', value: { state: 'present', value: 'false' }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'IAM user, role or role session principal' } });
+  const principalArn = p.kind === 'role-session' ? p.roleArn : p.arn;
+  put(
+    principalArn === null
+      ? { key: 'aws:PrincipalArn', value: { state: 'present-unknown-value' }, classification: 'U', justification: { kind: 'blocker', reason: 'role of the session not evidenced' } }
+      : { key: 'aws:PrincipalArn', value: { state: 'present', value: principalArn }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: p.kind === 'role-session' ? 'role ARN of the evidenced session' : 'principal ARN' } },
+  );
+  if (p.kind === 'iam-user') {
+    put({ key: 'aws:PrincipalType', value: { state: 'present', value: 'User' }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'IAM user principal' } });
+    put({ key: 'aws:username', value: { state: 'present', value: p.arn.slice(p.arn.lastIndexOf('/') + 1) }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'user name from the principal ARN' } });
+  } else if (p.kind === 'role-session') {
+    put({ key: 'aws:PrincipalType', value: { state: 'present', value: 'AssumedRole' }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'role session principal' } });
+  }
+  put(orgKey('aws:PrincipalOrgID', resolution.principalAccount));
+  put({ key: 'aws:ResourceAccount', value: { state: 'present', value: facts.resource.accountId }, classification: 'D', justification: { kind: 'evidence', refs: evidenceRefs(resolution.resourceAccount?.evidence ?? [], `request:resource:${facts.resource.arn}`), rule: 'account of the resource' } });
+  put(orgKey('aws:ResourceOrgID', resolution.resourceAccount));
+  return out;
+}
+
+function sameValue(a: DeclaredContextEntry['value'], b: ContextEntry['value']): boolean {
+  if (a.state === 'known-absent') return b.state === 'known-absent';
+  if (b.state !== 'present') return false;
+  const left = Array.isArray(a.value) ? [...a.value].sort() : [a.value];
+  const right = Array.isArray(b.value) ? [...b.value].sort() : [b.value];
+  return left.length === right.length && left.every((v, i) => v === right[i]);
+}
+
+const unknownEntry = (key: string, reason: string): ContextEntry => ({
+  key,
+  value: { state: 'unknown-presence' },
+  classification: 'U',
+  justification: { kind: 'blocker', reason: reason.slice(0, EVALUATION_LIMITS.maxMessageLength) },
+});
+
+/** A known absence from a documented key-applicability rule (M2b-R2). */
+const absentByRule = (key: string, a: Extract<KeyApplicability, { kind: 'absent' }>): ContextEntry => ({
+  key,
+  value: { state: 'known-absent' },
+  classification: 'D',
+  justification: { kind: 'known-absent', refs: [`key-applicability:${a.ruleId}`, ...a.citations.map((c) => `doc:${c.source}`)].slice(0, 64), rule: `key applicability ${a.ruleId}`.slice(0, 128) },
+});
+
+interface DeclarationScope {
+  readonly registryEntry: string | null;
+  readonly action: string;
+}
+
+function fromDeclaration(d: DeclaredContextEntry, scope: DeclarationScope, blockers: EvaluationBlocker[]): ContextEntry {
+  const j = d.justification;
+  const applicability = keyApplicability(d.key, scope.registryEntry, scope.action);
+  if (applicability.kind === 'absent' && d.value.state === 'present') {
+    blockers.push({ code: 'context-inconsistent-with-key-applicability', message: `${d.key} is declared present, but ${applicability.rule}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [`key-applicability:${applicability.ruleId}`] });
+    return unknownEntry(d.key, 'declaration contradicts a documented key-applicability rule');
+  }
+  switch (j.kind) {
+    case 'declared-assumption':
+      return { key: d.key, value: d.value, classification: 'D', justification: j };
+    case 'attacker-choice': {
+      // M2b-R3: only a catalogued choice with a value in its documented domain is A.
+      const rule = attackerChoiceRule(d.key, scope.registryEntry, scope.action);
+      if (rule === null) return unknownEntry(d.key, `declared attacker choice ${j.variable} for ${d.key} is not admitted by a catalog rule for ${scope.action}: not A, not V`);
+      if (d.value.state !== 'present' || !inChoiceDomain(rule, d.value.value)) return unknownEntry(d.key, `declared value for ${d.key} is outside the documented domain of rule ${rule.ruleId}`);
+      return { key: d.key, value: d.value, classification: 'A', justification: { kind: 'attacker-choice', variable: j.variable, rule: rule.ruleId } };
+    }
+    case 'environment':
+      return { key: d.key, value: d.value, classification: 'V', justification: j };
+  }
+}
+
+export function buildRequestContext(input: ContextInput): BuiltContext {
+  const blockers: EvaluationBlocker[] = [];
+  const referenced = referencedConditionKeys(input.documents.values());
+  const derived = derivedKeys(input.resolution);
+  const scope: DeclarationScope = { registryEntry: input.resolution.registryEntry?.entryId ?? null, action: input.spec.action };
+  const entries = new Map<string, ContextEntry>();
+  const declaredSeen = new Set<string>();
+  for (const declaration of input.spec.declaredContext) {
+    const lower = declaration.key.toLowerCase();
+    if (declaredSeen.has(lower)) {
+      blockers.push({ code: 'context-declared-twice', message: `context key declared twice: ${declaration.key}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [] });
+      entries.set(lower, { key: declaration.key, value: { state: 'unknown-presence' }, classification: 'U', justification: { kind: 'blocker', reason: 'declared twice' } });
+      continue;
+    }
+    declaredSeen.add(lower);
+    const evidenced = derived.get(lower);
+    if (evidenced !== undefined && evidenced.classification === 'D') {
+      if (!sameValue(declaration.value, evidenced.value)) {
+        blockers.push({
+          code: 'context-inconsistent-with-evidence',
+          message: `declared ${declaration.key} contradicts the evidence (${JSON.stringify(evidenced.value)})`.slice(0, EVALUATION_LIMITS.maxMessageLength),
+          evidence: evidenced.justification.kind === 'evidence' || evidenced.justification.kind === 'known-absent' ? evidenced.justification.refs.slice(0, 64) : [],
+        });
+        entries.set(lower, { key: declaration.key, value: { state: 'unknown-presence' }, classification: 'U', justification: { kind: 'blocker', reason: 'declaration contradicts the evidence' } });
+      } else {
+        entries.set(lower, { ...evidenced, key: declaration.key });
+      }
+      continue;
+    }
+    entries.set(lower, fromDeclaration(declaration, scope, blockers));
+  }
+  for (const [lower, original] of referenced) {
+    if (entries.has(lower)) continue;
+    const d = derived.get(lower);
+    if (d !== undefined) {
+      entries.set(lower, { ...d, key: original });
+      continue;
+    }
+    // M2b-R2: absence only from a documented applicability rule, never from the key's prefix.
+    const applicability = keyApplicability(original, scope.registryEntry, scope.action);
+    if (applicability.kind === 'absent') {
+      entries.set(lower, absentByRule(original, applicability));
+      continue;
+    }
+    entries.set(
+      lower,
+      unknownEntry(
+        original,
+        NETWORK_KEYS.has(lower)
+          ? 'network key without a declared assumption (FR41)'
+          : applicability.kind === 'global'
+            ? 'no evidence or declaration for this key'
+            : `no evidence or declaration for this key; ${applicability.rule}`,
+      ),
+    );
+  }
+  const list = [...entries.values()].sort((a, b) => (a.key.toLowerCase() < b.key.toLowerCase() ? -1 : a.key.toLowerCase() > b.key.toLowerCase() ? 1 : 0));
+  if (list.length > EVALUATION_LIMITS.maxContextEntries) {
+    blockers.push({ code: 'context-bound', message: `${String(list.length)} context keys exceed the bound`, evidence: [] });
+    return { context: { entries: [] }, blockers, referencedKeys: new Set(referenced.keys()) };
+  }
+  return { context: { entries: list }, blockers, referencedKeys: new Set(referenced.keys()) };
+}

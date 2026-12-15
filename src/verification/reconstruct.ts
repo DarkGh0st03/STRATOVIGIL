@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Independent reconstruction for the M3 AssumeRole fragment (MC4). From the
+ * validation specification and the snapshot alone, without the validation
+ * resolver, context builder or engine:
+ *
+ * - the initial state s0 (declared session checked against evidence);
+ * - the request specification of step 1;
+ * - the applicable policy set: identity (inline; managed attachments are
+ *   outside the seed), permissions boundary (evidenced absence only), the
+ *   target role's trust policy, the SCPs of the caller account and the
+ *   customer RCPs of the target account along their organisation paths
+ *   (the AWS managed RCPFullAWSAccess is recognised by provenance and
+ *   content and left to the evaluator);
+ * - the concrete context for the keys the documents reference, from a fixed
+ *   list of supported keys;
+ * - the verifier's own Strict evaluator call.
+ *
+ * Whatever cannot be established is reported as such; it is never filled in.
+ */
+import {
+  EVALUATOR_CALL_SCHEMA,
+  PATH_STATE_SCHEMA,
+  REQUEST_SPEC_SCHEMA,
+  type EvaluatorCall,
+  type PathState,
+  type RequestSpec,
+  type ScopedIdentity,
+  type SessionDescriptor,
+  type ValidationSpec,
+} from '../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, type CanonicalRef } from '../domain/index.js';
+import { decodeJson } from '../foundation/index.js';
+import { checkSessionWindow, sessionArnOf } from '../transitions/index.js';
+import type { EvidenceView, OrgLevel } from './evidence-view.js';
+import { digestOf, matchesRef } from './structure.js';
+
+export const accountOf = (arn: string): string => arn.split(':')[4] ?? '';
+const sorted = (items: Iterable<string>): string[] => [...new Set(items)].sort();
+
+// ---------------------------------------------------------------------------
+// Initial state
+
+export type Reconstructed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
+const no = <T>(reason: string): Reconstructed<T> => ({ ok: false, reason });
+
+export function initialState(ev: EvidenceView, spec: ValidationSpec, snapshotRef: CanonicalRef): Reconstructed<{ state: PathState; actor: SessionDescriptor; role: ScopedIdentity }> {
+  const s = spec.initialState.session;
+  const partition = ev.snapshot.scope.partition;
+  if (sessionArnOf(partition, accountOf(s.roleArn), s.roleArn, s.sessionName) !== s.sessionArn) return no('the session ARN is not the declared session of the declared role');
+  const session = ev.current('session', s.sessionArn);
+  if (session === null) return no('the declared session is not current in the evidence');
+  if (ev.text(session.identityId, 'sts.roleArn') !== s.roleArn || ev.text(session.identityId, 'sts.sessionName') !== s.sessionName) return no('the session evidence names another role or session name');
+  const times = session.evidence.map((o) => ev.observedAt(o));
+  if (times.length === 0 || !times.every((t) => t !== null && t >= s.issuedAt && t < s.expiresAt && t <= ev.snapshot.analysisAsOf)) return no('a session observation lies outside the declared window or after the analysis time');
+  if (checkSessionWindow(s, ev.snapshot.analysisAsOf).status !== 'satisfied') return no('the declared window is not bounded around the analysis time');
+  const role = ev.current('principal', s.roleArn);
+  if (role === null || role.uniqueId !== s.roleUniqueId || role.lifecycle !== 'observed') return no('the declared role incarnation is not the current one');
+  const actor: SessionDescriptor = {
+    sessionRef: 'S0',
+    kind: 'role-session',
+    principalArn: s.sessionArn,
+    roleArn: s.roleArn,
+    accountId: accountOf(s.roleArn),
+    roleIdentity: role.identityId,
+    roleUniqueId: s.roleUniqueId,
+    sessionName: s.sessionName,
+    validity: { issuedAt: s.issuedAt, expiresAt: s.expiresAt },
+    sessionPolicy: s.sessionPolicy,
+    sessionTags: s.sessionTags,
+    sourceIdentity: s.sourceIdentity,
+    chained: false,
+    origin: {
+      kind: 'declared-initial',
+      possessionAssumption: spec.initialState.possession.assumptionId,
+      attributesAssumption: s.attributesAssumption,
+      evidence: sorted([...session.evidence, ...role.evidence]).slice(0, 64),
+    },
+  };
+  const assumptions = [spec.initialState.possession.assumptionId, s.attributesAssumption];
+  if (spec.transition.network.state === 'not-via-vpc-endpoint') assumptions.push(spec.transition.network.assumptionId);
+  const state: PathState = { schema: PATH_STATE_SCHEMA, stateId: 's0', step: 0, snapshot: snapshotRef, analysisAsOf: ev.snapshot.analysisAsOf, sessions: [actor], assumptions: sorted(assumptions) };
+  return { ok: true, value: { state, actor, role } };
+}
+
+/** The request of step 1 exactly as the fixed request and the declarations define it. */
+export function requestSpecOf(spec: ValidationSpec, sessionName: string): RequestSpec {
+  const target = spec.transition.request.roleArn;
+  return {
+    schema: REQUEST_SPEC_SCHEMA,
+    requestId: `${spec.specId}.step-1`.slice(0, 128),
+    principalArn: spec.initialState.session.sessionArn,
+    action: 'sts:AssumeRole',
+    resourceArn: target,
+    resourceAccountId: accountOf(target),
+    sessionPolicy: { state: 'none', assumptionId: spec.initialState.session.attributesAssumption },
+    network: spec.transition.network,
+    declaredContext: [{ key: 'sts:RoleSessionName', value: { state: 'present', value: sessionName }, justification: { kind: 'attacker-choice', variable: 'role-session-name' } }],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Policy set
+
+export type PolicyClassV = 'identity' | 'permissions-boundary' | 'trust' | 'scp' | 'rcp';
+
+export interface VPolicy {
+  readonly policyClass: PolicyClassV;
+  readonly level: { readonly index: number; readonly target: string } | null;
+  readonly name: string;
+  readonly document: unknown;
+  readonly sha256: string;
+}
+
+export interface PolicySet {
+  readonly policies: readonly VPolicy[];
+  /** Organisation levels (root first) of the applicable SCP class, including levels without policies. */
+  readonly scpLevels: readonly OrgLevel[];
+  readonly rcpLevels: readonly OrgLevel[];
+}
+
+/** RCPFullAWSAccess as documented by AWS (ORG-RCP); recognised only together with AWS managed provenance. */
+export const RCP_FULL_AWS_ACCESS_DOCUMENT = Object.freeze({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' }] });
+export const RCP_FULL_AWS_ACCESS_SHA256 = digestOf(RCP_FULL_AWS_ACCESS_DOCUMENT);
+
+type Reader = (ref: CanonicalRef) => Promise<Uint8Array | null>;
+
+async function load(read: Reader, ref: CanonicalRef): Promise<unknown> {
+  const bytes = await read(ref);
+  if (bytes === null || !matchesRef(bytes, ref)) return undefined;
+  const decoded = decodeJson(bytes, ARTEFACT_JSON_LIMITS);
+  return decoded.ok ? decoded.value : undefined;
+}
+
+type Collected = { ok: true; policies: VPolicy[] } | { ok: false; reason: string };
+
+async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIdentity): Promise<Collected> {
+  const out: VPolicy[] = [];
+  for (const slotClass of ['identity-inline', 'identity-managed-attachment'] as const) {
+    if (!ev.listingComplete(owner.identityId, slotClass)) return { ok: false, reason: `${slotClass} listing of the caller role not currently complete` };
+    const slots = ev.slots(owner.identityId, slotClass);
+    for (const item of ev.listingItems(owner.identityId, slotClass)) {
+      if (!slots.some((s) => JSON.stringify(s.slotKey) === JSON.stringify(item))) return { ok: false, reason: `${slotClass} listing item without a slot` };
+    }
+    for (const slot of slots) {
+      const status = ev.slotStatus(slot);
+      if (status === 'known-absent') continue;
+      if (slotClass === 'identity-managed-attachment') return { ok: false, reason: 'managed policy attachments are outside the M3 verifier seed' };
+      if (status !== 'present' || slot.content.state !== 'document' || slot.content.document.state !== 'accepted') return { ok: false, reason: `inline policy slot not currently present with an accepted document (${status})` };
+      const document = await load(read, slot.content.document.canonical);
+      if (document === undefined) return { ok: false, reason: 'inline policy document not readable' };
+      out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, document, sha256: slot.content.document.canonical.sha256 });
+    }
+  }
+  return { ok: true, policies: out };
+}
+
+function boundary(ev: EvidenceView, owner: ScopedIdentity): Collected {
+  const slots = ev.slots(owner.identityId, 'permissions-boundary');
+  const only = slots[0];
+  if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'permissions boundary of the caller role not evidenced' };
+  if (ev.slotStatus(only) === 'known-absent') return { ok: true, policies: [] };
+  return { ok: false, reason: 'a permissions boundary that is set is outside the M3 verifier seed' };
+}
+
+async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity): Promise<Collected> {
+  const slots = ev.slots(target.identityId, 'trust-policy');
+  const only = slots[0];
+  if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'trust policy of the target role not evidenced' };
+  if (ev.slotStatus(only) !== 'present' || only.content.state !== 'document' || only.content.document.state !== 'accepted') return { ok: false, reason: 'trust policy not currently present with an accepted document' };
+  const document = await load(read, only.content.document.canonical);
+  if (document === undefined) return { ok: false, reason: 'trust policy document not readable' };
+  return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', document, sha256: only.content.document.canonical.sha256 }] };
+}
+
+interface Membership {
+  readonly account: ScopedIdentity | null;
+  readonly role: 'member' | 'management' | 'standalone' | 'unknown';
+  readonly organizationId: string | null;
+}
+
+export function membership(ev: EvidenceView, accountId: string): Membership {
+  const account = ev.current('account', accountId);
+  if (account === null) return { account: null, role: 'unknown', organizationId: null };
+  const role = ev.text(account.identityId, 'org.accountRole');
+  if (role === 'standalone') return { account, role: 'standalone', organizationId: null };
+  if (role !== 'member' && role !== 'management') return { account, role: 'unknown', organizationId: null };
+  return { account, role, organizationId: ev.text(account.identityId, 'org.organizationId') };
+}
+
+type OrgCollected = { ok: true; policies: VPolicy[]; levels: OrgLevel[] } | { ok: false; reason: string };
+
+async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, kind: 'scp' | 'rcp'): Promise<OrgCollected> {
+  const type = kind === 'scp' ? 'SERVICE_CONTROL_POLICY' : 'RESOURCE_CONTROL_POLICY';
+  const m = membership(ev, accountId);
+  if (m.role === 'standalone') return { ok: true, policies: [], levels: [] };
+  if (m.role === 'unknown' || m.account === null || m.organizationId === null) return { ok: false, reason: `organisation membership of ${accountId} not established` };
+  const org = ev.current('organization', m.organizationId);
+  if (org === null) return { ok: false, reason: `organisation ${m.organizationId} not current` };
+  // ORG-SCP / ORG-RCP: these policies do not affect the management account.
+  const management = ev.text(org.identityId, 'org.managementAccountId');
+  if (management === null) return { ok: false, reason: 'management account not evidenced' };
+  if (management === accountId) return { ok: true, policies: [], levels: [] };
+  const enabled = ev.text(org.identityId, `org.policyType.${type}`);
+  if (enabled === null) return { ok: false, reason: `${type} enablement not evidenced` };
+  if (enabled !== 'ENABLED') return { ok: true, policies: [], levels: [] };
+  const levels = ev.orgPath(m.account, m.organizationId);
+  if (levels === null) return { ok: false, reason: `organisation path of ${accountId} not established` };
+  const slotClass = kind === 'scp' ? 'scp-attachment' : 'rcp-attachment';
+  const out: VPolicy[] = [];
+  for (const level of levels) {
+    if (!ev.listingComplete(level.owner, slotClass)) return { ok: false, reason: `${slotClass} listing of ${level.target} not currently complete` };
+    for (const slot of ev.slots(level.owner, slotClass)) {
+      const status = ev.slotStatus(slot);
+      if (status === 'known-absent') continue;
+      if (slot.slotKey.by !== 'org-policy-id' || (status !== 'present' && status !== 'present-content-unknown')) return { ok: false, reason: `${slotClass} slot of ${level.target} not currently established` };
+      const policy = ev.current('org-policy', slot.slotKey.policyId);
+      if (policy === null || ev.text(policy.identityId, 'org.policyType') !== type) return { ok: false, reason: `${slot.slotKey.policyId}: policy or its type not established` };
+      const digest = ev.text(policy.identityId, 'policy.document');
+      const ref = digest?.startsWith('sha256:') === true ? ev.acceptedDocument(digest.slice('sha256:'.length), policy.evidence) : null;
+      if (ref === null) return { ok: false, reason: `${slot.slotKey.policyId}: document not established` };
+      const document = await load(read, ref);
+      if (document === undefined) return { ok: false, reason: `${slot.slotKey.policyId}: document not readable` };
+      if (kind === 'rcp') {
+        const awsManaged = ev.value(policy.identityId, 'org.awsManaged');
+        if (awsManaged.state !== 'present' || typeof awsManaged.value !== 'boolean') return { ok: false, reason: `${slot.slotKey.policyId}: AWS managed provenance not established` };
+        if (awsManaged.value) {
+          if (ref.sha256 !== RCP_FULL_AWS_ACCESS_SHA256) return { ok: false, reason: `${slot.slotKey.policyId}: AWS managed RCP with unexpected content` };
+          continue; // P4: the evaluator supplies RCPFullAWSAccess itself.
+        }
+      }
+      out.push({ policyClass: kind, level: { index: level.index, target: level.target }, name: `v:${kind}:${String(level.index)}:${String(out.length)}`, document, sha256: ref.sha256 });
+    }
+  }
+  return { ok: true, policies: out, levels };
+}
+
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity, callerAccount: string, targetAccount: string): Promise<Reconstructed<PolicySet>> {
+  const identity = await identityPolicies(ev, read, caller);
+  if (!identity.ok) return no(identity.reason);
+  const pb = boundary(ev, caller);
+  if (!pb.ok) return no(pb.reason);
+  const t = await trust(ev, read, target);
+  if (!t.ok) return no(t.reason);
+  const scp = await orgPolicies(ev, read, callerAccount, 'scp');
+  if (!scp.ok) return no(scp.reason);
+  const rcp = await orgPolicies(ev, read, targetAccount, 'rcp');
+  if (!rcp.ok) return no(rcp.reason);
+  return { ok: true, value: { policies: [...identity.policies, ...pb.policies, ...t.policies, ...scp.policies, ...rcp.policies], scpLevels: scp.levels, rcpLevels: rcp.levels } };
+}
+
+// ---------------------------------------------------------------------------
+// Context
+
+/** Condition keys referenced by documents (lower case), scanned by the verifier itself. */
+export function referencedKeys(documents: Iterable<unknown>): Set<string> {
+  const keys = new Set<string>();
+  for (const doc of documents) {
+    if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) continue;
+    const raw = (doc as Record<string, unknown>)['Statement'];
+    for (const st of Array.isArray(raw) ? raw : [raw]) {
+      if (typeof st !== 'object' || st === null || Array.isArray(st)) continue;
+      const cond = (st as Record<string, unknown>)['Condition'];
+      if (typeof cond !== 'object' || cond === null || Array.isArray(cond)) continue;
+      for (const block of Object.values(cond as Record<string, unknown>)) {
+        if (typeof block !== 'object' || block === null || Array.isArray(block)) continue;
+        for (const key of Object.keys(block)) keys.add(key.toLowerCase());
+      }
+    }
+  }
+  return keys;
+}
+
+export type ContextResult = { readonly ok: true; readonly present: ReadonlyMap<string, string> } | { readonly ok: false; readonly unsupported: readonly string[]; readonly undetermined: readonly string[] };
+
+/**
+ * The concrete context: every referenced key plus the declared session name,
+ * each determined from evidence or from the fixed request; a key the
+ * verifier does not support, or whose value the evidence does not
+ * determine, makes the context not established. Known-absent keys are
+ * omitted (absent), as in Strict evaluation.
+ */
+export function contextOf(ev: EvidenceView, spec: ValidationSpec, sessionName: string, documents: Iterable<unknown>): ContextResult {
+  const callerAccount = accountOf(spec.initialState.session.roleArn);
+  const targetAccount = accountOf(spec.transition.request.roleArn);
+  const org = (accountId: string): { state: 'present'; value: string } | { state: 'absent' } | { state: 'unknown' } => {
+    const m = membership(ev, accountId);
+    if (m.role === 'standalone') return { state: 'absent' };
+    if (m.role === 'unknown' || m.organizationId === null) return { state: 'unknown' };
+    return { state: 'present', value: m.organizationId };
+  };
+  const supported = new Map<string, () => { state: 'present'; value: string } | { state: 'absent' } | { state: 'unknown' }>([
+    ['aws:principalaccount', () => ({ state: 'present', value: callerAccount })],
+    ['aws:principalarn', () => ({ state: 'present', value: spec.initialState.session.roleArn })],
+    ['aws:principaltype', () => ({ state: 'present', value: 'AssumedRole' })],
+    ['aws:principalisawsservice', () => ({ state: 'present', value: 'false' })],
+    ['aws:principalorgid', () => org(callerAccount)],
+    ['aws:resourceaccount', () => ({ state: 'present', value: targetAccount })],
+    ['aws:resourceorgid', () => org(targetAccount)],
+    ['sts:rolesessionname', () => ({ state: 'present', value: sessionName })],
+  ]);
+  const keys = referencedKeys(documents);
+  keys.add('sts:rolesessionname');
+  const present = new Map<string, string>();
+  const unsupported: string[] = [];
+  const undetermined: string[] = [];
+  for (const key of [...keys].sort()) {
+    const f = supported.get(key);
+    if (f === undefined) {
+      unsupported.push(key);
+      continue;
+    }
+    const v = f();
+    if (v.state === 'unknown') undetermined.push(key);
+    else if (v.state === 'present') present.set(key, v.value);
+  }
+  return unsupported.length > 0 || undetermined.length > 0 ? { ok: false, unsupported, undetermined } : { ok: true, present };
+}
+
+// ---------------------------------------------------------------------------
+// The verifier's own evaluator call
+
+export function callOf(spec: ValidationSpec, set: PolicySet, context: ReadonlyMap<string, string>): EvaluatorCall {
+  const target = spec.transition.request.roleArn;
+  const named = (p: VPolicy): { name: string; document: unknown } => ({ name: p.name, document: p.document });
+  const of = (c: PolicyClassV): VPolicy[] => set.policies.filter((p) => p.policyClass === c);
+  const trustPolicy = of('trust')[0];
+  return {
+    schema: EVALUATOR_CALL_SCHEMA,
+    mode: 'Strict',
+    request: {
+      principal: spec.initialState.session.sessionArn,
+      action: 'sts:AssumeRole',
+      resource: target,
+      resourceAccount: accountOf(target),
+      context: [...context].map(([key, value]) => ({ key, value })),
+    },
+    policies: {
+      identity: of('identity').map(named),
+      resource: trustPolicy === undefined ? null : { policyClass: 'trust', policy: named(trustPolicy) },
+      permissionsBoundary: of('permissions-boundary').map(named),
+      session: null,
+      scp: set.scpLevels.map((l) => ({ level: l.target, policies: of('scp').filter((p) => p.level?.index === l.index).map(named) })),
+      rcp: set.rcpLevels.map((l) => ({ level: l.target, policies: of('rcp').filter((p) => p.level?.index === l.index).map(named) })).filter((l) => l.policies.length > 0),
+      vpcEndpoint: [],
+    },
+  };
+}

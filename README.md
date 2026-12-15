@@ -1,0 +1,87 @@
+# STRATOVIGIL
+
+Offline, evidence-aware semantic validation of AWS attack-path candidates.
+
+STRATOVIGIL takes a **candidate** attack path (for example "principal A can
+assume role B") together with a synthetic snapshot of IAM configuration, and
+decides whether the evidence supports it, refutes it, or is not enough to say.
+It is a defensive analysis tool: it reads evidence, it never executes the
+actions it models, and it never contacts AWS.
+
+**Status: pre-release (version 0.0.0), under construction.** The current
+scope is narrow and deliberately conservative; read it before relying on any
+output.
+
+## Current scope
+
+- **Input:** synthetic fixtures in the project's own format only
+  (`test/fixtures/`). There is no AWS acquisition, no credential handling and
+  no import of third-party tool output.
+- **Evidence model:** snapshot, coverage, provenance, freshness and conflicts
+  ([INFORMATION_MODEL.md](docs/phase-08/m1/INFORMATION_MODEL.md)); IAM group
+  evidence ([IAM_GROUP_EVIDENCE_MODEL.md](docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md));
+  an evidence-state foundation
+  ([EVIDENCE_STATE_MODEL.md](docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md)).
+- **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
+  pinned) behind a project-owned adapter, run in an isolated worker with
+  limits, checked by versioned conformance and normative vectors
+  ([SUPPORT_MATRIX.md](docs/phase-08/m2b/SUPPORT_MATRIX.md)).
+- **Path validation:** single-step `sts:AssumeRole` candidates only, with an
+  independent verifier ([VERIFIER_SUPPORT_MATRIX.md](docs/phase-08/m3/VERIFIER_SUPPORT_MATRIX.md)).
+  Multi-step paths and the other transition families are not supported and
+  are reported as `UNKNOWN`, never concluded.
+- **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
+  `INPUT_ERROR`. A result counts only with its verification status; missing,
+  stale or conflicting evidence and evaluator errors give `UNKNOWN` or an
+  error, never a permissive default.
+
+An outcome is a statement about the supplied evidence under the documented
+model. It is not a guarantee about a real AWS account.
+
+## Commands
+
+```text
+stratovigil ingest --fixture <dir> --config <file> --workspace <dir> [--candidates <file>]
+stratovigil validate --workspace <dir> --run <ingest-run-id> --spec <file>
+stratovigil verify --workspace <dir> --run <validate-run-id>
+stratovigil inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]
+stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
+```
+
+After `npm run build`, run them as `node dist/application/main.js <command>`.
+Two demonstrations use the bundled fixtures: `npm run demo:ingest` and
+`npm run demo:m3`.
+
+## Build and check
+
+Requires Node.js 26.14.0 (`.nvmrc`) and npm 11.21.3 (`package.json`
+`packageManager`); `npm run check:toolchain` checks both.
+
+```sh
+npm ci --ignore-scripts
+npm run verify                 # toolchain, lint, typecheck, build, tests, boundaries, licences
+npm run test:conformance       # evaluator conformance vectors
+npm run test:mutation-corpus   # verifier mutation corpus
+npm run check:traceability     # public traceability matrix
+npm audit --audit-level=high
+```
+
+## Documentation
+
+- [docs/README.md](docs/README.md): index of the technical documents.
+- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): public requirements, the
+  traceability matrix and what its evidence does and does not establish.
+- [docs/PROVENANCE.md](docs/PROVENANCE.md): how this repository relates to
+  the project's development history, and the labels used in the documents.
+
+## Contributing and security
+
+Issues are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report
+vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## Licence
+
+Project-owned code is licensed under the GNU Affero General Public License,
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`). See
+[LICENSE](LICENSE) and [NOTICE](NOTICE). Dependencies keep their own
+licences (see NOTICE).

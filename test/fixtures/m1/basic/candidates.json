@@ -1,0 +1,243 @@
+{
+  "schema": "stratovigil.candidate-set/v0.1",
+  "origin": "synthetic",
+  "producer": "handwritten",
+  "candidates": [
+    {
+      "candidateId": "c-assume-then-read",
+      "initialState": {
+        "foothold": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::222222222222:role/app"
+        },
+        "capabilities": [
+          "sts:AssumeRole"
+        ],
+        "abstractState": []
+      },
+      "goal": {
+        "kind": "action-on-resource",
+        "action": "s3:GetObject",
+        "resource": {
+          "kind": "resource",
+          "arn": "arn:aws:s3:::example-data-bucket"
+        }
+      },
+      "transitions": [
+        {
+          "step": 1,
+          "family": "assume-role",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/app"
+          },
+          "target": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "parameters": []
+        },
+        {
+          "step": 2,
+          "family": "s3-get-object",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "target": {
+            "kind": "resource",
+            "arn": "arn:aws:s3:::example-data-bucket"
+          },
+          "parameters": [
+            {
+              "name": "objectKey",
+              "value": "reports/q4.csv"
+            }
+          ]
+        }
+      ],
+      "controlledParameters": [],
+      "assumptions": [
+        {
+          "assumptionId": "A1",
+          "statement": "synthetic candidate"
+        }
+      ],
+      "domain": {
+        "accountIds": [
+          "222222222222"
+        ],
+        "regions": [
+          "us-east-1"
+        ],
+        "services": [
+          "s3",
+          "sts"
+        ]
+      },
+      "bounds": {
+        "maxSteps": 4,
+        "maxBranches": 16,
+        "maxEvaluations": 256
+      }
+    },
+    {
+      "candidateId": "c-unsupported-family",
+      "initialState": {
+        "foothold": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::222222222222:role/app"
+        },
+        "capabilities": [
+          "sts:AssumeRole"
+        ],
+        "abstractState": []
+      },
+      "goal": {
+        "kind": "action-on-resource",
+        "action": "s3:GetObject",
+        "resource": {
+          "kind": "resource",
+          "arn": "arn:aws:s3:::example-data-bucket"
+        }
+      },
+      "transitions": [
+        {
+          "step": 1,
+          "family": "lambda-invoke",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/app"
+          },
+          "target": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "parameters": []
+        },
+        {
+          "step": 2,
+          "family": "s3-get-object",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "target": {
+            "kind": "resource",
+            "arn": "arn:aws:s3:::example-data-bucket"
+          },
+          "parameters": [
+            {
+              "name": "objectKey",
+              "value": "reports/q4.csv"
+            }
+          ]
+        }
+      ],
+      "controlledParameters": [],
+      "assumptions": [
+        {
+          "assumptionId": "A1",
+          "statement": "synthetic candidate"
+        }
+      ],
+      "domain": {
+        "accountIds": [
+          "222222222222"
+        ],
+        "regions": [
+          "us-east-1"
+        ],
+        "services": [
+          "s3",
+          "sts"
+        ]
+      },
+      "bounds": {
+        "maxSteps": 4,
+        "maxBranches": 16,
+        "maxEvaluations": 256
+      }
+    },
+    {
+      "candidateId": "c-malformed",
+      "transitions": []
+    },
+    {
+      "candidateId": "c-unresolved",
+      "initialState": {
+        "foothold": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::222222222222:role/nobody"
+        },
+        "capabilities": [],
+        "abstractState": []
+      },
+      "goal": {
+        "kind": "action-on-resource",
+        "action": "s3:GetObject",
+        "resource": {
+          "kind": "resource",
+          "arn": "arn:aws:s3:::example-data-bucket"
+        }
+      },
+      "transitions": [
+        {
+          "step": 1,
+          "family": "assume-role",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/app"
+          },
+          "target": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "parameters": []
+        },
+        {
+          "step": 2,
+          "family": "s3-get-object",
+          "actor": {
+            "kind": "principal",
+            "arn": "arn:aws:iam::222222222222:role/data-reader"
+          },
+          "target": {
+            "kind": "resource",
+            "arn": "arn:aws:s3:::example-data-bucket"
+          },
+          "parameters": [
+            {
+              "name": "objectKey",
+              "value": "reports/q4.csv"
+            }
+          ]
+        }
+      ],
+      "controlledParameters": [],
+      "assumptions": [
+        {
+          "assumptionId": "A1",
+          "statement": "synthetic candidate"
+        }
+      ],
+      "domain": {
+        "accountIds": [
+          "222222222222"
+        ],
+        "regions": [
+          "us-east-1"
+        ],
+        "services": [
+          "s3",
+          "sts"
+        ]
+      },
+      "bounds": {
+        "maxSteps": 4,
+        "maxBranches": 16,
+        "maxEvaluations": 256
+      }
+    }
+  ]
+}
