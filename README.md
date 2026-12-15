@@ -23,7 +23,9 @@ output.
   an evidence-state foundation
   ([EVIDENCE_STATE_MODEL.md](docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md)) and
   hypothetical state overlays over it
-  ([STATE_OVERLAY_MODEL.md](docs/phase-08/m4a/STATE_OVERLAY_MODEL.md)).
+  ([STATE_OVERLAY_MODEL.md](docs/phase-08/m4a/STATE_OVERLAY_MODEL.md)), with a
+  defensive adapter from M1 policy-slot and listing evidence
+  ([M1_OVERLAY_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_OVERLAY_ADAPTER_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

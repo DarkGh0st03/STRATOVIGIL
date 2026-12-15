@@ -13,3 +13,4 @@ export * from './path.js';
 export * from './group-evidence.js';
 export * from './evidence-state.js';
 export * from './state-overlay.js';
+export * from './m1-overlay-adapter.js';

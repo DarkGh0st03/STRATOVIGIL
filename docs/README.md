@@ -57,3 +57,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   hypothetical overlays over an evidence state: generic slots, write sets,
   singleton positions and bounded listings. Not wired into path validation
   yet.
+- [M1_OVERLAY_ADAPTER_MODEL.md](phase-08/m4a/M1_OVERLAY_ADAPTER_MODEL.md):
+  evidence-bound translation of M1 policy slots and listings into an evidence
+  state and a seed overlay, with verifiable correspondence tables. Not wired
+  into path validation yet.

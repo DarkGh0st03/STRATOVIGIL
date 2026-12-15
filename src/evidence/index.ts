@@ -33,3 +33,19 @@ export {
   viewSlot,
   type OverlayResult,
 } from './overlay.js';
+export {
+  M1_ADAPTER_READ_LIMITS,
+  M1_ADAPTER_VERSION,
+  adaptM1Snapshot,
+  encodeM1SlotKey,
+  encodeM1Subject,
+  inspectM1Slot,
+  isValidatedM1AdapterOutput,
+  m1ListingOf,
+  readM1AdapterOutput,
+  serializeM1AdapterOutput,
+  validateM1AdapterOutput,
+  type AdapterResult,
+  type M1AdapterInput,
+  type M1SlotInspection,
+} from './m1-adapter.js';
