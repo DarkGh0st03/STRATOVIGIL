@@ -414,6 +414,12 @@ describe('completeness and membership', () => {
     const l = out.listings[0];
     expect(l).toMatchObject({ observedCompleteness: 'complete', declared: 'complete', members: [name('a'), name('b')] });
     expect(l?.basis).toEqual([l?.parts.find((p) => p.observationId === 'l-full')?.recordId]);
+    // The incomplete page does not list b, and says nothing about its absence: b stays present,
+    // with its listing evidence from the complete part only.
+    const b = inspect(out, 'b');
+    expect(b.existence.observed.status).toBe('present');
+    const cited = (b.entry?.records ?? []).map((id) => out.records.find((r) => r.recordId === id)).filter((r) => r?.role === 'listing-existence').map((r) => r?.observationId);
+    expect(cited).toEqual(['l-full']);
   });
 
   it('a stale part beside a fresh complete part stays unavailable and outside the basis', () => {
