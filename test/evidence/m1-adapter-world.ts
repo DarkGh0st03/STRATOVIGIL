@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Synthetic M1 worlds for the M1 → overlay adapter tests (M4a, R1): a
+ * Synthetic M1 worlds for the M1 → overlay adapter tests (M4a): a
  * fixture bundle as exact bytes, its digest-bound reference, and the snapshot
  * M1 normalizes from it. Only synthetic evidence; no IAM semantics are
  * modelled here or by the adapter.

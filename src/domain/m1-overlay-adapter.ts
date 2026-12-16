@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Versioned contract of the M1 → overlay adapter (M4a, R1).
+ * Versioned contract of the M1 → overlay adapter (M4a).
  *
  * The adapter translates the M1 policy-slot and listing evidence of one
  * snapshot into a validated evidence state (`evidence-state.ts`) and a seed

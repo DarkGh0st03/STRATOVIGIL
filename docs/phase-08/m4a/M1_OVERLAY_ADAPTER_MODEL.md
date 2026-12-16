@@ -1,4 +1,4 @@
-# M1 → overlay adapter model v0.1 (M4a, R1)
+# M1 → overlay adapter model v0.1 (M4a)
 
 Status: third bounded increment of M4a, for review. It is not M4a as a whole: section 8 lists what remains open.
 

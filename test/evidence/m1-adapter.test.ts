@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * M4a R1: the defensive M1 → overlay adapter. Evidence binding (3.1),
- * observed completeness vs current applicability (3.2), existence and
- * content apart (3.3), listing membership (3.4), provenance and bounds
- * (3.5), encodings (D1, D2), non-current evidence (D3), correspondence-table
+ * M4a: the defensive M1 → overlay adapter. Evidence binding, observed
+ * completeness vs current applicability, existence and content apart,
+ * listing membership, provenance and bounds, subject and slot-key
+ * encodings, non-current evidence, correspondence-table
  * integrity and the validated boundary. Synthetic evidence only.
  */
 import { describe, expect, it } from 'vitest';
@@ -125,7 +125,7 @@ describe('translation of a basic world', () => {
   });
 });
 
-describe('encodings (D1, D2)', () => {
+describe('subject and slot-key encodings', () => {
   it('subjects are digests of the complete identity id, whatever its length', () => {
     expect(encodeM1Subject(ID)).toMatch(/^id-[0-9a-f]{64}$/);
     expect(encodeM1Subject('x'.repeat(4096))).toHaveLength(67);
@@ -164,7 +164,7 @@ describe('encodings (D1, D2)', () => {
     const old = inspect(out, 'p', roleId(OLD));
     const now = inspect(out, 'p', roleId(NEW));
     expect(old.entry?.subject).not.toBe(now.entry?.subject);
-    // D3: the superseded incarnation keeps its observed M1 status; its records are unavailable now.
+    // Non-current evidence: the superseded incarnation keeps its observed M1 status; its records are unavailable now.
     expect(old.entry).toMatchObject({ m1Status: 'present', applicability: { state: 'historical' } });
     expect(old.existence.observed.status).toBe('unknown');
     expect(old.content?.status).toBe('unknown');
@@ -215,7 +215,7 @@ describe('determinism', () => {
   });
 });
 
-describe('evidence binding (correction 3.1)', () => {
+describe('evidence binding', () => {
   it('rejects bundle bytes that are not the evidence the snapshot names', () => {
     const w = BASIC();
     const bytes = w.bundleBytes.slice();
@@ -308,7 +308,7 @@ describe('evidence binding (correction 3.1)', () => {
   });
 });
 
-describe('existence and content apart (correction 3.3)', () => {
+describe('existence and content apart', () => {
   it('a rejected or unretained document leaves the slot present, with its content kind explicit', () => {
     const big = new Uint8Array(MAX_RETAINED_DOCUMENT_BYTES + 1).fill(0x20);
     const out = adapted(world([roleObs(), docSlot('s-dup', 'dup', 'dup.json'), docSlot('s-big', 'big', 'big.json')], { 'dup.json': DUPLICATE_KEY, 'big.json': big }));
@@ -371,7 +371,7 @@ describe('existence and content apart (correction 3.3)', () => {
   });
 });
 
-describe('completeness and membership (corrections 3.2, 3.4)', () => {
+describe('completeness and membership', () => {
   it('truncated, filtered or partial listings are declared incomplete; unlisted slots stay unknown', () => {
     for (const content of [listingContent(['a'], true), listingContent(['a'], 'unknown'), listingContent(['a'], false, true), { ...listingContent(['a']), filters: [{ name: 'PathPrefix', value: '/x/' }] }]) {
       const out = adapted(world([roleObs(), obs({ subject: inlineListing(), content }), obs({ id: 's-b', subject: inlineSlot('b'), outcome: 'access-denied' })]));
@@ -534,7 +534,7 @@ describe('singleton classes', () => {
   });
 });
 
-describe('bounds (correction 3.5)', () => {
+describe('bounds', () => {
   it('more listing parts than the bound: rejected, never truncated', () => {
     const parts = Array.from({ length: M1_ADAPTER_LIMITS.maxPartsPerListing + 1 }, (_, i) => obs({ id: `l-${String(i)}`, subject: inlineListing(), content: listingContent(['a'], true) }));
     expect(issuesOf(adaptM1Snapshot(world([roleObs(), ...parts])))[0]).toMatchObject({ code: 'bounds', pointer: '/snapshot/listings/0/parts' });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Defensive M1 → overlay adapter (M4a, R1): translates the policy-slot and
+ * Defensive M1 → overlay adapter (M4a): translates the policy-slot and
  * listing evidence of one M1 snapshot into a validated evidence state and a
  * seed overlay over it, with bounded correspondence tables
  * (`domain/m1-overlay-adapter.ts`). Pure; no input is changed.
@@ -39,7 +39,7 @@
  * - validated boundary: views accept only outputs returned by this module.
  *
  * It does not interpret policies, evaluate authorization or model any
- * operation, transition or path. Group evidence is out of scope (R1b).
+ * operation, transition or path. Group evidence is out of scope.
  */
 import {
   BUNDLE_LIMITS,
@@ -262,7 +262,7 @@ function contentValue(content: SlotDocument | null): string {
 const notCurrent = (a: PolicySlot['applicability']): string => `not current (${a.state})${a.reason === null ? '' : `: ${a.reason}`}`;
 
 // ---------------------------------------------------------------------------
-// Input verification (correction 3.1): the snapshot must be the M1 normalization of the supplied evidence
+// Input verification: the snapshot must be the M1 normalization of the supplied evidence
 
 interface Verified {
   readonly snapshot: Snapshot;

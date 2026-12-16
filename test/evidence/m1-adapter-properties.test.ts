@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * M4a R1: fast-check properties of the M1 → overlay adapter over generated
+ * M4a: fast-check properties of the M1 → overlay adapter over generated
  * synthetic worlds (slot observations with every outcome and freshness,
  * listings with every completeness fact, current and deleted owners):
  * acceptance of genuine evidence, independence of observation order,
