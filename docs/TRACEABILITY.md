@@ -55,6 +55,8 @@ separate commit after it.
 | `evidence/49d8e0866a89e106f00dff6cd7c030d4d1bdeafa/` | final source commit of the state-overlay change | evidence of that change |
 | `evidence/e3914163d5b6b86ae3e6874235bdb8cab03ed937/` | intermediate source commit of the M1 overlay adapter | superseded; evidence of that commit only |
 | `evidence/d27d1da671be0d24a0d501f30d3c4972b1bd90f5/` | intermediate source commit of the M1 overlay adapter | superseded; evidence of that commit only |
+| `evidence/eda7a312f813f86cfdefb0f4775f10bdb520e7a3/` | final source commit of the M1 overlay adapter | evidence of that change |
+| `evidence/362f2ed550eac50e8d75e31109b91eb023e6d817/` | intermediate source commit of the adapter lineage verifier | superseded; evidence of that commit only |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this
