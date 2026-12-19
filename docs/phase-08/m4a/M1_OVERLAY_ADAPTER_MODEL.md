@@ -242,9 +242,9 @@ In particular, the values the tables copy from the M1 evidence, and that nothing
 - the observed M1 status and `listed` of a slot;
 - the completeness of each listing part and the members of a listing;
 - the raw pointer of a record;
-- in the input summary, the bundle id, the analysis time, the normalizer version and the document counts.
+- the whole input summary except the bundle reference, which every record cites: the snapshot digest, the semantic configuration digest, the bundle id, the analysis time, the normalizer version and the document counts.
 
-A well-formed change to any of them, re-sealed with a recomputed digest, passes these checks.
+A well-formed change to any of them, re-sealed with a recomputed digest, passes these checks. Binding the output to the snapshot and the configuration it came from needs the run that produced them, not the output alone.
 
 The views (`inspectM1Slot`, `m1ListingOf`, `serializeM1AdapterOutput`) accept only outputs validated by this module, recorded by identity.
 
