@@ -207,7 +207,7 @@ No digest the caller or the output claims is trusted. A self-consistent set of f
 - Which selection the original producer used, beyond the artifact's own record: a re-sealed output with another selection is another artifact, with another identity.
 - Any authorization, permission or path claim.
 
-The M1 part keeps the v0.1 limitations, including the count-only M1 selection of the embedded output when it is declared. Distribution identity: like the v0.1 lineage, this module is not reachable from the build-identity entry modules. The source commit and its evidence identify it.
+The M1 part keeps the v0.1 limitations, including the count-only M1 selection of the embedded output when it is declared. Distribution identity: the contract and adapter modules are reachable through the domain and evidence module indexes, so the distribution identity covers them and changes with them. Like the v0.1 lineage module, the group lineage module is not reachable from the build-identity entry modules and is not bound by that identity. The source commit and its evidence identify it.
 
 ## 10. Bounds
 

@@ -19,6 +19,7 @@ import {
 import {
   adaptGroupEvidence,
   adaptM1Snapshot,
+  encodeGroupSlotKey,
   encodeM1Subject,
   groupSlotsOf,
   isValidatedGroupAdapterOutput,
@@ -209,6 +210,17 @@ describe('group adapter: memberships and policy slots', () => {
     expect(slotsOf(o, user, 'user-group-membership').slots.map((s) => s.slotKey)).toEqual([{ by: 'group', group: newGroup }]);
   });
 
+  it('separates the key encodings of members, groups and policy names by domain', () => {
+    const x = 'aws:aws:111111111111:-:user:user/dev#AIDA00000000000000001';
+    const m = encodeGroupSlotKey({ by: 'member', member: x });
+    const g = encodeGroupSlotKey({ by: 'group', group: x });
+    const n = encodeGroupSlotKey({ by: 'name', name: x });
+    const p = encodeGroupSlotKey({ by: 'policy-arn', policyArn: x });
+    expect([m, g, n, p].map((k) => k.slice(0, 2))).toEqual(['m-', 'g-', 'n-', 'p-']);
+    expect(new Set([m, g, n, p].map((k) => k.slice(2))).size).toBe(4);
+    expect(encodeGroupSlotKey({ by: 'member', member: x })).toBe(m);
+  });
+
   it('merges one member listed by two parts, or with and without its unique id, into one slot', () => {
     const w = new World();
     w.group(G('ops'), gid(1));
@@ -380,6 +392,12 @@ describe('group adapter: evidence binding', () => {
     expect(codes(adapt(b, new Map([['docs/unknown.json', new TextEncoder().encode(POLICY)]])))).toEqual(['evidence-mismatch']);
   });
 
+  it('binds the exact bundle bytes: an equivalent re-serialization is other evidence', () => {
+    const b = base();
+    const spaced = new TextEncoder().encode(JSON.stringify(JSON.parse(new TextDecoder().decode(b.bundleBytes)), null, 2));
+    expect(codes(adapt({ ...b, bundleBytes: spaced }))).toEqual(['evidence-mismatch']);
+  });
+
   it('rejects group evidence of another time, partition or account scope than the M1 snapshot', () => {
     const w = new World();
     documentedGroup(w, 'ops', 1);
@@ -433,6 +451,18 @@ describe('group adapter: read, validation and the recorded selection', () => {
     expect(codes(validateGroupAdapterOutput(records))).toContain('integrity-mismatch');
     const unsealed = { ...JSON.parse(JSON.stringify(o)), artifactDigest: '0'.repeat(64) } as unknown;
     expect(codes(validateGroupAdapterOutput(unsealed))).toEqual(['integrity-mismatch']);
+  });
+
+  it('rejects a correspondence entry listed twice, in every table', () => {
+    const o = output();
+    for (const table of ['subjects', 'slots', 'listings', 'records'] as const) {
+      const twice = resealed(o, (b) => {
+        const list = (b.group as unknown as Record<string, unknown[] | undefined>)[table];
+        const first = list?.[0];
+        if (list !== undefined && first !== undefined) list.splice(1, 0, structuredClone(first));
+      });
+      expect(validateGroupAdapterOutput(twice).ok).toBe(false);
+    }
   });
 
   it('rejects duplicate, unsorted, inconsistent and unsupported selection entries', () => {

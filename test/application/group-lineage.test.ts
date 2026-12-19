@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FsArtifactStore } from '../../src/adapters/index.js';
 import { publishGroupEvidence, verifyGroupAdapterLineage, type GroupAdapterLineageResult } from '../../src/application/group-lineage.js';
 import { ingest } from '../../src/application/ingest.js';
-import { GROUP_EVIDENCE_MANIFEST_SCHEMA, IngestConfig, Snapshot, type ArtifactRef, type CanonicalRef, type GroupEvidence, type GroupEvidenceManifest, type GroupOverlayAdapterOutput, type RunManifest } from '../../src/domain/index.js';
+import { CONFIG_LIMITS, GROUP_EVIDENCE_MANIFEST_SCHEMA, IngestConfig, Snapshot, type ArtifactRef, type CanonicalRef, type GroupEvidence, type GroupEvidenceManifest, type GroupOverlayAdapterOutput, type RunManifest } from '../../src/domain/index.js';
 import { adaptGroupEvidence, serializeGroupAdapterOutput } from '../../src/evidence/index.js';
 import { canonicalDigest } from '../../src/foundation/index.js';
 import type { ArtifactStore } from '../../src/ports/index.js';
@@ -139,13 +139,41 @@ async function forgedManifest(ws: string, m: GroupEvidenceManifest, change: (m: 
   });
 }
 
-function resealed(o: GroupOverlayAdapterOutput, change: (b: { input: { group: { documents: { files: string[] } } } }) => void): unknown {
-  const copy = JSON.parse(JSON.stringify(o)) as { artifactDigest?: string; input: { group: { documents: { files: string[] } } } };
+interface EditableOutput {
+  artifactDigest?: string;
+  input: { group: { documents: { files: string[] }; configDigest: string } };
+  group: { records: { rawPointer: string }[] };
+}
+
+function resealed(o: GroupOverlayAdapterOutput, change: (b: EditableOutput) => void): unknown {
+  const copy = JSON.parse(JSON.stringify(o)) as EditableOutput;
   delete copy.artifactDigest;
   change(copy);
   const d = canonicalDigest(copy);
   if (!d.ok) throw new Error(d.error);
   return { ...copy, artifactDigest: d.value };
+}
+
+/** A store that answers some references with other bytes, and the rest from the inner store (an untrusted store). */
+function answering(inner: ArtifactStore, answers: ReadonlyMap<string, Uint8Array>): ArtifactStore {
+  return {
+    read: (ref) => {
+      const bytes = answers.get(ref.sha256);
+      return bytes === undefined ? inner.read(ref) : Promise.resolve({ ok: true as const, value: bytes });
+    },
+    verify: (ref) => inner.verify(ref),
+    readRun: (id) => inner.readRun(id),
+    listRuns: () => inner.listRuns(),
+    dispose: () => Promise.resolve(),
+    putRaw: () => Promise.reject(new Error('no write expected')),
+    putCanonical: () => Promise.reject(new Error('no write expected')),
+    publishRun: () => Promise.reject(new Error('no write expected')),
+  };
+}
+
+function message(r: GroupAdapterLineageResult): string {
+  if (r.ok) throw new Error('expected a failure');
+  return r.issues[0]?.message ?? '';
 }
 
 let runA: Run;
@@ -223,6 +251,66 @@ describe('group lineage: trust anchor and substitutions', () => {
     expect(failure(await verify(runA.ws, version, base.output))).toEqual({ status: 'unsupported', code: 'normalization-version' });
     expect(failure(await verify(runA.ws, base.ref, { ...JSON.parse(JSON.stringify(base.output)), schema: 'stratovigil.m1-group-overlay-adapter/v0.3' }))).toEqual({ status: 'unsupported', code: 'output-version' });
     expect(failure(await verify(runA.ws, { kind: 'raw', sha256: 'x', size: 1 } as unknown as CanonicalRef, base.output))).toEqual({ status: 'inconsistent', code: 'invalid-request' });
+  });
+
+  it('rejects a manifest object that is not in canonical form', async () => {
+    const { cpSync } = await import('node:fs');
+    const { createHash } = await import('node:crypto');
+    const bytes = enc(JSON.stringify(base.manifest, null, 1));
+    const ref: CanonicalRef = { kind: 'canonical', sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
+    const copy = fresh('copy');
+    cpSync(runA.ws, copy, { recursive: true });
+    mkdirSync(path.dirname(objectPath(copy, ref)), { recursive: true });
+    writeFileSync(objectPath(copy, ref), bytes);
+    expect(failure(await verify(copy, ref, base.output))).toEqual({ status: 'inconsistent', code: 'manifest-mismatch' });
+  });
+
+  it('checks every object an untrusted store returns: a non-canonical manifest and substituted bytes', async () => {
+    const { createHash } = await import('node:crypto');
+    const bytes = enc(JSON.stringify(base.manifest, null, 1));
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    const anchor: CanonicalRef = { kind: 'canonical', sha256: sha, size: bytes.byteLength };
+    const nonCanonical = await withStore(runA.ws, (store) => verifyGroupAdapterLineage({ store: answering(store, new Map([[sha, bytes]])), groupManifest: anchor, output: base.output }));
+    expect(failure(nonCanonical)).toEqual({ status: 'inconsistent', code: 'manifest-mismatch' });
+    expect(message(nonCanonical)).toContain('not in canonical form');
+    const substituted = await withStore(runA.ws, (store) => verifyGroupAdapterLineage({ store: answering(store, new Map([[base.manifest.groupBundle.sha256, enc('{}')]])), groupManifest: base.ref, output: base.output }));
+    expect(failure(substituted)).toEqual({ status: 'inconsistent', code: 'object-mismatch' });
+    expect(message(substituted)).toContain('not the referenced object');
+  });
+
+  it('names the first failed binding: other evidence, an evidence of another configuration, an extra document', async () => {
+    // A manifest naming other group evidence of the same configuration.
+    const w = groupWorld();
+    w.user(U('zed'), uid(9));
+    const other = await linked(runA, w);
+    const evidence = await forgedManifest(runA.ws, base.manifest, (m) => ({ ...m, groupEvidence: other.manifest.groupEvidence }));
+    const r1 = await verify(runA.ws, evidence, base.output);
+    expect(failure(r1)).toEqual({ status: 'inconsistent', code: 'evidence-mismatch' });
+    expect(message(r1)).toContain('the output names other group evidence');
+    // A manifest and an output agreeing on another configuration, over evidence normalized under the first one.
+    const second = await linked(runA, groupWorld(), { groupConfig: { ...CONFIG, consistencyWindowSeconds: 60 } });
+    const configured = await forgedManifest(runA.ws, base.manifest, (m) => ({ ...m, configuration: second.manifest.configuration }));
+    const output = resealed(base.output, (b) => {
+      b.input.group.configDigest = second.manifest.configuration.semanticConfigDigest;
+    });
+    const r2 = await verify(runA.ws, configured, output);
+    expect(failure(r2)).toEqual({ status: 'inconsistent', code: 'evidence-mismatch' });
+    expect(message(r2)).toContain('names another bundle or configuration');
+    // A manifest binding a document the group evidence does not name.
+    const first = base.manifest.documents[0];
+    if (first === undefined) throw new Error('fixture');
+    const extra = await forgedManifest(runA.ws, base.manifest, (m) => ({ ...m, documents: [...m.documents, { file: 'docs/zzz-extra.json', ref: first.ref }] }));
+    const r3 = await verify(runA.ws, extra, base.output);
+    expect(failure(r3)).toEqual({ status: 'inconsistent', code: 'documents-mismatch' });
+    expect(message(r3)).toContain('which the group evidence does not name');
+  });
+
+  it('rejects a sealed, valid output that is not the derived one', async () => {
+    const pointer = resealed(base.output, (b) => {
+      const r = b.group.records[0];
+      if (r !== undefined) r.rawPointer = r.rawPointer === '/observations/1' ? '/observations/2' : '/observations/1';
+    });
+    expect(failure(await verify(runA.ws, base.ref, pointer))).toEqual({ status: 'inconsistent', code: 'not-reproduced' });
   });
 
   it('rejects cross-run substitution: an output of one run against group evidence linked to another', async () => {
@@ -307,6 +395,11 @@ describe('group lineage: bounds, publication and determinism', () => {
     });
     expect(failure(r).status).toBe('bounds');
     expect(reads).not.toContain(huge);
+    // Above the configuration bound but within the cumulative budget: refused by the per-object bound.
+    const over = await forgedManifest(runA.ws, base.manifest, (m) => ({ ...m, configuration: { ...m.configuration, raw: { ...m.configuration.raw, size: CONFIG_LIMITS.maxBytes + 1 } } }));
+    const r2 = await verify(runA.ws, over, base.output);
+    expect(failure(r2)).toEqual({ status: 'bounds', code: 'limit' });
+    expect(message(r2)).toContain('group configuration');
     expect(failure(await verify(runA.ws, base.ref, new Uint8Array(32 * 1024 * 1024 + 1)))).toEqual({ status: 'bounds', code: 'limit' });
   });
 
