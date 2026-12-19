@@ -23,18 +23,22 @@ The anchor is the **run id** the caller supplies: the SHA-256 of the canonical
 run manifest. The caller must obtain it from a channel it trusts. Nothing else
 is trusted:
 
-- **Store.** It is untrusted storage. The verifier checks that the manifest is
-  the one the run id names, recomputes the manifest's semantic digest, and
-  checks every object it reads, or lets the run integrity check read, against
-  the reference that names it, whatever the store implementation checks. It
-  never writes: the view of the store it uses refuses writes.
+- **Store.** It is untrusted storage. The verifier bounds the manifest value
+  the store returns before parsing it (section 8), checks that it is the
+  manifest the run id names, and recomputes its semantic digest. It checks
+  every object it reads, or lets the run integrity check read, against the
+  reference that names it, whatever the store implementation checks. It never
+  writes: the view of the store it uses refuses writes. The work a store does
+  inside `readRun`, before it returns the manifest, is bounded by that store,
+  not by the verifier (section 8).
 - **Manifest.** It is not accepted for being internally consistent. The
   configuration digest is derived again (section 4). The transitive integrity
   check of the run (`checkRunIntegrity`, reused unchanged) re-derives the
   snapshot from the raw bundle and documents, and reproduces every retained
   document disposition from its bytes.
 - **Output.** It is not accepted for its self-digest. It is computed again
-  from the run material and must be byte-identical (section 6).
+  from the run material, and the canonical bytes are compared byte by byte
+  (section 6).
 
 What the anchor cannot give:
 - **Authenticity.** Content addressing and re-derivation give integrity,
@@ -63,14 +67,16 @@ The first check that fails ends the verification with one issue.
    array of distinct file names, within the bounds. The output is checked
    next: within the size bound, a supported contract, then the read checks of
    the adapter module.
-2. **Run.** The store's manifest must hash, in canonical form, to the run id.
-   Its semantic digest is recomputed. It must be an ingest run with the
+2. **Run.** Before the manifest the store returns is parsed or canonicalized,
+   its input and output counts are checked, then its shape by a bounded walk.
+   Its canonical size is bounded and counted in the read budget. It must hash,
+   in canonical form, to the run id. Its semantic digest is recomputed. It must be an ingest run with the
    component versions of this build. If the versions differ, the
    configuration digest cannot be derived and the artefacts cannot be
    reproduced, so the result is `unsupported`. The run must name exactly one
    `ingest-config` input, one `fixture-bundle` input and one `snapshot`
-   output. Input and output counts and the total material size, summed from
-   the references, are checked before any object is read.
+   output. The total material size, summed from the references, is checked
+   before any object is read.
 3. **Binding from references.** The output's `snapshotDigest` must be the
    digest of the run's snapshot. Its `bundleRaw` must be the run's bundle
    input: kind, digest and size.
@@ -100,9 +106,18 @@ Every document the snapshot names is reported as:
 | `reproduced` | Its raw bytes are an input of the run, read and checked against their reference, and its disposition (accepted with its canonical form, or rejected with its error code) was derived again from them. |
 | `unavailable` | The run never retained its bytes (missing, refused, over a bound). Only the run's record of the disposition exists; nothing about its content is verified, and it is never reported as verified. |
 
-`checkedByAdapter` says whether the document was in the selection, that is,
-checked against its bytes by the adapter when the output was produced.
+`inSelection` says whether the document belongs to the selection with which
+the output was reproduced (`documents.selection.files`). The top-level
 `coverage` is `complete` only when every named document is `reproduced`.
+
+**Coverage.** Complete coverage is the default. Partial coverage requires
+`allowUnavailableDocuments`, and the result then carries `coverage:
+'partial'` next to its status, with the unavailable documents counted and
+listed. An `unavailable` document is never reported as `reproduced`. A
+document the run retained, whose object is missing from the store, is not an
+unavailable document. It is missing evidence (`insufficient-evidence`), even
+when partial coverage is accepted. Bytes that differ from their reference are
+an inconsistency (`inconsistent`), not missing evidence.
 
 **Selection.** A v0.1 output records only how many documents were checked
 (`input.documents.verified`), not which ones. The verifier never changes that
@@ -119,15 +134,22 @@ number. It determines the selection as follows:
   by the adapter from bytes supplied outside the run. Any other number gives
   `insufficient-evidence` (`selection-ambiguous`).
 
-A declared selection is consistent with the output and reproduces it. It is
-not attested by the output, which records only the number.
+The result reports `selection.source` (`declared` or `determined`) and
+`selection.binding: 'count-only'`: a v0.1 output binds the number of checked
+documents, not their names. Two different selections of the same size can
+give the same output bytes. A declared selection is therefore shown to
+**reproduce** the output; it is **not** shown to be the selection used when
+the output was produced, and `inSelection` is not an attested historical fact
+for a declared selection. A determined selection is the only one the recorded
+number allows under the adapter's rules.
 
 ## 6. Reproduction
 
 The adapter runs again with the run's snapshot, bundle bytes, raw
 configuration and the selected documents' bytes, all read and checked here.
 The canonical bytes of the result must equal the canonical bytes of the
-supplied output. An output changed in any way, even with a recomputed
+supplied output, compared byte by byte (equal length and equal bytes, not a
+comparison of digests). An output changed in any way, even with a recomputed
 artifact digest and tables that pass the read checks, is `inconsistent`
 (`not-reproduced`).
 
@@ -135,7 +157,7 @@ artifact digest and tables that pass the read checks, is `inconsistent`
 
 | Status | Meaning |
 | --- | --- |
-| `verified` | Every check passed. The value states the run (id and semantic digest), snapshot, bundle, raw configuration and derived digest, the output digest and size, and the document coverage with one entry per named document. |
+| `verified` | Every check passed. The value states the run (id and semantic digest), snapshot, bundle, raw configuration and derived digest, the output digest and size, the coverage (`complete` or `partial`), the recorded number of checked documents, the selection with its source and binding, and one entry per named document. |
 | `inconsistent` | The request is malformed, or the output, the run or the store contradict each other or the derivations. |
 | `insufficient-evidence` | Material needed for the claim is missing: the run, an object, document bytes, or a determinable selection. |
 | `unsupported` | Another output contract, a run that is not an ingest run, or a run made with other component versions. |
@@ -158,26 +180,43 @@ configuration digest is the one derived from its raw configuration. Every
 
 **What it does not establish.** It does not establish authenticity, freshness
 or real-world truth (section 2). It says nothing about an `unavailable`
-document's content. It does not identify which documents the original
-producer supplied beyond the recorded number. It gives no lineage between
+document's content, and a `partial` result is not a verification of every
+document. It does not identify which documents the original producer
+supplied beyond the recorded number: a declared selection reproduces the
+output but is not attested by it. It gives no lineage between
 overlays (overlay ancestry). It makes no IAM, authorization or path claim.
 
 ## 8. Bounds
 
 `M1_ADAPTER_LINEAGE_LIMITS` sets these bounds:
 
-- run inputs: 10 003;
-- run outputs: 8;
+- run inputs: 10 003; run outputs: 8. Both are counted on the manifest value
+  the store returns, before it is parsed;
+- manifest shape: at most 200 000 values, nested at most 16 levels, strings
+  and keys of at most 65 536 characters, JSON values only. A bounded walk
+  checks these before the manifest is parsed or canonicalized; it stops at
+  the first bound exceeded, so a cyclic value is rejected too;
+- canonical manifest: 4 MiB, checked before it is hashed;
 - declared selection: 10 000 files of at most 1024 characters each;
 - serialized output: 16 MiB;
 - material named directly by the run: 1 MiB + 16 MiB + 64 MiB + 64 MiB,
   summed from the references before any read;
-- every byte one verification reads, the run integrity check included:
-  512 MiB, counted from each reference before the read is made.
+- read budget: 512 MiB for the canonical manifest plus every object read
+  through the verifier's checked view of the store, the run integrity check
+  included, each counted before it is read.
 
-The run manifest itself is read by the store's `readRun`, under the store's
-own bounds. Cumulative work is also bounded by `INTEGRITY_LIMITS` and by the
-adapter's own bounds. The result is deeply frozen. Inputs, the store and the run are never
+**Limits that belong to the store.** The verifier receives the manifest from
+`readRun` as a value the store has already read and decoded. The store
+interface offers no way to read a manifest's bytes under a caller's bound.
+The work a store does inside `readRun` is bounded by the store, not by the
+verifier's budget: reading and decoding the manifest, and checking the
+references it names. The file store reads at most 4 MiB, decodes within its
+own limits, and verifies every referenced object. A store implementation
+could therefore spend more before returning than the verifier's budget
+allows. The verifier bounds everything it does with what the store returns.
+
+Cumulative work is also bounded by `INTEGRITY_LIMITS` and by the adapter's own
+bounds. The result is deeply frozen. Inputs, the store and the run are never
 changed.
 
 ## 9. Compatibility
@@ -186,3 +225,10 @@ The API is additive, in a new module. Nothing changes in M1, in the evidence
 state, overlay or adapter v0.1 contracts, in the CLI, in access-review, in the
 evaluator or in the verifier. v0.1 outputs are read as they are, from bytes
 or in memory. No dependency is added.
+
+**Build identity.** The distribution digest (`distributionSha256`) covers the
+compiled modules reachable from the `verify` and `inspect` commands and from
+the build identity itself. No command imports this module, so the
+distribution digest does not bind it: adding or changing it leaves that
+digest unchanged. The implementation is identified by its source commit and
+by the public evidence of that commit.

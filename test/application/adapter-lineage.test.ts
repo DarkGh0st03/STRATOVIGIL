@@ -170,6 +170,18 @@ async function putRaw(ws: string, bytes: Uint8Array): Promise<RawRef> {
   });
 }
 
+/** A store that forwards reads to another and refuses writes. */
+const passThrough = (inner: ArtifactStore): ArtifactStore => ({
+  read: (ref) => inner.read(ref),
+  verify: (ref) => inner.verify(ref),
+  readRun: (id) => inner.readRun(id),
+  putRaw: () => Promise.reject(new Error('no write expected')),
+  putCanonical: () => Promise.reject(new Error('no write expected')),
+  publishRun: () => Promise.reject(new Error('no write expected')),
+  listRuns: () => inner.listRuns(),
+  dispose: () => Promise.resolve(),
+});
+
 const objectPath = (ws: string, ref: ArtifactRef): string => path.join(ws, 'objects', ref.kind, 'sha256', ref.sha256.slice(0, 2), ref.sha256);
 
 /** SHA-256 of every file under a directory, by relative path. */
@@ -194,6 +206,7 @@ interface Editable {
   subjects: { existence: string }[];
   slots: { listed: string }[];
   listings: { members: unknown[] }[];
+  records: { rawPointer: string }[];
   artifactDigest?: string;
 }
 
@@ -238,17 +251,17 @@ describe('adapter lineage: a valid run', () => {
     expect(v.bundle).toEqual(input(complete.manifest, 'fixture-bundle'));
     expect(v.configuration).toEqual({ raw: input(complete.manifest, 'ingest-config'), semanticConfigDigest: complete.manifest.semantic.semanticConfigDigest });
     expect(v.output.artifactDigest).toBe(completeOutput.artifactDigest);
+    expect(v.coverage).toBe('complete');
     expect(v.documents).toEqual({
       named: 3,
       reproduced: 3,
       unavailable: 0,
-      checkedByAdapter: 3,
-      selection: 'determined',
-      coverage: 'complete',
+      recordedCheckedCount: 3,
+      selection: { source: 'determined', binding: 'count-only', files: ['p/a.json', 'p/b.json', 'p/c.json'] },
       entries: [
-        { file: 'p/a.json', state: 'accepted', verification: 'reproduced', checkedByAdapter: true },
-        { file: 'p/b.json', state: 'accepted', verification: 'reproduced', checkedByAdapter: true },
-        { file: 'p/c.json', state: 'rejected', verification: 'reproduced', checkedByAdapter: true },
+        { file: 'p/a.json', state: 'accepted', verification: 'reproduced', inSelection: true },
+        { file: 'p/b.json', state: 'accepted', verification: 'reproduced', inSelection: true },
+        { file: 'p/c.json', state: 'rejected', verification: 'reproduced', inSelection: true },
       ],
     });
     expect(Object.isFrozen(v) && Object.isFrozen(v.documents.entries[0])).toBe(true);
@@ -257,8 +270,8 @@ describe('adapter lineage: a valid run', () => {
   it('verifies an output produced with no document, and the serialized form of an output', async () => {
     const none = await adapterOutputOf(complete, []);
     const r = await lineageOf(complete.ws, { runId: complete.runId, output: none });
-    expect(r.ok && r.value.documents.checkedByAdapter === 0 && r.value.documents.selection === 'determined').toBe(true);
-    expect(r.ok && r.value.documents.entries.every((e) => !e.checkedByAdapter && e.verification === 'reproduced')).toBe(true);
+    expect(r.ok && r.value.documents.recordedCheckedCount === 0 && r.value.documents.selection.source === 'determined').toBe(true);
+    expect(r.ok && r.value.documents.entries.every((e) => !e.inSelection && e.verification === 'reproduced')).toBe(true);
     const bytes = serializeM1AdapterOutput(completeOutput);
     if (!bytes.ok) throw new Error('serialize');
     const fromBytes = await lineageOf(complete.ws, { runId: complete.runId, output: bytes.value });
@@ -399,10 +412,24 @@ describe('adapter lineage: documents', () => {
     if (a === undefined) throw new Error('fixture');
     const removed = copyOf(complete);
     unlinkSync(objectPath(removed.ws, a.ref));
-    expect(failure(await lineageOf(removed.ws, { runId: removed.runId, output: completeOutput }))).toEqual({ status: 'insufficient-evidence', code: 'run-unavailable' });
+    // A missing retained object is missing evidence, never a legitimately unavailable document, even when partial coverage is accepted.
+    for (const allowUnavailableDocuments of [false, true]) {
+      expect(failure(await lineageOf(removed.ws, { runId: removed.runId, output: completeOutput, allowUnavailableDocuments }))).toEqual({ status: 'insufficient-evidence', code: 'run-unavailable' });
+    }
+    // The same through a store that returns the manifest without checking its references: the integrity check finds the object missing.
+    const unchecked = await withStore(removed.ws, (store) =>
+      verifyM1AdapterLineage({
+        store: { ...passThrough(store), readRun: () => Promise.resolve({ ok: true, value: { runId: removed.runId, manifest: removed.manifest } }) },
+        runId: removed.runId,
+        output: completeOutput,
+        allowUnavailableDocuments: true,
+      }),
+    );
+    expect(failure(unchecked)).toEqual({ status: 'insufficient-evidence', code: 'run-integrity' });
+    // Substituted bytes are an inconsistency, not missing evidence.
     const substituted = copyOf(complete);
     writeFileSync(objectPath(substituted.ws, a.ref), POLICY_B);
-    expect(failure(await lineageOf(substituted.ws, { runId: substituted.runId, output: completeOutput })).status).toBe('inconsistent');
+    expect(failure(await lineageOf(substituted.ws, { runId: substituted.runId, output: completeOutput, allowUnavailableDocuments: true })).status).toBe('inconsistent');
   });
 
   it('rejects an altered disposition, even with a snapshot and an output derived consistently from it', async () => {
@@ -431,12 +458,35 @@ describe('adapter lineage: documents', () => {
     expect(failure(await lineageOf(complete.ws, { runId: complete.runId, output: one }))).toEqual({ status: 'insufficient-evidence', code: 'selection-ambiguous' });
     const declared = await lineageOf(complete.ws, { runId: complete.runId, output: one, documentSelection: ['p/b.json'] });
     if (!declared.ok) throw new Error(JSON.stringify(declared.issues));
-    expect(declared.value.documents.selection).toBe('declared');
-    expect(declared.value.documents.checkedByAdapter).toBe(1);
-    expect(declared.value.documents.entries.map((e) => e.checkedByAdapter)).toEqual([false, true, false]);
+    expect(declared.value.documents.selection).toEqual({ source: 'declared', binding: 'count-only', files: ['p/b.json'] });
+    expect(declared.value.documents.recordedCheckedCount).toBe(1);
+    expect(declared.value.documents.entries.map((e) => e.inSelection)).toEqual([false, true, false]);
     // The recorded number is never changed: a selection of another size is inconsistent.
     expect(failure(await lineageOf(complete.ws, { runId: complete.runId, output: one, documentSelection: ['p/a.json', 'p/b.json'] }))).toEqual({ status: 'inconsistent', code: 'selection-count' });
     expect(failure(await lineageOf(complete.ws, { runId: complete.runId, output: one, documentSelection: ['p/z.json'] }))).toEqual({ status: 'inconsistent', code: 'selection-not-named' });
+  });
+
+  it('cannot tell two selections of the same size apart: a declared selection reproduces the output, it is not attested by it', async () => {
+    const withA = await adapterOutputOf(complete, ['p/a.json']);
+    const withB = await adapterOutputOf(complete, ['p/b.json']);
+    // Two different selections, one document each: the outputs are the same bytes.
+    const a = serializeM1AdapterOutput(withA);
+    const b = serializeM1AdapterOutput(withB);
+    if (!a.ok || !b.ok) throw new Error('serialize');
+    expect(a.value).toEqual(b.value);
+    expect(withA.input.documents).toEqual({ named: 3, verified: 1 });
+    // Either declaration verifies either output; the result says the output binds only the count.
+    for (const out of [withA, withB]) {
+      for (const file of ['p/a.json', 'p/b.json']) {
+        const r = await lineageOf(complete.ws, { runId: complete.runId, output: out, documentSelection: [file] });
+        if (!r.ok) throw new Error(JSON.stringify(r.issues));
+        expect(r.value.documents.selection).toEqual({ source: 'declared', binding: 'count-only', files: [file] });
+        expect(r.value.documents.entries.filter((e) => e.inSelection).map((e) => e.file)).toEqual([file]);
+        expect(r.value.output.artifactDigest).toBe(withA.artifactDigest);
+      }
+    }
+    // Without a declaration the verifier does not choose one.
+    expect(failure(await lineageOf(complete.ws, { runId: complete.runId, output: withB }))).toEqual({ status: 'insufficient-evidence', code: 'selection-ambiguous' });
   });
 
   it('distinguishes documents never retained: partial coverage only on request, never promoted', async () => {
@@ -450,12 +500,16 @@ describe('adapter lineage: documents', () => {
     expect(failure(await lineageOf(run.ws, { runId: run.runId, output: out, documentSelection: ['p/a.json'] }))).toEqual({ status: 'insufficient-evidence', code: 'documents-unavailable' });
     const partial = await lineageOf(run.ws, { runId: run.runId, output: out, documentSelection: ['p/a.json'], allowUnavailableDocuments: true });
     if (!partial.ok) throw new Error(JSON.stringify(partial.issues));
-    expect(partial.value.documents.coverage).toBe('partial');
+    // A partial result says so at its top level, next to its status, and counts what it did not verify.
+    expect(partial.value.coverage).toBe('partial');
+    expect(partial.value.documents).toMatchObject({ named: 3, reproduced: 1, unavailable: 2 });
     expect(partial.value.documents.entries).toEqual([
-      { file: 'p/a.json', state: 'accepted', verification: 'reproduced', checkedByAdapter: true },
-      { file: 'p/b.json', state: 'not-retained', verification: 'unavailable', checkedByAdapter: false },
-      { file: 'p/c.json', state: 'not-retained', verification: 'unavailable', checkedByAdapter: false },
+      { file: 'p/a.json', state: 'accepted', verification: 'reproduced', inSelection: true },
+      { file: 'p/b.json', state: 'not-retained', verification: 'unavailable', inSelection: false },
+      { file: 'p/c.json', state: 'not-retained', verification: 'unavailable', inSelection: false },
     ]);
+    // Complete coverage stays the default: the same request without the opt-in is refused.
+    expect(failure(await lineageOf(run.ws, { runId: run.runId, output: out, documentSelection: ['p/a.json'], allowUnavailableDocuments: false }))).toEqual({ status: 'insufficient-evidence', code: 'documents-unavailable' });
     // The over-bound document checked by the adapter from outside the run: its bytes are not in the run.
     const outside = adaptM1Snapshot({
       snapshot: Snapshot.parse(json(await readRef(run.ws, output(run.manifest, 'snapshot')))),
@@ -490,6 +544,16 @@ describe('adapter lineage: reproduction', () => {
       const forgedOutput = resealed(completeOutput, change);
       expect(failure(await lineageOf(complete.ws, { runId: complete.runId, output: forgedOutput }))).toEqual({ status: 'inconsistent', code: 'not-reproduced' });
     }
+    // A change of the same length (a record's raw pointer to another observation): the bytes differ, the length does not.
+    const pointer = resealed(completeOutput, (b) => {
+      const r = b.records[0];
+      if (r !== undefined) r.rawPointer = r.rawPointer === '/observations/1' ? '/observations/2' : '/observations/1';
+    });
+    const original = serializeM1AdapterOutput(completeOutput);
+    const pointerOutput = await lineageOf(complete.ws, { runId: complete.runId, output: pointer });
+    if (!original.ok) throw new Error('serialize');
+    expect(new TextEncoder().encode(JSON.stringify(pointer)).byteLength).toBe(new TextEncoder().encode(JSON.stringify(JSON.parse(new TextDecoder().decode(original.value)))).byteLength);
+    expect(failure(pointerOutput)).toEqual({ status: 'inconsistent', code: 'not-reproduced' });
     // The configuration digest of the output alone, which its read checks do not bind.
     const digest = resealed(completeOutput, (b) => {
       b.input.semanticConfigDigest = 'a'.repeat(64);
@@ -518,7 +582,7 @@ describe('adapter lineage: reproduction', () => {
         const out = await adapterOutputOf(complete, chosen);
         const r = await lineageOf(complete.ws, { runId: complete.runId, output: out, documentSelection: [...chosen].reverse() });
         if (!r.ok) throw new Error(JSON.stringify(r.issues));
-        expect(r.value.documents.entries.filter((e) => e.checkedByAdapter).map((e) => e.file)).toEqual([...chosen].sort());
+        expect(r.value.documents.entries.filter((e) => e.inSelection).map((e) => e.file)).toEqual([...chosen].sort());
       }),
       { numRuns: 16 },
     );
@@ -591,7 +655,80 @@ describe('adapter lineage: versions, requests and bounds', () => {
     expect(failure(await verifyM1AdapterLineage({ store: bigRefs, runId: id.value, output: completeOutput }))).toEqual({ status: 'bounds', code: 'limit' });
   });
 
-  it('bounds every byte one verification reads, the run integrity check included', async () => {
+  it('bounds the manifest the store returns before it is parsed or canonicalized', async () => {
+    const answering = (manifest: unknown): ArtifactStore => ({
+      ...passThrough({} as ArtifactStore),
+      read: () => Promise.reject(new Error('no read expected')),
+      verify: () => Promise.reject(new Error('no read expected')),
+      readRun: () => Promise.resolve({ ok: true, value: { runId: complete.runId, manifest: manifest as RunManifest } }),
+    });
+    const base = structuredClone(complete.manifest) as unknown as { semantic: Record<string, unknown>; execution: Record<string, unknown>; [k: string]: unknown };
+    const verifyWith = (manifest: unknown): Promise<M1AdapterLineageResult> => verifyM1AdapterLineage({ store: answering(manifest), runId: complete.runId, output: completeOutput });
+    // Too many inputs: rejected from the count, before the schema (whose entries these are not).
+    const inputs = { ...base, semantic: { ...base.semantic, inputs: new Array<null>(M1_ADAPTER_LINEAGE_LIMITS.maxRunInputs + 1).fill(null) } };
+    let r = await verifyWith(inputs);
+    expect(failure(r)).toEqual({ status: 'bounds', code: 'limit' });
+    expect(messageOf(r)).toBe('the run names more inputs or outputs than the lineage bounds allow');
+    // Too long a string, too deep a value, too many values, a cycle: rejected by the bounded walk.
+    r = await verifyWith({ ...base, execution: { ...base.execution, node: 'x'.repeat(M1_ADAPTER_LINEAGE_LIMITS.maxManifestStringLength + 1) } });
+    expect(messageOf(r)).toBe(`the run manifest has a string longer than ${String(M1_ADAPTER_LINEAGE_LIMITS.maxManifestStringLength)} characters`);
+    let deep: unknown = 'leaf';
+    for (let i = 0; i <= M1_ADAPTER_LINEAGE_LIMITS.maxManifestDepth; i += 1) deep = [deep];
+    r = await verifyWith({ ...base, extra: deep });
+    expect(messageOf(r)).toBe(`the run manifest is nested more than ${String(M1_ADAPTER_LINEAGE_LIMITS.maxManifestDepth)} levels deep`);
+    r = await verifyWith({ ...base, extra: new Array<number>(M1_ADAPTER_LINEAGE_LIMITS.maxManifestValues).fill(0) });
+    expect(messageOf(r)).toBe(`the run manifest has more than ${String(M1_ADAPTER_LINEAGE_LIMITS.maxManifestValues)} values`);
+    const cyclic: Record<string, unknown> = { ...base };
+    cyclic['self'] = cyclic;
+    r = await verifyWith(cyclic);
+    expect(failure(r)).toEqual({ status: 'bounds', code: 'limit' });
+    // A value that is not JSON.
+    r = await verifyWith({ ...base, extra: () => 0 });
+    expect(failure(r)).toEqual({ status: 'inconsistent', code: 'run-mismatch' });
+    expect(messageOf(r)).toBe('the run manifest holds a value that is not JSON');
+    // A manifest within the walk bounds but over the canonical size bound: rejected before it is hashed.
+    const note = 'n'.repeat(M1_ADAPTER_LINEAGE_LIMITS.maxManifestStringLength);
+    const gates = Array.from({ length: Math.ceil(M1_ADAPTER_LINEAGE_LIMITS.maxManifestBytes / note.length) + 1 }, (_, i) => ({ gate: `g${String(i)}`, status: 'not-run', note }));
+    r = await verifyWith({ ...base, semantic: { ...base.semantic, validityGates: gates } });
+    expect(failure(r)).toEqual({ status: 'bounds', code: 'limit' });
+    expect(messageOf(r)).toBe(`the canonical run manifest exceeds ${String(M1_ADAPTER_LINEAGE_LIMITS.maxManifestBytes)} bytes or the read bound`);
+  });
+
+  it('counts the canonical manifest in the read bound', async () => {
+    // The sizes the verification of the genuine run reads through its checked view, in order, and the graph output among them.
+    const asked: ArtifactRef[] = [];
+    await withStore(complete.ws, (store) =>
+      verifyM1AdapterLineage({ store: { ...passThrough(store), read: (ref) => (asked.push(ref), store.read(ref)) }, runId: complete.runId, output: completeOutput }),
+    );
+    const graph = output(complete.manifest, 'graph');
+    const at = asked.findIndex((r) => r.sha256 === graph.sha256);
+    expect(at).toBeGreaterThan(0);
+    const before = asked.slice(0, at).reduce((n, r) => n + r.size, 0);
+    // A graph reference sized so that the reads fit the bound only if the manifest is not counted.
+    const withGraph = (size: number): RunManifest => {
+      const semantic = { ...complete.manifest.semantic, outputs: complete.manifest.semantic.outputs.map((o) => (o.role === 'graph' ? { ...o, ref: { ...o.ref, size } } : o)) };
+      const d = canonicalDigest(semantic);
+      if (!d.ok) throw new Error(d.error);
+      return { ...complete.manifest, semantic, semanticDigest: d.value };
+    };
+    let manifest = withGraph(M1_ADAPTER_LINEAGE_LIMITS.maxReadBytes - before);
+    const bytes = new TextEncoder().encode(JSON.stringify(manifest)).byteLength;
+    manifest = withGraph(M1_ADAPTER_LINEAGE_LIMITS.maxReadBytes - before - Math.floor(bytes / 2));
+    const id = canonicalDigest(manifest);
+    if (!id.ok) throw new Error(id.error);
+    const sizes: number[] = [];
+    const r = await withStore(complete.ws, (store) =>
+      verifyM1AdapterLineage({
+        store: { ...passThrough(store), read: (ref) => (sizes.push(ref.size), store.read(ref)), readRun: () => Promise.resolve({ ok: true, value: { runId: id.value, manifest } }) },
+        runId: id.value,
+        output: completeOutput,
+      }),
+    );
+    expect(failure(r)).toEqual({ status: 'bounds', code: 'run-integrity' });
+    expect(sizes.reduce((n, s) => n + s, 0)).toBe(before);
+  });
+
+  it('bounds every object read through the checked view, the run integrity check included', async () => {
     // A run whose graph output claims more bytes than the read bound: the read is refused before it is made.
     const semantic = {
       ...complete.manifest.semantic,

@@ -7,20 +7,26 @@
  * canonical run manifest, obtained by the caller through a channel it trusts.
  * Nothing else is trusted:
  *
- * - the store is untrusted storage: this module checks the manifest against
- *   the run id and every object it reads against the reference that names it,
- *   whatever the store implementation checks, and never writes to it;
+ * - the store is untrusted storage: this module bounds and checks the manifest
+ *   the store returns against the run id, checks every object it reads against
+ *   the reference that names it, whatever the store implementation checks, and
+ *   never writes to it. The work the store does inside `readRun` before it
+ *   returns the manifest is bounded by the store, not by this module;
  * - the manifest is not accepted for being internally consistent: the
  *   configuration digest is derived again from the raw configuration of the
  *   run, and the transitive integrity check of the run (`checkRunIntegrity`)
  *   re-derives the snapshot from the raw bundle and documents and reproduces
  *   every retained document disposition from its bytes;
  * - the adapter output is not accepted for its self-digest: it is computed
- *   again from the run material and must be byte-identical.
+ *   again from the run material, and its canonical bytes must equal the
+ *   supplied output's canonical bytes, compared byte by byte.
  *
  * A verified lineage establishes that the output is exactly what this build
  * of the adapter derives from the material of the named run, and which
- * documents of the run were available as bytes. It does not establish that
+ * documents of the run were available as bytes. A v0.1 output records only
+ * how many documents the adapter checked: a declared selection is shown to
+ * reproduce the output, not to be the selection used when it was produced.
+ * It does not establish that
  * the material is authentic (who produced it), fresh, or true of any real
  * account: content addressing and re-derivation give integrity, consistency
  * and reproducibility, not authenticity. A run id obtained from the same
@@ -58,9 +64,15 @@ export const M1_ADAPTER_LINEAGE_VERSION = '0.1.0';
 
 /** Bounds of a lineage request, checked before the material they bound is read or processed. */
 export const M1_ADAPTER_LINEAGE_LIMITS = Object.freeze({
-  /** Inputs of the run manifest: configuration, bundle, candidate set and one per retained document. */
+  /** Inputs of the run manifest: configuration, bundle, candidate set and one per retained document; checked before the manifest is parsed. */
   maxRunInputs: MAX_DOCUMENT_FILES + 3,
   maxRunOutputs: 8,
+  /** Shape of the manifest value the store returns, checked by a bounded walk before it is parsed or canonicalized. */
+  maxManifestValues: 200_000,
+  maxManifestDepth: 16,
+  maxManifestStringLength: 65_536,
+  /** Canonical size of the manifest, counted in the read budget. */
+  maxManifestBytes: 4 * 1024 * 1024,
   /** Files of a declared document selection, and the length of each name. */
   maxSelectedDocuments: MAX_DOCUMENT_FILES,
   maxFileNameLength: 1024,
@@ -68,7 +80,12 @@ export const M1_ADAPTER_LINEAGE_LIMITS = Object.freeze({
   maxOutputBytes: M1_ADAPTER_LIMITS.maxSerializedBytes,
   /** Material the run names directly (configuration, bundle, snapshot, documents), summed from the references before any read. */
   maxMaterialBytes: CONFIG_LIMITS.maxBytes + BUNDLE_LIMITS.maxBytes + MAX_STORED_OBJECT_BYTES + MAX_TOTAL_DOCUMENT_BYTES,
-  /** Every byte read by one verification, the run integrity check included; checked from each reference before the read. */
+  /**
+   * Bytes of one verification: the canonical manifest and every object read
+   * through the checked view of the store, the run integrity check included,
+   * each counted before the read. Not counted: the work of the store itself
+   * inside `readRun` (its own bounds apply).
+   */
   maxReadBytes: 512 * 1024 * 1024,
   /** File names quoted in one diagnostic. */
   maxQuotedFiles: 8,
@@ -141,8 +158,23 @@ export interface M1DocumentLineage {
    * the disposition exists, and nothing about the document content is verified.
    */
   readonly verification: 'reproduced' | 'unavailable';
-  /** Whether the adapter checked the document against its bytes when the output was produced (by the selection). */
-  readonly checkedByAdapter: boolean;
+  /**
+   * Whether the document belongs to the selection that reproduced the output
+   * (`documents.selection.files`). For a `determined` selection the recorded
+   * number allows no other selection; for a `declared` one this is the
+   * caller's selection, shown to reproduce the output, not an attested fact
+   * about the original execution.
+   */
+  readonly inSelection: boolean;
+}
+
+/** The document selection with which the output was reproduced, and what the output binds of it. */
+export interface M1DocumentSelection {
+  /** `determined`: the only selection the recorded number allows; `declared`: supplied by the caller. */
+  readonly source: 'declared' | 'determined';
+  /** What a v0.1 output binds about its selection: only the number of documents (`input.documents.verified`). */
+  readonly binding: 'count-only';
+  readonly files: readonly string[];
 }
 
 export interface M1AdapterLineage {
@@ -154,18 +186,22 @@ export interface M1AdapterLineage {
   readonly bundle: RawRef;
   /** The raw configuration of the run and the semantic configuration digest derived from it here. */
   readonly configuration: { readonly raw: RawRef; readonly semanticConfigDigest: string };
-  /** The verified output: byte-identical to the output this build derives again from the run material. */
+  /** The verified output: its canonical bytes equal those of the output this build derives again from the run material. */
   readonly output: { readonly artifactDigest: string; readonly bytes: number };
+  /**
+   * `complete`: every document the snapshot names was reproduced from its
+   * bytes. `partial` (only on request): some were never retained, and their
+   * content is not verified; the result then verifies the output and the
+   * retained documents only.
+   */
+  readonly coverage: 'complete' | 'partial';
   readonly documents: {
     readonly named: number;
     readonly reproduced: number;
     readonly unavailable: number;
-    /** As recorded by the output (`input.documents.verified`), never changed. */
-    readonly checkedByAdapter: number;
-    /** `declared` by the caller, or `determined` by the recorded number alone. */
-    readonly selection: 'declared' | 'determined';
-    /** `complete` only when every named document was reproduced from its bytes. */
-    readonly coverage: 'complete' | 'partial';
+    /** The number of documents the adapter checked, as the output records it (`input.documents.verified`); never changed. */
+    readonly recordedCheckedCount: number;
+    readonly selection: M1DocumentSelection;
     readonly entries: readonly M1DocumentLineage[];
   };
 }
@@ -201,6 +237,13 @@ function text(value: unknown): string {
   const t = canonicalize(value);
   if (!t.ok) return fail('inconsistent', 'run-mismatch', `not canonicalizable (RFC 8785): ${t.error}`);
   return t.value;
+}
+
+/** Byte-by-byte equality of two byte strings. */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 const sameRef = (a: ArtifactRef, b: ArtifactRef): boolean => a.kind === b.kind && a.sha256 === b.sha256 && a.size === b.size;
@@ -247,9 +290,14 @@ class CheckedStore implements ArtifactStore {
   publishRun(): Promise<StoreResult<PublishedRun>> {
     return refused();
   }
+  /** Counts bytes against the read bound before they are read or processed; false when the bound would be exceeded. */
+  reserve(size: number): boolean {
+    if (this.readBytes + size > L.maxReadBytes) return false;
+    this.readBytes += size;
+    return true;
+  }
   async read(ref: ArtifactRef): Promise<StoreResult<Uint8Array>> {
-    if (this.readBytes + ref.size > L.maxReadBytes) return { ok: false, error: { code: 'too-large', message: `the verification would read more than ${String(L.maxReadBytes)} bytes` } };
-    this.readBytes += ref.size;
+    if (!this.reserve(ref.size)) return { ok: false, error: { code: 'too-large', message: `the verification would read more than ${String(L.maxReadBytes)} bytes` } };
     const read = await this.inner.read(ref);
     if (read.ok && (read.value.byteLength !== ref.size || sha256Hex(read.value) !== ref.sha256)) {
       return { ok: false, error: { code: 'integrity-mismatch', message: 'the store returned bytes that are not the referenced object' } };
@@ -329,18 +377,72 @@ function declaredSelection(selection: unknown): readonly string[] | undefined {
   return [...seen].sort();
 }
 
-/** The manifest of the run the id names, checked here against the id; only an ingest run of this build is supported. */
-async function anchoredRun(store: ArtifactStore, runId: string): Promise<RunManifest> {
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A bounded walk of the manifest value the store returned, before it is
+ * parsed or canonicalized: at most `maxManifestValues` values, nested at most
+ * `maxManifestDepth` deep, strings and keys of at most
+ * `maxManifestStringLength` characters, JSON values only. The walk stops at
+ * the first bound exceeded; cycles end at the value bound.
+ */
+function manifestShape(value: unknown): void {
+  const stack: { v: unknown; depth: number }[] = [{ v: value, depth: 0 }];
+  let values = 0;
+  const tooLarge = (what: string): never => fail('bounds', 'limit', `the run manifest ${what}`);
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const { v, depth } = next;
+    values += 1;
+    if (values > L.maxManifestValues) tooLarge(`has more than ${String(L.maxManifestValues)} values`);
+    if (depth > L.maxManifestDepth) tooLarge(`is nested more than ${String(L.maxManifestDepth)} levels deep`);
+    if (typeof v === 'string') {
+      if (v.length > L.maxManifestStringLength) tooLarge(`has a string longer than ${String(L.maxManifestStringLength)} characters`);
+    } else if (Array.isArray(v)) {
+      if (v.length > L.maxManifestValues - values) tooLarge(`has more than ${String(L.maxManifestValues)} values`);
+      for (const e of v as unknown[]) stack.push({ v: e, depth: depth + 1 });
+    } else if (isRecord(v)) {
+      const entries = Object.entries(v);
+      if (entries.length > L.maxManifestValues - values) tooLarge(`has more than ${String(L.maxManifestValues)} values`);
+      for (const [k, e] of entries) {
+        if (k.length > L.maxManifestStringLength) tooLarge(`has a key longer than ${String(L.maxManifestStringLength)} characters`);
+        stack.push({ v: e, depth: depth + 1 });
+      }
+    } else if (!(v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))) {
+      fail('inconsistent', 'run-mismatch', 'the run manifest holds a value that is not JSON');
+    }
+  }
+}
+
+/**
+ * The manifest of the run the id names, checked here against the id; only an
+ * ingest run of this build is supported. Before the manifest is parsed or
+ * canonicalized: its input and output counts, then the bounded walk of its
+ * shape. Its canonical size is bounded and counted in the read budget before
+ * it is hashed.
+ */
+async function anchoredRun(store: CheckedStore, runId: string): Promise<RunManifest> {
   const run = await store.readRun(runId);
   if (!run.ok) {
     const status = storeStatus(run.error);
     return fail(status, status === 'inconsistent' ? 'run-mismatch' : status === 'bounds' ? 'limit' : 'run-unavailable', `run ${runId}: ${run.error.message}`);
   }
-  const parsed = AnyRunManifest.safeParse(run.value.manifest);
+  const value: unknown = run.value.manifest;
+  const semanticValue = isRecord(value) ? value['semantic'] : undefined;
+  const inputs = isRecord(semanticValue) ? semanticValue['inputs'] : undefined;
+  const outputs = isRecord(semanticValue) ? semanticValue['outputs'] : undefined;
+  if ((Array.isArray(inputs) && inputs.length > L.maxRunInputs) || (Array.isArray(outputs) && outputs.length > L.maxRunOutputs)) {
+    fail('bounds', 'limit', 'the run names more inputs or outputs than the lineage bounds allow');
+  }
+  manifestShape(value);
+  const parsed = AnyRunManifest.safeParse(value);
   if (!parsed.success) return fail('inconsistent', 'run-mismatch', 'the run manifest does not match its schema');
   const manifest = parsed.data;
   const bytes = canonicalBytes(manifest);
-  if (!bytes.ok || sha256Hex(bytes.value) !== runId) return fail('inconsistent', 'run-mismatch', 'the run manifest is not the manifest the run id names');
+  if (!bytes.ok) return fail('inconsistent', 'run-mismatch', 'the run manifest is not canonicalizable');
+  if (bytes.value.byteLength > L.maxManifestBytes || !store.reserve(bytes.value.byteLength)) {
+    return fail('bounds', 'limit', `the canonical run manifest exceeds ${String(L.maxManifestBytes)} bytes or the read bound`);
+  }
+  if (sha256Hex(bytes.value) !== runId) return fail('inconsistent', 'run-mismatch', 'the run manifest is not the manifest the run id names');
   const semantic = canonicalDigest(manifest.semantic);
   if (!semantic.ok || semantic.value !== manifest.semanticDigest) return fail('inconsistent', 'run-mismatch', 'the semantic digest of the run manifest does not match its semantic section');
   if (manifest.schema !== RUN_MANIFEST_SCHEMA) return fail('unsupported', 'run-kind', `run ${runId} is not an ingest run (${manifest.schema})`);
@@ -372,9 +474,8 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
   const store = new CheckedStore(request.store);
 
   // 2. The run the trust anchor names, and its roles and bounds.
-  const manifest = await anchoredRun(request.store, runId);
+  const manifest = await anchoredRun(store, runId);
   const { semantic } = manifest;
-  if (semantic.inputs.length > L.maxRunInputs || semantic.outputs.length > L.maxRunOutputs) fail('bounds', 'limit', 'the run names more inputs or outputs than the lineage bounds allow');
   const configInput = exactlyOne(semantic.inputs, 'ingest-config');
   const bundleInput = exactlyOne(semantic.inputs, 'fixture-bundle');
   const snapshotRef = exactlyOne(semantic.outputs, 'snapshot').ref;
@@ -462,7 +563,7 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
   const expected = serializeM1AdapterOutput(again.value);
   const actual = serializeM1AdapterOutput(output);
   if (!expected.ok || !actual.ok) return fail('inconsistent', 'not-reproduced', 'an adapter output does not serialize');
-  if (sha256Hex(expected.value) !== sha256Hex(actual.value) || expected.value.byteLength !== actual.value.byteLength) {
+  if (!sameBytes(expected.value, actual.value)) {
     fail('inconsistent', 'not-reproduced', `the adapter output is not the output derived again from the run material (derived ${again.value.artifactDigest}, supplied ${output.artifactDigest})`);
   }
 
@@ -471,7 +572,7 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
     fail('insufficient-evidence', 'documents-unavailable', `the run never retained the bytes of ${String(unavailable.length)} named documents (${quoted(unavailable)}); their content is not verified`);
   }
 
-  const checked = new Set(chosen);
+  const selected = new Set(chosen);
   return {
     status: 'verified',
     verifierVersion: M1_ADAPTER_LINEAGE_VERSION,
@@ -480,16 +581,16 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
     bundle: bundleInput.ref,
     configuration: { raw: configInput.ref, semanticConfigDigest: derived },
     output: { artifactDigest: output.artifactDigest, bytes: actual.value.byteLength },
+    coverage: unavailable.length === 0 ? 'complete' : 'partial',
     documents: {
       named: named.length,
       reproduced: available.length,
       unavailable: unavailable.length,
-      checkedByAdapter: recorded,
-      selection: source,
-      coverage: unavailable.length === 0 ? 'complete' : 'partial',
+      recordedCheckedCount: recorded,
+      selection: { source, binding: 'count-only', files: [...chosen] },
       entries: named.map((file) => {
         const state = dispositions.get(file)?.state ?? 'not-retained';
-        return { file, state, verification: state === 'not-retained' ? 'unavailable' : 'reproduced', checkedByAdapter: checked.has(file) };
+        return { file, state, verification: state === 'not-retained' ? 'unavailable' : 'reproduced', inSelection: selected.has(file) };
       }),
     },
   };
