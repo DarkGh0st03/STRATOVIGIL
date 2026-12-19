@@ -7,7 +7,7 @@ Files:
 - [traceability/rtm.json](../traceability/rtm.json): requirement → test →
   commit → evidence → status (schema `stratovigil.public-traceability/v0.1`).
 - `evidence/<commit>/`: public evidence of one source commit of this
-  repository (none is committed yet).
+  repository (see *Committed evidence* below).
 - `tools/traceability/public-rtm.mjs`: the validator. `tools/evidence/public-evidence.mjs`:
   the generator. `test/traceability/public-rtm.test.ts`: the repository check
   and the validator's own regression tests (`npm run check:traceability`).
@@ -38,6 +38,28 @@ four files to `evidence/<commit>/`:
 | `SHA256SUMS` | SHA-256 of the three files above, sorted, one line each |
 
 No absolute path, host name, user name or environment value is written.
+
+### Committed evidence
+
+A directory is evidence of exactly the commit it names, and of nothing else:
+its manifest and test report carry that commit, and `--git` binds them to it.
+It says nothing about any later commit, even one that changes only comments
+or tests. When a branch gets evidence for an intermediate source commit and
+then further source commits, the earlier directory stays, unchanged, as
+evidence of its own commit only, and is **superseded** for the branch: the
+branch's evidence is the directory of its last source commit, committed in a
+separate commit after it.
+
+| Directory | Source commit | Role |
+| --- | --- | --- |
+| `evidence/49d8e0866a89e106f00dff6cd7c030d4d1bdeafa/` | final source commit of the state-overlay change | evidence of that change |
+| `evidence/e3914163d5b6b86ae3e6874235bdb8cab03ed937/` | intermediate source commit of the M1 overlay adapter | superseded; evidence of that commit only |
+| `evidence/d27d1da671be0d24a0d501f30d3c4972b1bd90f5/` | intermediate source commit of the M1 overlay adapter | superseded; evidence of that commit only |
+
+The evidence of a branch's last source commit is identified in the commit that
+adds it and in the change request of the branch; a directory added after this
+table is listed here with the next documentation change. No requirement cites
+any of these directories: every public requirement is `NOT_RUN`.
 
 ### Promotion and diagnostic evidence
 
