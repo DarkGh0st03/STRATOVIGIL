@@ -65,3 +65,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   adapter output to the published ingest run it translates: configuration
   digest derived from the raw configuration, documents reproduced from their
   bytes, output reproduced byte for byte. Not wired into path validation yet.
+- [M1_GROUP_ADAPTER_MODEL.md](phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md): adapter
+  contract v0.2 for informational IAM group evidence (memberships in both
+  directions, group policy slots, listing completeness), with the recorded
+  document selection; the group-evidence manifest linked to a verified ingest
+  run; and the lineage of a v0.2 output to that manifest. No permission or
+  authorization effect is derived. Not wired into path validation yet.

@@ -37,6 +37,7 @@ export {
   M1_ADAPTER_READ_LIMITS,
   M1_ADAPTER_VERSION,
   adaptM1Snapshot,
+  checkDocument,
   encodeM1SlotKey,
   encodeM1Subject,
   inspectM1Slot,
@@ -49,3 +50,19 @@ export {
   type M1AdapterInput,
   type M1SlotInspection,
 } from './m1-adapter.js';
+export {
+  GROUP_ADAPTER_READ_LIMITS,
+  GROUP_ADAPTER_VERSION,
+  adaptGroupEvidence,
+  adaptGroupEvidenceOver,
+  encodeGroupSlotKey,
+  groupSlotsOf,
+  isValidatedGroupAdapterOutput,
+  readGroupAdapterOutput,
+  serializeGroupAdapterOutput,
+  validateGroupAdapterOutput,
+  type GroupAdapterInput,
+  type GroupAdapterOverInput,
+  type GroupAdapterResult,
+  type GroupEvidenceInput,
+} from './group-adapter.js';

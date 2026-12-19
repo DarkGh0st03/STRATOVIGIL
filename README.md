@@ -27,7 +27,10 @@ output.
   defensive adapter from M1 policy-slot and listing evidence
   ([M1_OVERLAY_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_OVERLAY_ADAPTER_MODEL.md))
   and a verifier of its lineage to the ingest run it translates
-  ([M1_ADAPTER_LINEAGE.md](docs/phase-08/m4a/M1_ADAPTER_LINEAGE.md)).
+  ([M1_ADAPTER_LINEAGE.md](docs/phase-08/m4a/M1_ADAPTER_LINEAGE.md)), and an
+  informational adapter of IAM group evidence (memberships and group policy
+  slots, no permission derived) with a group-evidence manifest and its lineage
+  ([M1_GROUP_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

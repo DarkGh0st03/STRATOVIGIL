@@ -272,7 +272,7 @@ interface Verified {
   readonly verifiedDocuments: number;
 }
 
-function checkDocument(file: string, bytes: Uint8Array, d: DocumentDisposition): string | null {
+export function checkDocument(file: string, bytes: Uint8Array, d: DocumentDisposition): string | null {
   if (d.state === 'not-retained') {
     if (d.reason === 'over-retention-bound' && bytes.byteLength > MAX_RETAINED_DOCUMENT_BYTES && d.observedSize === bytes.byteLength) return null;
     return `document ${file} is recorded as not retained (${d.reason}), which the supplied bytes contradict`;

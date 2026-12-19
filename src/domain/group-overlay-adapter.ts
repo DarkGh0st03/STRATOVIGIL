@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Versioned contract of the M1 + IAM group → overlay adapter, v0.2 (M4a).
+ *
+ * A separate contract next to `m1-overlay-adapter.ts` (v0.1), which does not
+ * change. A v0.2 output holds:
+ *
+ * - the v0.1 output of the same M1 snapshot, unchanged and with its own
+ *   digest, so the M1 policy-slot evidence keeps its v0.1 meaning;
+ * - one evidence state and one seed overlay that hold the M1 records and
+ *   bindings exactly as the v0.1 output has them, plus the informational
+ *   group evidence of one normalized group-evidence artefact under a
+ *   separate subject kind, so no group record can share a key with an M1
+ *   record;
+ * - correspondence tables for the group evidence;
+ * - the exact, ordered document selection of both sources, inside the
+ *   artefact digest.
+ *
+ * Group evidence is informational. Memberships are recorded as observed;
+ * nothing derives an inherited, effective or authorization effect from them,
+ * and group policy slots are not authorization inputs.
+ *
+ * Encodings (recomputed and checked on every read):
+ *
+ * - group subject: the v0.1 subject encoding of the complete identity id
+ *   (entity type, partition, account, native id and incarnation) or of the
+ *   `unresolved:` key of an owner the group evidence could not attribute,
+ *   under the subject kind `m1-group-owner`;
+ * - membership key: `m-` + SHA-256 over `{ d: "stratovigil.group-adapter.membership-key/v1", member }`;
+ * - user-group key: `g-` + SHA-256 over `{ d: "stratovigil.group-adapter.user-group-key/v1", group }`;
+ * - group policy slot key: `n-`/`p-` (inline name, managed policy ARN) + SHA-256 over
+ *   `{ d: "stratovigil.group-adapter.slot-key/v1", slotKey }`;
+ * - attributes: `e:<class>:<slot>`, `c:<class>:<slot>` and `l:<class>:<digest of the observation id>`;
+ * - record id: `r-` + SHA-256 over `{ d: "stratovigil.group-adapter.record/v1", observationId, role, key }`.
+ *
+ * SHA-256 is deterministic and collision-resistant; it is not injective.
+ * Every encoding is checked against its original value, and any collision
+ * found within the accepted input is rejected.
+ *
+ * Recording the document selection binds the artefact to it and makes it
+ * reproducible. It does not independently authenticate the historical
+ * execution that produced it. A digest identifies content; it does not
+ * authenticate a source.
+ */
+import { z } from 'zod';
+import { EvidenceState, StateKey } from './evidence-state.js';
+import { FixtureFile } from './fixture.js';
+import { Applicability, InventoryState } from './group-evidence.js';
+import { M1OverlayAdapterOutput } from './m1-overlay-adapter.js';
+import { AccountId, Arn, LocalId, Partition, Sha256Hex, Timestamp } from './primitives.js';
+import { CanonicalRef, RawRef } from './refs.js';
+import { IdentityExistence } from './snapshot.js';
+import { StateOverlay } from './state-overlay.js';
+
+export const GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION = '0.2.0';
+export const GROUP_OVERLAY_ADAPTER_SCHEMA = 'stratovigil.m1-group-overlay-adapter/v0.2';
+/** The subject kind of every group-evidence owner (groups and users); never the M1 subject kind. */
+export const GROUP_SUBJECT_KIND = 'm1-group-owner';
+/** Evidence-state scope id and overlay id of every combined state. */
+export const GROUP_ADAPTER_SCOPE_ID = 'm1-group-adapter';
+/** The declared overlay writer; it must not be a source of the base. */
+export const GROUP_ADAPTER_WRITER = 'm1-group-adapter.modeller';
+
+/**
+ * Slot classes of the group evidence, all `multi` and owned by group-evidence subjects:
+ * - `group-membership`: the users a group's membership listing (GetGroup) names, owned by the group;
+ * - `user-group-membership`: the groups a user's group listing (ListGroupsForUser) names, owned by the user;
+ * - `group-inline-policy`: inline policies of a group, by name;
+ * - `group-managed-attachment`: managed policies attached to a group, by ARN.
+ */
+export const GroupSlotClass = z.enum(['group-inline-policy', 'group-managed-attachment', 'group-membership', 'user-group-membership']);
+
+/** Bounds of the group part of a v0.2 output. The combined state and overlay keep their own bounds. */
+export const GROUP_ADAPTER_LIMITS = Object.freeze({
+  maxSubjects: 4096,
+  maxSlots: 4096,
+  maxListings: 1024,
+  maxRecords: 4096,
+  maxPartsPerListing: 64,
+  maxRecordsPerSlot: 256,
+  maxMembersPerListing: 4096,
+  maxMembers: 16_384,
+  /** Document files of one source in the recorded selection. */
+  maxSelectedDocuments: 10_000,
+  maxIssues: 64,
+  maxTextLength: 1024,
+  /** Canonical size of one serialized v0.2 output (it holds a v0.1 output). */
+  maxSerializedBytes: 32 * 1024 * 1024,
+  maxDepth: 24,
+});
+
+const L = GROUP_ADAPTER_LIMITS;
+const Subject = StateKey.shape.subject;
+
+/**
+ * The document selection with which an output was produced: the number of
+ * files named by the evidence, and the files whose bytes were checked against
+ * their recorded disposition, sorted and unique. Their number is `verified`.
+ */
+export const DocumentSelection = z.strictObject({
+  named: z.number().int().min(0),
+  verified: z.number().int().min(0),
+  files: z.array(FixtureFile).max(L.maxSelectedDocuments),
+});
+
+export const GroupAdapterInputSummary = z.strictObject({
+  m1: z.strictObject({
+    /** Digest of the embedded v0.1 output. */
+    artifactDigest: Sha256Hex,
+    documents: DocumentSelection,
+  }),
+  group: z.strictObject({
+    /** RFC 8785 digest of the normalized group evidence the adapter verified and translated. */
+    evidenceDigest: Sha256Hex,
+    bundleRaw: RawRef,
+    /** The configuration digest of the group evidence (configuration and component version). */
+    configDigest: Sha256Hex,
+    analysisAsOf: Timestamp,
+    componentVersion: z.string().min(1).max(64),
+    scope: z.strictObject({ partition: Partition, accountIds: z.array(AccountId).min(1).max(1000) }),
+    documents: DocumentSelection,
+  }),
+});
+
+export const GroupSubjectEntry = z.strictObject({
+  subject: Subject,
+  /** The complete identity id, or the `unresolved:` key of an owner the group evidence could not attribute. */
+  owner: z.string().min(1).max(4096),
+  entityType: z.enum(['group', 'user']),
+  existence: z.union([IdentityExistence, z.literal('unresolved')]),
+});
+
+/** The original key of a group-evidence slot. */
+export const GroupSlotKey = z.discriminatedUnion('by', [
+  /** A member of a group: the complete identity id or `unresolved:` key of the user. */
+  z.strictObject({ by: z.literal('member'), member: z.string().min(1).max(4096) }),
+  /** A group of a user: the complete identity id or `unresolved:` key of the group. */
+  z.strictObject({ by: z.literal('group'), group: z.string().min(1).max(4096) }),
+  z.strictObject({ by: z.literal('name'), name: z.string().min(1).max(128) }),
+  z.strictObject({ by: z.literal('policy-arn'), policyArn: Arn }),
+]);
+
+export const GroupRecordRole = z.enum(['listing-part', 'listing-existence', 'slot-existence', 'slot-content']);
+
+export const GroupRecordEntry = z.strictObject({
+  recordId: LocalId,
+  observationId: LocalId,
+  rawPointer: z.string().regex(/^\/observations\/(0|[1-9][0-9]{0,8})$/),
+  role: GroupRecordRole,
+});
+
+export const GroupSlotEntry = z.strictObject({
+  subject: Subject,
+  slotClass: GroupSlotClass,
+  slotKey: GroupSlotKey,
+  slotName: LocalId,
+  existenceAttribute: LocalId,
+  /** The content key of a policy slot; null for a membership. */
+  contentAttribute: z.union([LocalId, z.null()]),
+  /** The group-evidence inventory the slot belongs to. */
+  inventoryId: z.string().min(1).max(4200),
+  applicability: Applicability,
+  /** Records of the existence and content keys (sorted, unique). */
+  records: z.array(LocalId).max(L.maxRecordsPerSlot),
+});
+
+export const GroupListingPart = z.strictObject({
+  observationId: LocalId,
+  recordId: LocalId,
+  usable: z.boolean(),
+  completeness: z.enum(['complete', 'incomplete', 'unknown', 'not-usable']),
+});
+
+export const GroupListingEntry = z.strictObject({
+  subject: Subject,
+  slotClass: GroupSlotClass,
+  inventoryId: z.string().min(1).max(4200),
+  /** Observed completeness and state of the inventory, as the group evidence records them (never degraded). */
+  observedCompleteness: z.enum(['complete', 'incomplete', 'unknown', 'contradicted']),
+  state: InventoryState,
+  applicability: Applicability,
+  /** `complete` only when the inventory state is complete (complete-empty or complete-non-empty), which requires it to be current. */
+  declared: z.enum(['complete', 'incomplete']),
+  basis: z.array(LocalId).max(64),
+  parts: z.array(GroupListingPart).max(L.maxPartsPerListing),
+  /** The slots the inventory enumerates (original keys, sorted): the observed membership or attachment set. */
+  members: z.array(GroupSlotKey).max(L.maxMembersPerListing),
+});
+
+export const GroupTables = z.strictObject({
+  subjects: z.array(GroupSubjectEntry).max(L.maxSubjects),
+  slots: z.array(GroupSlotEntry).max(L.maxSlots),
+  listings: z.array(GroupListingEntry).max(L.maxListings),
+  records: z.array(GroupRecordEntry).max(L.maxRecords),
+});
+
+export const GroupOverlayAdapterBody = z.strictObject({
+  schema: z.literal(GROUP_OVERLAY_ADAPTER_SCHEMA),
+  contractVersion: z.literal(GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION),
+  input: GroupAdapterInputSummary,
+  /** The v0.1 output of the M1 snapshot, unchanged. */
+  m1: M1OverlayAdapterOutput,
+  /** The combined evidence state: the M1 records of `m1.state` and the group records. */
+  state: EvidenceState,
+  /** The combined seed overlay: the M1 bindings and declarations of `m1.overlay` and the group ones. */
+  overlay: StateOverlay,
+  group: GroupTables,
+});
+
+export const GroupOverlayAdapterOutput = z.strictObject({
+  ...GroupOverlayAdapterBody.shape,
+  /** Derived: RFC 8785 digest of the body. */
+  artifactDigest: Sha256Hex,
+});
+
+export const GROUP_ADAPTER_ISSUE_CODES = [
+  'decode',
+  'malformed',
+  'bounds',
+  'unsupported',
+  'evidence-mismatch',
+  'scope-mismatch',
+  'selection-invalid',
+  'encoding-collision',
+  'derivation-mismatch',
+  'state-rejected',
+  'overlay-rejected',
+  'm1-rejected',
+  'integrity-mismatch',
+  'unvalidated-output',
+] as const;
+
+export const GroupAdapterIssue = z.strictObject({
+  code: z.enum(GROUP_ADAPTER_ISSUE_CODES),
+  pointer: z.string().max(512),
+  message: z.string().max(L.maxTextLength),
+});
+
+// ---------------------------------------------------------------------------
+// Group-evidence manifest
+
+export const GROUP_EVIDENCE_MANIFEST_SCHEMA = 'stratovigil.group-evidence-manifest/v0.1';
+
+/** Bounds of a group-evidence manifest. */
+export const GROUP_EVIDENCE_MANIFEST_LIMITS = Object.freeze({
+  maxDocuments: 10_000,
+  maxFileNameLength: 240,
+});
+
+/**
+ * A group-evidence manifest: binds the normalized group evidence to the
+ * original ingest run it is linked to and to every artefact needed to
+ * reproduce it. Stored as a canonical object; its identity is the SHA-256 of
+ * its RFC 8785 bytes, the trust anchor a verifier is given. The ingest run
+ * manifest is not changed: it does not contain group evidence.
+ */
+export const GroupEvidenceManifest = z.strictObject({
+  schema: z.literal(GROUP_EVIDENCE_MANIFEST_SCHEMA),
+  /** The verified ingest run this group evidence is linked to. */
+  ingestRun: z.strictObject({ runId: Sha256Hex, semanticDigest: Sha256Hex }),
+  groupBundle: RawRef,
+  configuration: z.strictObject({ raw: RawRef, semanticConfigDigest: Sha256Hex }),
+  normalization: z.strictObject({ component: z.literal('stratovigil-group-evidence'), version: z.string().min(1).max(64) }),
+  /** The retained document files (accepted or rejected bytes), sorted by file, unique. */
+  documents: z.array(z.strictObject({ file: FixtureFile, ref: RawRef })).max(GROUP_EVIDENCE_MANIFEST_LIMITS.maxDocuments),
+  groupEvidence: CanonicalRef,
+});
+
+export type GroupSlotClass = z.infer<typeof GroupSlotClass>;
+export type DocumentSelection = z.infer<typeof DocumentSelection>;
+export type GroupAdapterInputSummary = z.infer<typeof GroupAdapterInputSummary>;
+export type GroupSubjectEntry = z.infer<typeof GroupSubjectEntry>;
+export type GroupSlotKey = z.infer<typeof GroupSlotKey>;
+export type GroupRecordRole = z.infer<typeof GroupRecordRole>;
+export type GroupRecordEntry = z.infer<typeof GroupRecordEntry>;
+export type GroupSlotEntry = z.infer<typeof GroupSlotEntry>;
+export type GroupListingPart = z.infer<typeof GroupListingPart>;
+export type GroupListingEntry = z.infer<typeof GroupListingEntry>;
+export type GroupTables = z.infer<typeof GroupTables>;
+export type GroupOverlayAdapterBody = z.infer<typeof GroupOverlayAdapterBody>;
+export type GroupOverlayAdapterOutput = z.infer<typeof GroupOverlayAdapterOutput>;
+export type GroupAdapterIssueCode = (typeof GROUP_ADAPTER_ISSUE_CODES)[number];
+export type GroupAdapterIssue = z.infer<typeof GroupAdapterIssue>;
+export type GroupEvidenceManifest = z.infer<typeof GroupEvidenceManifest>;
