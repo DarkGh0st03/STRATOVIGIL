@@ -236,6 +236,16 @@ A disagreement is `integrity-mismatch`.
 
 These checks establish internal consistency only. An output changed and then given a recomputed digest passes them whenever the change is itself consistent (for example a different but well-formed record value); only a recomputation from the verified inputs detects that. Agreement with the M1 evidence is established by `adaptM1Snapshot`, which needs the evidence.
 
+In particular, the values the tables copy from the M1 evidence, and that nothing else in the output determines, are not recomputed on read:
+
+- the existence of an owner in the subject table;
+- the observed M1 status and `listed` of a slot;
+- the completeness of each listing part and the members of a listing;
+- the raw pointer of a record;
+- in the input summary, the bundle id, the analysis time, the normalizer version and the document counts.
+
+A well-formed change to any of them, re-sealed with a recomputed digest, passes these checks.
+
 The views (`inspectM1Slot`, `m1ListingOf`, `serializeM1AdapterOutput`) accept only outputs validated by this module, recorded by identity.
 
 ## 8. Tests and limitations
