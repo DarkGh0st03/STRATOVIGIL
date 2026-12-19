@@ -692,9 +692,13 @@ describe('correspondence tables and the validated boundary', () => {
 
   it('a slot table entry removed is an integrity error (bindings no longer match)', () => {
     const o = copy(plain);
-    o.slots.pop();
+    const removed = o.slots.pop();
     const r = reread(o);
     expect(!r.ok && r.issues.some((i) => i.pointer === '/overlay/bindings')).toBe(true);
+    // The records of the removed slot are now about no slot of the table.
+    const orphan = plain.records.findIndex((e) => removed?.records.includes(e.recordId));
+    expect(orphan).toBeGreaterThanOrEqual(0);
+    expect(!r.ok && r.issues.some((i) => i.pointer === `/records/${String(orphan)}` && i.message.includes('about no slot'))).toBe(true);
   });
 
   it('views accept only validated outputs; validation of a copy gives an equal, validated output', () => {
