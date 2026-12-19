@@ -61,3 +61,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   evidence-bound translation of M1 policy slots and listings into an evidence
   state and a seed overlay, with verifiable correspondence tables. Not wired
   into path validation yet.
+- [M1_ADAPTER_LINEAGE.md](phase-08/m4a/M1_ADAPTER_LINEAGE.md): lineage of an
+  adapter output to the published ingest run it translates: configuration
+  digest derived from the raw configuration, documents reproduced from their
+  bytes, output reproduced byte for byte. Not wired into path validation yet.

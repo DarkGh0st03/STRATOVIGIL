@@ -9,3 +9,5 @@
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
 
 **IAM group evidence extension (v0.2):** `access-review.ts`, command `access-review --fixture <dir> --config <file> [--output summary|evidence]`: read-only normalisation of a synthetic group evidence bundle and its access review summary; writes nothing and publishes no run. See `docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md`.
+
+**M1 overlay adapter lineage (v0.1.0):** `adapter-lineage.ts`, `verifyM1AdapterLineage`: read-only verification that an M1 overlay adapter output is the output this build derives from a published ingest run named by its id. No CLI command. See `docs/phase-08/m4a/M1_ADAPTER_LINEAGE.md`.
