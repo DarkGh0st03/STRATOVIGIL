@@ -68,7 +68,7 @@ The aggregated `ListingCoverage` of a snapshot holds aggregated facts only, so t
    - canonical digest for accepted documents;
    - error code for rejected documents;
    - observed size over the retention bound for unretained documents.
-5. **Renormalization.** `normalize(validated bundle, bundleRaw, config, semanticConfigDigest, dispositions)` is canonically equal to the snapshot.
+5. **Renormalization.** `normalize(validated bundle, bundleRaw, config, semanticConfigDigest, dispositions)` is canonically equal to the snapshot. The `semanticConfigDigest` and the dispositions passed here are the snapshot's own; see *Not established* below.
 
 Renormalization establishes the correspondence between:
 
@@ -83,9 +83,18 @@ A failure at any step is a structured rejection; nothing is inferred.
 
 **Not established:**
 
-- **Configuration digest.** That `semanticConfigDigest` is the digest of `config` is the job of the application layer.
-- **Unsupplied documents.** Documents not supplied are trusted as recorded. `input.documents` says how many files are named and how many were verified.
+- **Configuration digest.** The adapter passes the snapshot's own `semanticConfigDigest` back to `normalize`; it does not derive it from `config`. Renormalization therefore cannot contradict it: a snapshot whose digest is not the digest of `config` is not detected here.
+- **Unsupplied documents.** The dispositions of documents whose bytes are not supplied are taken from the snapshot and enter renormalization unchanged, so renormalization cannot contradict them either. `input.documents` says how many files are named and how many were verified against their bytes.
 - **Authenticity.** A digest identifies bytes; it does not authenticate their source.
+
+**Kinds of guarantee.** These are distinct properties, and the adapter establishes only the first two:
+
+| Property | Established by |
+| --- | --- |
+| Structural validity of an output | `readM1AdapterOutput` / `validateM1AdapterOutput` (section 7): schemas, encodings, tables, digest |
+| Consistency with the supplied evidence | `adaptM1Snapshot`: bundle bytes, supplied documents, renormalization (this section), within the two limits above |
+| Reproducibility of an output from verified inputs | Not by the adapter: needs the verified inputs and a recomputation |
+| Lineage to a verified run (configuration and documents included) | Not by the adapter: needs the run manifest and its artefacts |
 
 ## 5. Output
 
@@ -219,12 +228,13 @@ Issue codes: `decode`, `malformed`, `bounds`, `unsupported`, `evidence-mismatch`
 6. that the overlay bindings are exactly the slot table;
 7. that the overlay listing declarations are exactly the declared listing table;
 8. that parts and basis are listing-part records of their listing;
-9. canonical table order;
-10. the artefact digest.
+9. that the tables are complete: every slot cites exactly the records of its existence and content keys, in order, and every listing-part record is the part of exactly one listing;
+10. canonical table order;
+11. the artefact digest.
 
 A disagreement is `integrity-mismatch`.
 
-These checks establish internal consistency only. Agreement with the M1 evidence is established by `adaptM1Snapshot`, which needs the evidence.
+These checks establish internal consistency only. An output changed and then given a recomputed digest passes them whenever the change is itself consistent (for example a different but well-formed record value); only a recomputation from the verified inputs detects that. Agreement with the M1 evidence is established by `adaptM1Snapshot`, which needs the evidence.
 
 The views (`inspectM1Slot`, `m1ListingOf`, `serializeM1AdapterOutput`) accept only outputs validated by this module, recorded by identity.
 

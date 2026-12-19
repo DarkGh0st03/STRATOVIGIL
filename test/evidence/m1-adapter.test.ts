@@ -305,6 +305,8 @@ describe('evidence binding', () => {
     const rejected = world([roleObs(), docSlot('s-dup', 'dup', 'dup.json')], { 'dup.json': DUPLICATE_KEY });
     expect(adapted(rejected).input.documents.verified).toBe(1);
     expect(codes({ ...rejected, documents: new Map([['dup.json', new TextEncoder().encode(POLICY)]]) })).toEqual(['evidence-mismatch']);
+    // Documents that are not a Map are a structured rejection, not an exception.
+    expect(codes({ ...w, documents: { 'a.json': new TextEncoder().encode(POLICY) } as unknown as ReadonlyMap<string, Uint8Array> })).toEqual(['malformed']);
   });
 });
 
@@ -585,7 +587,7 @@ describe('correspondence tables and the validated boundary', () => {
   const plain = JSON.parse(new TextDecoder().decode(bytesOf(out))) as Record<string, unknown> & {
     subjects: { owner: string }[];
     slots: { slotKey: { name: string }; existenceAttribute: string; records: string[] }[];
-    listings: { declared: string; basis: string[] }[];
+    listings: { declared: string; basis: string[]; parts: { recordId: string }[] }[];
     records: { recordId: string; role: string; observationId: string }[];
     artifactDigest: string;
   };
@@ -647,6 +649,45 @@ describe('correspondence tables and the validated boundary', () => {
     }
     // The unforged table passes the same path.
     expect(forge(() => undefined).ok).toBe(true);
+  });
+
+  it('a forged table that hides a record from its slot or listing is rejected, even with a recomputed digest', () => {
+    const forge = (change: (o: typeof plain) => void): ReturnType<typeof reread> => {
+      const o = copy(plain);
+      change(o);
+      const body: Partial<typeof plain> = { ...o };
+      delete body.artifactDigest;
+      const d = canonicalDigest(body);
+      if (!d.ok) throw new Error(d.error);
+      return reread({ ...body, artifactDigest: d.value });
+    };
+    const pointers = (r: ReturnType<typeof reread>): string[] => {
+      expect(r.ok).toBe(false);
+      if (r.ok) return [];
+      expect(r.issues.map((i) => i.code)).toEqual(r.issues.map(() => 'integrity-mismatch'));
+      return r.issues.map((i) => i.pointer);
+    };
+    const withRecords = plain.slots.findIndex((s) => s.records.length > 1);
+    expect(withRecords).toBeGreaterThanOrEqual(0);
+    // A record dropped from its slot: the evidence state still holds it, so the view would differ from the table.
+    expect(pointers(forge((o) => o.slots[withRecords]?.records.pop()))).toContain(`/slots/${String(withRecords)}`);
+    // A listing part cited twice: its record is then not the part of exactly one listing.
+    const partId = plain.listings[0]?.parts[0]?.recordId ?? '';
+    const partRow = `/records/${String(plain.records.findIndex((r) => r.recordId === partId))}`;
+    expect(pointers(forge((o) => { const first = o.listings[0]?.parts[0]; if (first) o.listings[0]?.parts.push(first); }))).toContain(partRow);
+    // A part outside the basis dropped from a listing of two parts: its record is cited by no listing.
+    const two = adapted(world([roleObs(), obs({ id: 'l-full', subject: inlineListing(), content: listingContent(['a', 'b']) }), obs({ id: 'l-page', subject: inlineListing(), content: listingContent(['a'], true) })]));
+    const twoPlain = JSON.parse(new TextDecoder().decode(bytesOf(two))) as typeof plain;
+    const page = twoPlain.listings[0]?.parts.findIndex((p) => !twoPlain.listings[0]?.basis.includes(p.recordId)) ?? -1;
+    expect(page).toBeGreaterThanOrEqual(0);
+    const pageId = twoPlain.listings[0]?.parts[page]?.recordId ?? '';
+    const o = copy(twoPlain);
+    o.listings[0]?.parts.splice(page, 1);
+    const body: Partial<typeof plain> = { ...o };
+    delete body.artifactDigest;
+    const d = canonicalDigest(body);
+    if (!d.ok) throw new Error(d.error);
+    expect(pointers(reread({ ...body, artifactDigest: d.value }))).toContain(`/records/${String(twoPlain.records.findIndex((r) => r.recordId === pageId))}`);
   });
 
   it('a slot table entry removed is an integrity error (bindings no longer match)', () => {

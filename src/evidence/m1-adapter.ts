@@ -328,6 +328,8 @@ function verifyInput(input: M1AdapterInput): Verified {
     });
   });
   let verifiedDocuments = 0;
+  const suppliedValue = input.documents as unknown;
+  if (suppliedValue !== undefined && !(suppliedValue instanceof Map)) return reject('malformed', '/documents', 'the documents must be a Map from file name to bytes');
   const supplied = input.documents ?? new Map<string, Uint8Array>();
   const issues = new Issues();
   for (const file of [...supplied.keys()].sort(byText)) {
@@ -749,7 +751,9 @@ export function readM1AdapterOutput(bytes: Uint8Array): AdapterResult<M1OverlayA
  * Checks an in-memory output: the evidence state and the overlay are
  * validated by their modules, every encoding is recomputed from the original
  * value in the tables, the tables must match the records, bindings and
- * listing declarations exactly, and the digest must match. Internal
+ * listing declarations exactly (each slot citing exactly the records of its
+ * keys, each listing-part record cited by exactly one listing), and the
+ * digest must match. Internal
  * consistency only: the M1 evidence itself is checked by `adaptM1Snapshot`.
  */
 export function validateM1AdapterOutput(value: unknown): AdapterResult<M1OverlayAdapterOutput> {
@@ -847,6 +851,31 @@ function check(value: unknown): AdapterResult<M1OverlayAdapterOutput> {
   });
   const listingText = (list: readonly ListingDeclaration[]): string => canonicalText([...list.map((x) => canonicalText(x))].sort(byText));
   if (listingText(expectedListings) !== listingText(overlay.value.listings)) bad('/overlay/listings', 'the overlay listing declarations are not exactly the declared listings of the table');
+
+  // Completeness of the tables: every slot cites exactly the records of its two keys, and every
+  // listing-part record is the part of exactly one listing; no record stands outside the tables.
+  const slotOfKey = new Map<string, number>();
+  o.slots.forEach((e, i) => {
+    slotOfKey.set(`${e.subject}\u0000${e.existenceAttribute}`, i);
+    slotOfKey.set(`${e.subject}\u0000${e.contentAttribute}`, i);
+  });
+  const ofSlot: string[][] = o.slots.map(() => []);
+  const partCitations = new Map<string, number>();
+  for (const e of o.listings) for (const p of e.parts) partCitations.set(p.recordId, (partCitations.get(p.recordId) ?? 0) + 1);
+  o.records.forEach((e, i) => {
+    const r = stateRecords.get(e.recordId);
+    if (r === undefined) return;
+    if (e.role === 'listing-part') {
+      if (partCitations.get(e.recordId) !== 1) bad(`/records/${String(i)}`, `listing-part record ${e.recordId} is not the part of exactly one listing`);
+      return;
+    }
+    const slot = slotOfKey.get(`${r.key.subject}\u0000${r.key.attribute}`);
+    if (slot === undefined) bad(`/records/${String(i)}`, `record ${e.recordId} is about no slot of the table`);
+    else ofSlot[slot]?.push(e.recordId);
+  });
+  o.slots.forEach((e, i) => {
+    if (canonicalText([...(ofSlot[i] ?? [])].sort(byText)) !== canonicalText(e.records)) bad(`/slots/${String(i)}`, 'the slot does not cite exactly the records of its keys, in order');
+  });
 
   const ordered = (list: readonly string[]): boolean => list.every((x, i) => i === 0 || (list[i - 1] ?? '') < x);
   if (!ordered(o.subjects.map((e) => e.subject)) || !ordered(o.slots.map(slotOrder)) || !ordered(o.listings.map(listingOrder)) || !ordered(o.records.map((e) => e.recordId))) bad('', 'tables are not in canonical order');
