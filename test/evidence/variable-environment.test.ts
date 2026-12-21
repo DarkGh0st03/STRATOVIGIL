@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SubjectReading as ReadingSchema, VariableView as ViewSchema } from '../../src/domain/index.js';
 import { applyEnvironmentStep, readSubject, viewVariable } from '../../src/evidence/index.js';
 import { A, ABSENT, D, J, U, V, after, brief, codes, created, envWorld, fact, finite, got, idOf, open, opening, read, req, run, step, val } from './environment-world.js';
+import { canonicalDigest } from '../../src/foundation/index.js';
 import { named } from './overlay-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -15,6 +16,10 @@ vi.setConfig({ testTimeout: 60_000 });
 const w = envWorld();
 const [F1, F2, F3] = [fact('f-1'), fact('f-2'), fact('f-3')];
 const apply = (env: ReturnType<typeof created>, s: ReturnType<typeof step>) => applyEnvironmentStep(env, s, w.support);
+function got2(r: { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string }): string {
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+}
 
 describe('classification', () => {
   it('reads D, A, V and U as declared when justified, and every reading fits its contract', () => {
@@ -140,6 +145,25 @@ describe('choices', () => {
     expect(codes(apply(same, step(w.o0, { declarations: [A(fact('f-1'), open(), { variableId: idOf(w, same, 1, F1), rule: 'r' })] })))).toEqual(['invalid-replacement']);
     const replaced = after(w, env, step(w.o0, { declarations: [A(F1, open(), { variableId: a, rule: 'r' })] }), opening(w.o0, 'three'));
     expect(codes(apply(replaced, step(w.o0, { declarations: [A(F3, open(), { variableId: a, rule: 'r' })] })))).toEqual(['invalid-replacement']);
+    // A replaced variable cannot be chosen, also when it was never chosen.
+    expect(codes(apply(replaced, step(w.o0, { choices: [{ variableId: a, value: val(1) }] })))).toEqual(['variable-replaced']);
+  });
+
+  it('chooses only variables of the base environment, never one declared in the same step', () => {
+    const env = run(w, opening(w.o0, 'one'));
+    const decl = A(F1, finite([val(1), val(2)]));
+    const id = got2(canonicalDigest({ kind: 'variable', environment: env.environmentDigest, declaration: decl }));
+    const declared = after(w, env, step(w.o0, { declarations: [decl] }));
+    expect(idOf(w, declared, 1, F1)).toBe(id);
+    expect(codes(apply(env, step(w.o0, { declarations: [decl], choices: [{ variableId: id, value: val(1) }] })))).toEqual(['unknown-variable']);
+  });
+
+  it('names each request after the environment it opens in, so equal labels never share an id', () => {
+    const twice = run(w, opening(w.o0, 'same'), opening(w.o0, 'same'));
+    const [first, second] = [req(twice, 1), req(twice, 2)];
+    expect(first).not.toBe(second);
+    expect(req(run(w, opening(w.o0, 'other'), opening(w.o0, 'same')), 2)).not.toBe(second);
+    expect(req(after(w, created(w, 'history-2'), opening(w.o0, 'same')), 1)).not.toBe(first);
   });
 });
 
@@ -162,6 +186,8 @@ describe('scopes of V', () => {
     expect(idOf(w, shared, 2, F1)).toBe(idOf(w, shared, 1, F1));
     const c = after(w, shared, step(w.o0, { conditions: [{ variableId: idOf(w, shared, 1, F1), request: req(shared, 1), value: val(1), assumptionId: 'as-c' }] }));
     expect(brief(read(w, c, 2, F1))).toEqual(['conditioned', val(1), 'condition', null]);
+    // The shared instance is that of the declaring request: a later request holds no instance of its own.
+    expect(codes(apply(shared, step(w.o0, { conditions: [{ variableId: idOf(w, shared, 1, F1), request: req(shared, 2), value: val(1), assumptionId: 'as-c' }] })))).toEqual(['not-a-condition']);
     const unshared = run(w, opening(w.o0, 'one', [V(F1, open(), { kind: 'history-scoped', sharing: null })]), opening(w.o0, 'two'));
     expect(read(w, unshared, 1, F1).variable?.scopeInEffect).toBe('per-request');
     expect(brief(read(w, unshared, 2, F1))).toEqual(['unknown', null, null, 'not-declared']);

@@ -59,12 +59,20 @@ describe('coverage of an entity domain', () => {
 
   it('names every reason it is not established', () => {
     expect(cover(domainOf(), w.o0).reasons).toEqual(['binding-mismatch', 'content-not-known']);
+    const other = assess(w.state, { defaultMaxAgeSeconds: 365 * 86_400, policyVersion: 'other' });
+    expect(other.assessmentDigest).not.toBe(w.assessment.assessmentDigest);
+    expect(cover(domainOf({ binding: { stateDigest: w.state.stateDigest, overlayDigest: settled.overlayDigest, assessmentDigest: other.assessmentDigest } })).reasons).toEqual(['binding-mismatch']);
     expect(cover(domainOf({ correspondence: [row('x', 'e-x'), row('z', 'e-z')] })).reasons).toEqual(['position-without-row']);
     expect(cover(domainOf({ correspondence: [row('x', 'e-x'), row('y', 'e-y'), row('z', 'e-z'), row('q', 'e-q')] })).reasons).toEqual(['row-without-position']);
     expect(cover(domainOf({ correspondence: [row('x', 'e-x'), row('x', 'e-x'), row('y', 'e-y'), row('z', 'e-z')] })).reasons).toEqual(['duplicate-entity', 'duplicate-row']);
     expect(cover(domainOf({ correspondence: [row('x', null), row('y', 'e-y'), row('z', 'e-z')] })).reasons).toEqual(['unidentified-position']);
     expect(cover(domainOf({ correspondence: [row('x', 'e-x'), row('y', 'e-y'), row('z', 'e-x')] })).reasons).toEqual(['duplicate-entity']);
     expect(cover(domainOf({ justification: null })).reasons).toEqual(['correspondence-not-justified']);
+    // More positions than a correspondence may hold: 1022 hypothetical writes besides the three observed positions.
+    let big = settled;
+    for (let s = 0; s < 4; s++) big = write(big, `w-many-${String(s)}`, Array.from({ length: s < 3 ? 256 : 254 }, (_, i) => put(named('a', 'label', `k-${String(s)}-${String(i)}`), 'v')));
+    const many = cover(domainOf({ binding: { stateDigest: w.state.stateDigest, overlayDigest: big.overlayDigest, assessmentDigest: w.assessment.assessmentDigest } }), big);
+    expect(many).toMatchObject({ status: 'not-established', reasons: ['too-many-positions'], positionComplete: true, valueComplete: false });
     expect(cover(domainOf({ slotClass: 'nothing' })).reasons).toEqual(['class-not-declared']);
     const b = cover(domainOf({ owner: { subjectKind: 'item', subject: 'b' }, correspondence: [row('x', 'e-x')] }));
     expect(b).toMatchObject({ status: 'not-established', positionComplete: false, valueComplete: false });

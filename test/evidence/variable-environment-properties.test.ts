@@ -256,7 +256,8 @@ describe('5: open or incomplete evidence never gives a covered domain', () => {
           expect(c.positionComplete && c.valueComplete).toBe(true);
         },
       ),
-      { numRuns: 200 },
+      // One case known to be covered, so that the outcome is always reached whatever the seed.
+      { numRuns: 200, examples: [['a', true, false, ['x', 'y', 'z'], ['e-1', 'e-2', 'e-3', 'e-4', 'e-5'], true]] },
     );
     expect(supported).toBeGreaterThan(0);
   });
