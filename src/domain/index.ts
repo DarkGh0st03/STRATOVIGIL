@@ -19,3 +19,4 @@ export * from './overlay-ancestry.js';
 export * from './state-freshness.js';
 export * from './variable-environment.js';
 export * from './environment-derivation.js';
+export * from './abstract-transition.js';

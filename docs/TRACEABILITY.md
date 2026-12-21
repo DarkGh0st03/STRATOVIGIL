@@ -68,6 +68,7 @@ separate commit after it.
 | `evidence/e6cf2989dfc7fe84dd1dae579f3d62815f5ef156/` | final source commit of the declaration rule for membership listings, the class views and the identity views of memberships | evidence of that change |
 | `evidence/b167bf8320c87b3925bee44f1cc46ef498eaa55d/` | final source commit of the time-bound membership view, which keeps a listing absence only for parties described no later than the listing | evidence of that change |
 | `evidence/f90488a1f1b298b19748bc54834b64a479f27765/` | final source commit of abstract variable environments: classes, persistent choices, scopes, domains and validation by replay | evidence of that change |
+| `evidence/6e3f2be25412d46886f46c62aa839ac5dcf4b864/` | final source commit of the derivation manifest and verifier of variable environments, and of the summary of what stays unresolved | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

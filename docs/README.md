@@ -92,3 +92,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   environment to a verified overlay history, a named freshness policy and its
   parent, verified by replay. Structure, derivation and lineage are reported
   apart; semantics is never established.
+- [ABSTRACT_TRANSITION_MODEL.md](phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md):
+  checking a supplied abstract transition: effects on slots at one request of
+  a variable environment, values from variables in force, an exact write set
+  and the post-state. Unidentified and unsupported effects stop with an
+  explicit outcome; nothing is inferred.

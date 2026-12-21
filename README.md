@@ -38,7 +38,10 @@ output.
   ([VARIABLE_ENVIRONMENT_MODEL.md](docs/phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md)),
   with a verifier that ties a stored environment to a verified overlay history
   and a named freshness policy
-  ([ENVIRONMENT_DERIVATION_MODEL.md](docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md)).
+  ([ENVIRONMENT_DERIVATION_MODEL.md](docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md)),
+  and a checker of supplied abstract transitions over those environments that
+  reports unidentified effects as unknown
+  ([ABSTRACT_TRANSITION_MODEL.md](docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors
