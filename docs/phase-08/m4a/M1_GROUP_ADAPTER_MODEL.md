@@ -184,7 +184,24 @@ The overlay answers about exact keys. Under a complete listing, a key the listin
 
 `viewGroupMembershipAsOf` gives the same at the analysis time of a freshness assessment. An expired basis gives `slot-unknown`. An expired listing still counts for possible matches, because age removes support and does not establish an absence.
 
-A reader that wants to know whether an identity is **not** a member has to use these views, not the exact slot.
+### 5.4 Identities created after a listing
+
+A complete listing observed at t says that no other incarnation was a member **at t**. It says nothing of an incarnation created after t: at t that incarnation did not exist, and the absence that freshness lets a reader carry to the analysis time does not cover it. A fresh listing therefore does not show that a later identity was absent at every later time.
+
+`bindGroupMembershipEvidence(output, evidence)` binds the normalized group evidence the output was made from, because the output does not hold the times at which identities were described. The evidence is accepted only when it is valid under its contract and its RFC 8785 digest is `input.group.evidenceDigest`. `viewGroupMembershipAt(output, bound, assessment, query)` then gives the answer of `viewGroupMembershipAsOf`, except for an absence read from a complete listing. That absence stays only when each party:
+
+| Condition | Otherwise `unknownReason` |
+| --- | --- |
+| is an identity of the group evidence, described by GetGroup or GetUser with its unique id | `party-not-observed` |
+| is current at the analysis time | `party-not-current` |
+| has a description of known time, and the listing has a known first observation time | `observation-time-unknown` (when no known description precedes the listing and one has an unknown time) |
+| has a description no later than the first observation of the listing | `observed-after-listing` |
+
+An incarnation described before t and current at the analysis time existed at t: an incarnation lives in one interval, and a recreation has another unique id. A reference in a listing is not a description. Two observations close in time are not treated as simultaneous: evidence that describes identities after their listings loses precision, and the reason says so.
+
+The answer names the listing with its first observation time, and for each party its existence, its first description time and whether a description precedes the listing. Consumers that need the absence of a membership at the analysis time use this view.
+
+A reader that wants to know whether an identity is **not** a member has to use these views, not the exact slot: `viewGroupMembershipAt` for a conclusion at the analysis time.
 
 ## 6. Combined state and overlay
 

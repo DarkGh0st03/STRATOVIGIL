@@ -65,6 +65,7 @@ separate commit after it.
 | `evidence/74a2e6e5579796d0492c0cf71454d9a0ba43bc63/` | final source commit of the state freshness rules | evidence of that change |
 | `evidence/f3dda6f7a78251aaa478ecb93d8f0713fecca7c5/` | final source commit of the exhaustive membership comparison | evidence of that change |
 | `evidence/ca483c36277a58bab9e53b594dc28f39d9d8c897/` | source commit of the declaration rule for membership listings and of the class views, before the membership query was added | evidence of that commit |
+| `evidence/e6cf2989dfc7fe84dd1dae579f3d62815f5ef156/` | final source commit of the declaration rule for membership listings, the class views and the identity views of memberships | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

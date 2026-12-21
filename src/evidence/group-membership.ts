@@ -23,21 +23,32 @@
  * match never makes a membership `present`. An identity without a recorded
  * unique id under another name is not found this way.
  *
+ * A listing observed at t says nothing of an incarnation created after t.
+ * `viewGroupMembershipAt` reads the times of the group evidence, bound once
+ * with `bindGroupMembershipEvidence`, and keeps a listing absence only for
+ * parties described, with their unique id, no later than the listing and
+ * current at the analysis time. Its absence is the one consumers may use.
+ *
  * Observed evidence only: hypothetical writes are not an input, and the result
  * derives no permission.
  */
 import {
+  GroupEvidence,
   GROUP_ADAPTER_LIMITS,
   GROUP_SUBJECT_KIND,
   GroupMembershipQuery,
   type GroupAdapterIssue,
   type GroupMembershipView,
   type GroupMembershipViewAsOf,
+  type GroupMembershipViewAt,
+  type MembershipPartyTiming,
+  type MembershipTimingReason,
   type GroupOverlayAdapterOutput,
   type MembershipUnknownReason,
   type PossibleMembership,
   type StateFreshnessAssessment,
 } from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
 import { encodeGroupSlotKey, entityOf, isValidatedGroupAdapterOutput, type GroupAdapterResult, type NamedEntity } from './group-adapter.js';
 import { encodeM1Subject } from './m1-adapter.js';
 import { viewSlot } from './overlay.js';
@@ -163,4 +174,113 @@ export function viewGroupMembershipAsOf(output: GroupOverlayAdapterOutput, asses
   const slot = viewSlotAsOf(output.overlay, output.state, assessment, a.value.slot);
   if (!slot.ok) return slot;
   return { ok: true, value: deepFreeze({ ...interpreted(output, a.value, slot.value.current), slot: slot.value }) };
+}
+
+// ---------------------------------------------------------------------------
+// Times of the group evidence
+
+/** Group evidence bound to one adapter output: what the time-bound view needs of it. Frozen; made only by `bindGroupMembershipEvidence`. */
+export interface GroupMembershipEvidence {
+  readonly artifactDigest: string;
+  readonly evidenceDigest: string;
+  readonly analysisAsOf: string;
+}
+
+interface Party {
+  readonly existence: GroupEvidence['identities'][number]['existence'];
+  /** Times of the descriptions of the party (GetGroup, GetUser). */
+  readonly described: readonly At[];
+}
+
+/** A recorded time and its value; null for an unknown time. */
+interface At {
+  readonly at: string;
+  readonly t: number | null;
+}
+
+interface Times {
+  readonly parties: ReadonlyMap<string, Party>;
+  /** Observation times by observation id. */
+  readonly observed: ReadonlyMap<string, At>;
+}
+
+const BOUND = new WeakMap<GroupMembershipEvidence, Times>();
+
+const timeOf = (at: string): At => ({ at, t: at === 'unknown' ? null : Date.parse(at) });
+const UNKNOWN: At = { at: 'unknown', t: null };
+
+/** The earliest of known times, or null when there is none. */
+const earliest = (times: readonly At[]): At | null => times.reduce<At | null>((m, x) => (x.t !== null && (m === null || x.t < (m.t ?? Infinity)) ? x : m), null);
+
+/**
+ * Binds the normalized group evidence an adapter output was made from. It is
+ * accepted only when it is valid under its contract and its RFC 8785 digest is
+ * the one the output records.
+ */
+export function bindGroupMembershipEvidence(output: GroupOverlayAdapterOutput, evidence: unknown): GroupAdapterResult<GroupMembershipEvidence> {
+  if (!isValidatedGroupAdapterOutput(output)) return { ok: false, issues: [{ code: 'unvalidated-output', pointer: '', message: 'the output was not validated by the group adapter module; validate it first' }] };
+  const parsed = GroupEvidence.safeParse(evidence);
+  if (!parsed.success) return { ok: false, issues: parsed.error.issues.slice(0, GROUP_ADAPTER_LIMITS.maxIssues).map((i): GroupAdapterIssue => ({ code: 'malformed', pointer: `/evidence${i.path.map((p) => `/${String(p)}`).join('')}`.slice(0, 512), message: i.message.slice(0, GROUP_ADAPTER_LIMITS.maxTextLength) })) };
+  const e = parsed.data;
+  const digest = canonicalDigest(e);
+  if (!digest.ok) return { ok: false, issues: [{ code: 'malformed', pointer: '/evidence', message: `not canonicalizable (RFC 8785): ${digest.error}`.slice(0, GROUP_ADAPTER_LIMITS.maxTextLength) }] };
+  if (digest.value !== output.input.group.evidenceDigest) return { ok: false, issues: [{ code: 'evidence-mismatch', pointer: '/evidence', message: 'the digest of the group evidence is not the one the output records' }] };
+  const observed = new Map(e.observations.map((o) => [o.observationId, timeOf(o.observedAt)] as const));
+  const parties = new Map(
+    e.identities.map((i) => [i.identityId, { existence: i.existence, described: i.evidence.map((id) => observed.get(id) ?? UNKNOWN) }] as const),
+  );
+  const bound: GroupMembershipEvidence = Object.freeze({ artifactDigest: output.artifactDigest, evidenceDigest: digest.value, analysisAsOf: e.analysisAsOf });
+  BOUND.set(bound, { parties, observed });
+  return { ok: true, value: bound };
+}
+
+/** How the evidence places one party with respect to the first observation of a listing. */
+function partyTiming(times: Times, key: string, listingAt: At | null): { readonly timing: MembershipPartyTiming; readonly reason: MembershipTimingReason | null } {
+  const party = times.parties.get(key);
+  if (party === undefined) return { timing: { existence: 'not-observed', firstDescribedAt: null, describedByListingTime: null }, reason: 'party-not-observed' };
+  const first = earliest(party.described)?.at ?? (party.described.length === 0 ? null : 'unknown');
+  const timing = (by: boolean | null): MembershipPartyTiming => ({ existence: party.existence, firstDescribedAt: first, describedByListingTime: by });
+  if (party.existence !== 'current') return { timing: timing(null), reason: 'party-not-current' };
+  if (listingAt?.t == null) return { timing: timing(null), reason: 'observation-time-unknown' };
+  const by = listingAt.t;
+  if (party.described.some((d) => d.t !== null && d.t <= by)) return { timing: timing(true), reason: null };
+  return { timing: timing(false), reason: party.described.some((d) => d.t === null) ? 'observation-time-unknown' : 'observed-after-listing' };
+}
+
+/**
+ * The membership of one user in one group at the analysis time of an
+ * assessment, read with the times of the bound group evidence. An absence read
+ * from a complete listing stays an absence only when both parties are current
+ * and described, with their unique id, no later than the first observation of
+ * the listing; otherwise `unknown`, with the reason. Every other answer is
+ * that of `viewGroupMembershipAsOf`.
+ */
+export function viewGroupMembershipAt(output: GroupOverlayAdapterOutput, evidence: GroupMembershipEvidence, assessment: StateFreshnessAssessment, query: unknown): StateFreshnessResult<GroupMembershipViewAt> {
+  const a = asked(output, query);
+  if (!a.ok) return { ok: false, issues: a.issues.map((i) => ({ code: i.code === 'malformed' || i.code === 'bounds' ? i.code : 'adapter-rejected', pointer: i.pointer, message: i.message })) };
+  const times = BOUND.get(evidence);
+  if (times === undefined) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was not bound by bindGroupMembershipEvidence' }] };
+  if (evidence.artifactDigest !== output.artifactDigest) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was bound to another adapter output' }] };
+  const slot = viewSlotAsOf(output.overlay, output.state, assessment, a.value.slot);
+  if (!slot.ok) return slot;
+  const base = interpreted(output, a.value, slot.value.current);
+  if (slot.value.current.origin !== 'listing' || base.unknownReason !== null) return { ok: true, value: deepFreeze({ ...base, listing: null, timing: null, slot: slot.value }) };
+  const listing = output.group.listings.find((l) => l.subject === a.value.slot.subject && l.slotClass === a.value.slot.slotClass);
+  if (listing === undefined) throw new Error('group membership: a listing absence without the listing of its owner in a validated output');
+  const partTimes = listing.parts.map((p) => times.observed.get(p.observationId) ?? UNKNOWN);
+  const listingAt = partTimes.length === 0 || partTimes.some((x) => x.t === null) ? null : earliest(partTimes);
+  const group = partyTiming(times, a.value.query.group, listingAt);
+  const user = partyTiming(times, a.value.query.user, listingAt);
+  const reason = group.reason ?? user.reason;
+  return {
+    ok: true,
+    value: deepFreeze({
+      ...base,
+      status: reason === null ? base.status : 'unknown',
+      unknownReason: reason,
+      listing: { inventoryId: listing.inventoryId, firstObservedAt: listingAt?.at ?? 'unknown' },
+      timing: { group: group.timing, user: user.timing },
+      slot: slot.value,
+    }),
+  };
 }

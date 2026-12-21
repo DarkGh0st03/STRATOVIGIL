@@ -82,7 +82,7 @@ export {
   type GroupEvidenceInput,
   type GroupMembershipContradiction,
 } from './group-adapter.js';
-export { viewGroupMembership, viewGroupMembershipAsOf } from './group-membership.js';
+export { bindGroupMembershipEvidence, viewGroupMembership, viewGroupMembershipAsOf, viewGroupMembershipAt, type GroupMembershipEvidence } from './group-membership.js';
 export {
   STATE_FRESHNESS_ASSESSMENT_READ_LIMITS,
   STATE_FRESHNESS_POLICY_READ_LIMITS,

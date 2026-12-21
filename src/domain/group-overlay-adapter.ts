@@ -305,6 +305,47 @@ export const GroupMembershipView = z.strictObject({ ...membershipViewShape, slot
 /** The same at the analysis time of a freshness assessment. */
 export const GroupMembershipViewAsOf = z.strictObject({ ...membershipViewShape, slot: SlotViewAsOf });
 
+/**
+ * Why an absence read from a complete listing does not reach the analysis
+ * time, beyond the reasons of `MembershipUnknownReason`. A listing observed at
+ * t says nothing of an incarnation created after t, so the absence holds only
+ * for parties shown to exist when the listing was observed:
+ *
+ * - `party-not-observed`: the group evidence has no description (GetGroup,
+ *   GetUser) of the party with its unique id;
+ * - `party-not-current`: the party is not current at the analysis time;
+ * - `observation-time-unknown`: the time of the listing, or of every
+ *   description of the party that could precede it, is unknown;
+ * - `observed-after-listing`: every description of the party is later than the
+ *   first observation of the listing.
+ */
+export const MembershipTimingReason = z.enum(['party-not-observed', 'party-not-current', 'observation-time-unknown', 'observed-after-listing']);
+
+/** How the group evidence places one party of the query in time. */
+export const MembershipPartyTiming = z.strictObject({
+  /** The existence of the party in the group evidence, or `not-observed`. */
+  existence: z.union([IdentityExistence, z.literal('not-observed')]),
+  /** Earliest known time of a description of the party; `unknown` when it has descriptions and none has a known time. */
+  firstDescribedAt: z.union([Timestamp, z.literal('unknown'), z.null()]),
+  /** Whether a description of known time is not later than the listing, or null when nothing was compared. */
+  describedByListingTime: z.union([z.boolean(), z.null()]),
+});
+
+/**
+ * A membership at the analysis time of an assessment, read with the times of
+ * the group evidence. Its absence is the only one a consumer may take as an
+ * absence of the membership of these two incarnations at the analysis time.
+ */
+export const GroupMembershipViewAt = z.strictObject({
+  ...membershipViewShape,
+  unknownReason: z.union([MembershipUnknownReason, MembershipTimingReason, z.null()]),
+  /** The listing an absence was read from, with its first observation time; null when the absence does not come from a listing. */
+  listing: z.union([z.strictObject({ inventoryId: z.string().min(1).max(4200), firstObservedAt: z.union([Timestamp, z.literal('unknown')]) }), z.null()]),
+  /** Null unless a listing absence was compared with the times of the parties. */
+  timing: z.union([z.strictObject({ group: MembershipPartyTiming, user: MembershipPartyTiming }), z.null()]),
+  slot: SlotViewAsOf,
+});
+
 // ---------------------------------------------------------------------------
 // Group-evidence manifest
 
@@ -355,4 +396,7 @@ export type PossibleMembership = z.infer<typeof PossibleMembership>;
 export type MembershipUnknownReason = z.infer<typeof MembershipUnknownReason>;
 export type GroupMembershipView = z.infer<typeof GroupMembershipView>;
 export type GroupMembershipViewAsOf = z.infer<typeof GroupMembershipViewAsOf>;
+export type MembershipTimingReason = z.infer<typeof MembershipTimingReason>;
+export type MembershipPartyTiming = z.infer<typeof MembershipPartyTiming>;
+export type GroupMembershipViewAt = z.infer<typeof GroupMembershipViewAt>;
 export type GroupEvidenceManifest = z.infer<typeof GroupEvidenceManifest>;
