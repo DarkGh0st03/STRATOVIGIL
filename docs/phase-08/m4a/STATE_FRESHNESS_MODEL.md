@@ -132,6 +132,12 @@ a record that turns an observed key into a conflicting one.
 - A write has no observation time. It never changes `current`, and a modelled
   removal is not an observed absence.
 
+**Two kinds of support.** Content with `origin: binding` rests on fresh records
+of the key, which `key.records` names. An absence with `origin: listing` is
+derived: no record states it. It rests on the completeness declaration of the
+listing and on the freshness of the whole basis, which `listing.basis` names.
+The guarantee of §4 is about the first kind.
+
 ## 6. A listing at the analysis time
 
 `listSlotsAsOf(overlay, base, assessment, query)` returns the page of
@@ -146,6 +152,11 @@ same, and slots whose evidence expired stay listed.
   reason, the expiry of one side does not remove it.
 - A singleton class has one position and is complete in that sense only
   (`origin: singleton`). Its content can still be unknown.
+- A complete listing always cites at least one record, so no completeness is
+  exempt from this rule.
+- What is checked is whether the declared basis is recent enough. That the basis
+  is sufficient for the declaration, or that the declaration is true, is not
+  proved here.
 - As in the overlay contract, the citation of a basis is checked and its
   meaning is not interpreted. A disagreement between a basis record and another
   record of the same key does not by itself make a listing incomplete; whoever
