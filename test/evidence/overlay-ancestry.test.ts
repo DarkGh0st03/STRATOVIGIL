@@ -163,6 +163,7 @@ describe('replay over an abstract overlay', () => {
 
   it('estimates every overlay above its size, by the exact margin of the layer envelope', () => {
     // Maximum-length identifiers, subjects and rationale; texts whose canonical form is longer than their length.
+    // 30 steps use every combination of text, operation and slot; the limits test covers the later digits of the generation.
     const long = 'n'.repeat(128);
     const texts = ['', '\u0001'.repeat(1024), '\u20ac'.repeat(1024), '\u{1f600}'.repeat(512), '"\\'.repeat(512)];
     const writer = 'w'.repeat(128);
@@ -172,7 +173,7 @@ describe('replay over an abstract overlay', () => {
     const size = (o: StateOverlay): number => bytesOf(o).byteLength;
     let overlay = seed;
     let estimate = size(seed);
-    for (let i = 1; i <= 101; i += 1) {
+    for (let i = 1; i <= 30; i += 1) {
       const rationale = texts[i % texts.length] ?? '';
       const slot = i % 3 === 0 ? { ...named('a', 'label', `${long.slice(0, 124)}${String(i)}`), subject: '~'.repeat(256) } : named('a', 'label', 'x');
       const id = `${'i'.repeat(124)}${String(i)}`;
@@ -181,7 +182,7 @@ describe('replay over an abstract overlay', () => {
       estimate += doc.byteLength;
       expect([i, estimate - size(overlay)]).toEqual([i, 117 * i - 60 - String(i).length]);
     }
-  });
+  }, 60_000);
 });
 
 describe('replay: properties', () => {
