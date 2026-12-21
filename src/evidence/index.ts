@@ -34,6 +34,19 @@ export {
   type OverlayResult,
 } from './overlay.js';
 export {
+  OVERLAY_ANCESTRY_VERSION,
+  OVERLAY_REPLAY_ISSUE_CODES,
+  OVERLAY_REPLAY_LIMITS,
+  applyWriteSetBytes,
+  readFinalOverlay,
+  readOverlayAncestry,
+  replayCost,
+  replayStep,
+  type ReplayIssueCode,
+  type ReplayResult,
+  type ReplayStatus,
+} from './overlay-ancestry.js';
+export {
   M1_ADAPTER_READ_LIMITS,
   M1_ADAPTER_VERSION,
   adaptM1Snapshot,

@@ -144,4 +144,4 @@ The overlay does not read M1 snapshots. The snapshot `PolicySlot` and `ListingCo
 - **Generic slots only.** No IAM slot class and no mapping from the M1 snapshot `PolicySlot` or `ListingCoverage`. Effects on unidentified slots (which MC6 requires to be `UNKNOWN`) belong to transition laws and are not represented.
 - **Listing completeness is declared,** with a cited observed basis. The overlay does not decide completeness from the records' values, pagination or filters. Writes never change it.
 - **No freshness or applicability rule.** As in the evidence state, observation times are not interpreted.
-- **Internal consistency only.** Validation does not establish ancestry (`parent` is not resolved), and it does not authenticate writers, sources or evidence.
+- **Internal consistency only.** Validation does not establish ancestry (`parent` is not resolved here; see [OVERLAY_ANCESTRY_MODEL.md](OVERLAY_ANCESTRY_MODEL.md)), and it does not authenticate writers, sources or evidence.

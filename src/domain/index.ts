@@ -15,3 +15,4 @@ export * from './evidence-state.js';
 export * from './state-overlay.js';
 export * from './m1-overlay-adapter.js';
 export * from './group-overlay-adapter.js';
+export * from './overlay-ancestry.js';
