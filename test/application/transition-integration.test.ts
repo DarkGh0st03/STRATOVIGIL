@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { verifyEnvironmentDerivation, verifyEnvironmentWithSupport } from '../../src/application/environment-derivation.js';
 import { publishOverlayAncestry } from '../../src/application/overlay-ancestry.js';
 import { assessStoredTransition, type TransitionAssessmentResult } from '../../src/application/transition-integration.js';
 import { ABSTRACT_TRANSITION_CONTRACT_VERSION, ABSTRACT_TRANSITION_SCHEMA, ENVIRONMENT_DERIVATION_SCHEMA, M1_OVERLAY_ADAPTER_SCHEMA, type CanonicalRef, type SlotRef, type StateOverlay, type VariableEnvironment } from '../../src/domain/index.js';
@@ -187,6 +188,20 @@ describe('nothing is taken on trust', () => {
     let deep: unknown = 1;
     for (let i = 0; i < 20; i++) deep = [deep];
     expect(failed(await assess({ ...t, deep }))).toMatchObject({ status: 'bounds', componentCode: 'bounds' });
+  });
+
+  it('refuses a request that is not an object, and returns the rebuilt support frozen', async () => {
+    for (const bad of [null, undefined, 'request', 1]) {
+      expect(failed(await assessStoredTransition(bad as never))).toEqual({ status: 'inconsistent', component: 'request', code: 'invalid-request', componentCode: null });
+    }
+    const v = await withStore(world.seeds.ws, (s) => verifyEnvironmentWithSupport({ store: answering(s), derivation: world.derivation }));
+    if (!v.ok) throw new Error(JSON.stringify(v.issues));
+    expect(Object.isFrozen(v.value.derivation)).toBe(true);
+    expect(Object.isFrozen(v.value.support)).toBe(true);
+    expect(Object.isFrozen(v.value.support.overlays)).toBe(true);
+    expect(v.value.environment.environmentDigest).toBe(world.env.environmentDigest);
+    const plain = await withStore(world.seeds.ws, (s) => verifyEnvironmentDerivation({ store: answering(s), derivation: world.derivation }));
+    expect(plain).toEqual({ ok: true, value: v.value.derivation });
   });
 });
 
