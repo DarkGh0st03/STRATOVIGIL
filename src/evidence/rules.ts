@@ -11,6 +11,7 @@ import type {
   Quality,
   SourceDeclaration,
   TimeOrUnknown,
+  Timestamp,
 } from '../domain/index.js';
 
 export const NORMALIZER_VERSION = '0.3.0';
@@ -79,12 +80,30 @@ function maxAge(config: IngestConfig, evidenceClass: EvidenceClass): number {
   return config.freshness.perClass.find((c) => c.evidenceClass === evidenceClass)?.maxAgeSeconds ?? config.freshness.defaultMaxAgeSeconds;
 }
 
-/** Freshness against the explicit analysis time. An unknown time is never fresh. */
-export function freshness(config: IngestConfig, evidenceClass: EvidenceClass, observedAt: TimeOrUnknown): Freshness {
+/** The parameters one observation time is judged against. */
+export interface FreshnessParameters {
+  readonly asOf: Timestamp;
+  readonly maxAgeSeconds: number;
+  /** How much later than `asOf` an observation may be and still count as current. */
+  readonly toleranceSeconds: number;
+}
+
+/**
+ * Freshness of an observation time against an explicit analysis time. Both
+ * limits are inclusive; an observation inside the tolerance has age 0; an
+ * unknown time is never fresh. The one calculation of the M1 rule below and
+ * of the state-freshness assessment.
+ */
+export function freshnessAt(p: FreshnessParameters, observedAt: TimeOrUnknown): Freshness {
   if (observedAt === 'unknown') return 'time-unknown';
-  const asOf = Date.parse(config.analysisAsOf);
+  const asOf = Date.parse(p.asOf);
   const at = Date.parse(observedAt);
-  if (at > asOf + config.consistencyWindowSeconds * 1000) return 'after-analysis-time';
+  if (at > asOf + p.toleranceSeconds * 1000) return 'after-analysis-time';
   const ageSeconds = Math.max(0, (asOf - at) / 1000);
-  return ageSeconds > maxAge(config, evidenceClass) ? 'stale' : 'fresh';
+  return ageSeconds > p.maxAgeSeconds ? 'stale' : 'fresh';
+}
+
+/** M1 freshness of an observation of one evidence class, under the ingest configuration. */
+export function freshness(config: IngestConfig, evidenceClass: EvidenceClass, observedAt: TimeOrUnknown): Freshness {
+  return freshnessAt({ asOf: config.analysisAsOf, maxAgeSeconds: maxAge(config, evidenceClass), toleranceSeconds: config.consistencyWindowSeconds }, observedAt);
 }

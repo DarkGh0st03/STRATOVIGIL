@@ -81,3 +81,21 @@ export {
   type GroupEvidenceInput,
   type GroupMembershipContradiction,
 } from './group-adapter.js';
+export {
+  STATE_FRESHNESS_ASSESSMENT_READ_LIMITS,
+  STATE_FRESHNESS_POLICY_READ_LIMITS,
+  STATE_FRESHNESS_VERSION,
+  assessStateFreshness,
+  createStateFreshnessPolicy,
+  isComputedStateFreshness,
+  listSlotsAsOf,
+  readStateFreshness,
+  readStateFreshnessPolicy,
+  serializeStateFreshness,
+  validateStateFreshness,
+  viewKeyAsOf,
+  viewSlotAsOf,
+  type IdentifiedFreshnessPolicy,
+  type StateFreshnessResult,
+} from './state-freshness.js';
+export { assessAdapterFreshness, type AdapterFreshness } from './adapter-freshness.js';

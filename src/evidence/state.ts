@@ -250,7 +250,8 @@ function assemble(draft: BodyDraft): StateResult<EvidenceStateBody> {
   };
 }
 
-function conflictsOf(records: readonly ObservedRecord[]): StateConflict[] {
+/** The conflicts among `records` (every key with disagreeing definite observations). Used inside this module directory only. */
+export function conflictsOf(records: readonly ObservedRecord[]): StateConflict[] {
   type Group = { observation: Proposition; records: string[] };
   const byKey = new Map<string, { key: StateKey; values: Map<string, Group> }>();
   for (const r of records) {
@@ -351,6 +352,50 @@ function derive(state: EvidenceState, update: unknown): StateResult<EvidenceStat
   return body.ok ? complete(body.value) : body;
 }
 
+/** What a state holds about one key, in canonical order. */
+interface KeyContent {
+  readonly records: ObservedRecord[];
+  readonly annotations: ReviewAnnotation[];
+}
+
+const NOTHING: KeyContent = Object.freeze({ records: [], annotations: [] });
+
+/** Records and annotations by key; validated states are frozen, so the index is computed once. */
+const BY_KEY = new WeakMap<EvidenceState, ReadonlyMap<string, KeyContent>>();
+
+function contentOf(state: EvidenceState, key: StateKey): KeyContent {
+  let index = BY_KEY.get(state);
+  if (index === undefined) {
+    const built = new Map<string, KeyContent>();
+    const at = (k: StateKey): KeyContent => {
+      const id = keyOf(k);
+      const entry = built.get(id) ?? { records: [], annotations: [] };
+      built.set(id, entry);
+      return entry;
+    };
+    for (const r of state.records) at(r.key).records.push(r);
+    for (const a of state.annotations) at(a.key).annotations.push(a);
+    index = built;
+    BY_KEY.set(state, index);
+  }
+  return index.get(keyOf(key)) ?? NOTHING;
+}
+
+/** The records of one key of a validated state, sorted by id. Used inside this module directory only. */
+export const recordsOfKey = (state: EvidenceState, key: StateKey): readonly ObservedRecord[] => contentOf(state, key).records;
+
+/**
+ * What definite observations of one key say together: nothing, one agreed
+ * proposition, or a conflict. No observation outweighs another. Used inside
+ * this module directory only.
+ */
+export function agreementOf(definite: readonly ObservedRecord[]): { readonly status: StateView['status']; readonly value: Proposition | null } {
+  const distinct = new Map(definite.map((r) => [canonicalText(r.observation), r.observation] as const));
+  if (distinct.size > 1) return { status: 'conflicting', value: null };
+  const only = [...distinct.values()][0];
+  return only === undefined || only.status === 'unavailable' ? { status: 'unknown', value: null } : { status: 'observed', value: only };
+}
+
 /** The read view of one key: observed status from records only, hypotheses apart. `state` must be validated by this module. */
 export function viewKey(state: EvidenceState, key: unknown): StateResult<StateView> {
   if (!isValidatedEvidenceState(state)) return fail(UNVALIDATED);
@@ -360,14 +405,10 @@ export function viewKey(state: EvidenceState, key: unknown): StateResult<StateVi
 function view(state: EvidenceState, key: unknown): StateResult<StateView> {
   const parsed = StateKey.safeParse(key);
   if (!parsed.success) return fail(schemaIssues(parsed.error, '/key'));
-  const k = keyOf(parsed.data);
-  const records = state.records.filter((r) => keyOf(r.key) === k);
+  const { records, annotations } = contentOf(state, parsed.data);
   const definite = records.filter((r) => r.observation.status !== 'unavailable');
   const unavailable = records.filter((r) => r.observation.status === 'unavailable').map((r) => r.recordId);
-  const distinct = new Map(definite.map((r) => [canonicalText(r.observation), r.observation] as const));
-  const status = distinct.size === 0 ? 'unknown' : distinct.size === 1 ? 'observed' : 'conflicting';
-  const only = status === 'observed' ? [...distinct.values()][0] : undefined;
-  const value: Proposition | null = only === undefined || only.status === 'unavailable' ? null : only;
+  const { status, value } = agreementOf(definite);
   const ids = definite.map((r) => r.recordId);
   return {
     ok: true,
@@ -379,7 +420,7 @@ function view(state: EvidenceState, key: unknown): StateResult<StateView> {
       records: ids.slice(0, L.maxViewRecords),
       unavailable: unavailable.slice(0, L.maxViewRecords),
       truncated: ids.length > L.maxViewRecords || unavailable.length > L.maxViewRecords,
-      hypotheses: state.annotations.filter((a) => keyOf(a.key) === k).map((a) => ({ annotationId: a.annotationId, authority: a.authority, proposition: a.proposition })),
+      hypotheses: annotations.map((a) => ({ annotationId: a.annotationId, authority: a.authority, proposition: a.proposition })),
     }),
   };
 }

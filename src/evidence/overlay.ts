@@ -411,6 +411,12 @@ function indexOf(o: StateOverlay): OverlayIndex {
   return index;
 }
 
+/** The evidence-state key a slot is bound to, or null. For a validated overlay; used inside this module directory only. */
+export const boundKeyOf = (overlay: StateOverlay, slot: SlotRef): SlotBinding['key'] | null => indexOf(overlay).bindings.get(slotOf(slot))?.key ?? null;
+
+/** The listing declaration of the owner and class of a slot, or null. For a validated overlay; used inside this module directory only. */
+export const listingDeclarationOf = (overlay: StateOverlay, slot: Pick<SlotRef, 'subjectKind' | 'subject' | 'slotClass'>): ListingDeclaration | null => indexOf(overlay).listings.get(classOf(slot, slot.slotClass)) ?? null;
+
 /** The checks shared by views: a validated overlay and its own validated base. */
 function guard(overlay: StateOverlay, base: EvidenceState): readonly OverlayIssue[] | null {
   if (!isValidatedStateOverlay(overlay)) return UNVALIDATED;

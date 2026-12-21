@@ -76,3 +76,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   a verified seed, and the replay that reproduces the final overlay. A history
   of hypothetical changes, not of executed ones. Not wired into path validation
   yet.
+- [STATE_FRESHNESS_MODEL.md](phase-08/m4a/STATE_FRESHNESS_MODEL.md): freshness
+  of an evidence state at an explicit analysis time: a versioned policy, a
+  recomputable assessment, and key, slot and listing views in which only fresh
+  records support a proposition. The state and its conflicts are not changed.
+  Not wired into path validation yet.
