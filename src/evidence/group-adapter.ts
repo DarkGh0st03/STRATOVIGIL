@@ -664,7 +664,7 @@ export interface GroupMembershipContradiction {
 }
 
 /** What a membership key says of the entity it names: kind, partition and ARN, and the unique id when one is known. */
-interface NamedEntity {
+export interface NamedEntity {
   readonly name: string;
   readonly uniqueId: string | null;
   /** The key is a complete identity id: the reference was attributed to one incarnation, current or not. */
@@ -673,8 +673,8 @@ interface NamedEntity {
 
 const UNRESOLVED = 'unresolved:';
 
-/** Reads a complete identity id or an `unresolved:` key. Unique ids hold no `#`, paths may. */
-function entityOf(key: string): NamedEntity {
+/** Reads a complete identity id or an `unresolved:` key. Unique ids hold no `#`, paths may. Used inside this module directory only. */
+export function entityOf(key: string): NamedEntity {
   const at = key.lastIndexOf('#');
   const id = at < 0 ? null : key.slice(at + 1);
   const base = at < 0 ? key : key.slice(0, at);

@@ -64,6 +64,7 @@ separate commit after it.
 | `evidence/7d5ad1698391f4fe1488b2e9c4a430cb820a6dca/` | final source commit of the overlay ancestry verifier | evidence of that change |
 | `evidence/74a2e6e5579796d0492c0cf71454d9a0ba43bc63/` | final source commit of the state freshness rules | evidence of that change |
 | `evidence/f3dda6f7a78251aaa478ecb93d8f0713fecca7c5/` | final source commit of the exhaustive membership comparison | evidence of that change |
+| `evidence/ca483c36277a58bab9e53b594dc28f39d9d8c897/` | source commit of the declaration rule for membership listings and of the class views, before the membership query was added | evidence of that commit |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

@@ -50,7 +50,8 @@ import { M1OverlayAdapterOutput } from './m1-overlay-adapter.js';
 import { AccountId, Arn, LocalId, Partition, Sha256Hex, Timestamp } from './primitives.js';
 import { CanonicalRef, RawRef } from './refs.js';
 import { IdentityExistence } from './snapshot.js';
-import { StateOverlay } from './state-overlay.js';
+import { SlotViewAsOf } from './state-freshness.js';
+import { SlotStatus, SlotView, StateOverlay } from './state-overlay.js';
 
 /**
  * Version of the rules an output must satisfy, bound into every output. The
@@ -88,6 +89,8 @@ export const GROUP_ADAPTER_LIMITS = Object.freeze({
   maxRecordsPerSlot: 256,
   maxMembersPerListing: 4096,
   maxMembers: 16_384,
+  /** Possible matches named by one membership view (their total is always given). */
+  maxPossibleMatches: 64,
   /** Document files of one source in the recorded selection. */
   maxSelectedDocuments: 10_000,
   maxIssues: 64,
@@ -193,7 +196,7 @@ export const GroupListingEntry = z.strictObject({
   applicability: Applicability,
   /**
    * `complete` exactly when the inventory state is complete (complete-empty or complete-non-empty), which requires it to be
-   * current and not contradicted, and none of its unattributed references may stand for a membership the other direction names.
+   * current and not contradicted, and, for a membership inventory, every entry is attributed to an identity with a recorded unique id.
    */
   declared: z.enum(['complete', 'incomplete']),
   basis: z.array(LocalId).max(64),
@@ -252,6 +255,57 @@ export const GroupAdapterIssue = z.strictObject({
 });
 
 // ---------------------------------------------------------------------------
+// Membership query
+
+const MembershipSide = z.enum(['group-membership', 'user-group-membership']);
+/** The complete identity id, or the `unresolved:` key, of a group or a user. */
+const MembershipParty = z.string().min(1).max(4096);
+
+/** Whether the listing of one direction holds the membership of `user` in `group`. */
+export const GroupMembershipQuery = z.strictObject({
+  /** `group-membership`: the listing of the group; `user-group-membership`: the listing of the user. */
+  observedBy: MembershipSide,
+  group: MembershipParty,
+  user: MembershipParty,
+});
+
+/** A current listing that names a membership which may be the asked one under other keys. */
+export const PossibleMembership = z.strictObject({ observedBy: MembershipSide, group: MembershipParty, user: MembershipParty, inventoryId: z.string().min(1).max(4200) });
+
+/**
+ * Why a membership is not known although the slot of its exact key is read as
+ * absent, or why the slot itself says nothing:
+ *
+ * - `slot-unknown`: no observation of the exact slot, and no complete listing;
+ * - `party-not-identified`: the group or the user of the query has no recorded
+ *   unique id, so the query names no particular incarnation;
+ * - `possible-match`: a current listing names a membership that may be the
+ *   asked one: the same unique id under another name, or the same name where
+ *   a unique id is missing.
+ */
+export const MembershipUnknownReason = z.enum(['slot-unknown', 'party-not-identified', 'possible-match']);
+
+const membershipViewShape = {
+  query: GroupMembershipQuery,
+  /**
+   * What the observed evidence says of the membership of these two identities.
+   * It differs from the exact slot only where the slot is absent because a
+   * complete listing does not hold its key: that absence of a key is an absence
+   * of the membership only when no reason above applies.
+   */
+  status: SlotStatus,
+  unknownReason: z.union([MembershipUnknownReason, z.null()]),
+  /** Possible matches, sorted, at most `maxPossibleMatches`; never merged into the asked membership. */
+  possible: z.array(PossibleMembership).max(L.maxPossibleMatches),
+  possibleTotal: z.number().int().min(0),
+};
+
+/** A membership as observed, next to the unchanged view of its exact slot. Informational: it gives no permission. */
+export const GroupMembershipView = z.strictObject({ ...membershipViewShape, slot: SlotView });
+/** The same at the analysis time of a freshness assessment. */
+export const GroupMembershipViewAsOf = z.strictObject({ ...membershipViewShape, slot: SlotViewAsOf });
+
+// ---------------------------------------------------------------------------
 // Group-evidence manifest
 
 export const GROUP_EVIDENCE_MANIFEST_SCHEMA = 'stratovigil.group-evidence-manifest/v0.1';
@@ -296,4 +350,9 @@ export type GroupOverlayAdapterBody = z.infer<typeof GroupOverlayAdapterBody>;
 export type GroupOverlayAdapterOutput = z.infer<typeof GroupOverlayAdapterOutput>;
 export type GroupAdapterIssueCode = (typeof GROUP_ADAPTER_ISSUE_CODES)[number];
 export type GroupAdapterIssue = z.infer<typeof GroupAdapterIssue>;
+export type GroupMembershipQuery = z.infer<typeof GroupMembershipQuery>;
+export type PossibleMembership = z.infer<typeof PossibleMembership>;
+export type MembershipUnknownReason = z.infer<typeof MembershipUnknownReason>;
+export type GroupMembershipView = z.infer<typeof GroupMembershipView>;
+export type GroupMembershipViewAsOf = z.infer<typeof GroupMembershipViewAsOf>;
 export type GroupEvidenceManifest = z.infer<typeof GroupEvidenceManifest>;

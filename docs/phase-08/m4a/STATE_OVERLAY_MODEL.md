@@ -142,6 +142,8 @@ Removing every listed slot of an open class models the absence of those slots an
 
 **Position and content.** A singleton class is closed because it has one position, whatever is known of its content. The content can be unknown, unavailable or conflicting while the class is closed. For a multi class, `closed` says that the declaration covers every identified slot; the content of a bound slot can still be unknown.
 
+**Slots and the world.** `closed` is a property of the represented class under its declaration: every position that the overlay can represent for this owner and class is known. It does not say that every real-world identity or value behind the class is known, and it does not make a domain of values complete. An absent slot is the absence of its exact key. Whether two keys can stand for one real thing is a question for the adapter that made them ([M1_GROUP_ADAPTER_MODEL.md](M1_GROUP_ADAPTER_MODEL.md) §5.3).
+
 **What the view does not say.** The knowledge is structural: it reports what the overlay declares. The overlay checks that a declaration cites observed records, and does not check that they justify it. Where the overlay is the seed of an adapter output or descends from one, the lineage and ancestry verifiers establish where the declaration comes from.
 
 **Effects on unidentified slots.** A write names one slot. There is no write for "any slot" or "every slot" of a class, and none may be simulated by removing the listed ones. A future interpreter that finds such an effect has to refuse it, or to report the outcome as unknown; the overlay cannot express it.

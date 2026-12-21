@@ -245,6 +245,9 @@ export const SlotClassQuery = z.strictObject({ owner: SlotOwner, slotClass: Loca
  *   singleton class the one position is known; its content can be unknown.
  * - `open`: there may be slots that nobody identified. An unbound and
  *   unwritten slot is unknown.
+ *
+ * A property of the represented class under its declaration. It does not say
+ * that every real-world identity or value behind the class is known.
  */
 export const ClassKnowledge = z.enum(['closed', 'open']);
 

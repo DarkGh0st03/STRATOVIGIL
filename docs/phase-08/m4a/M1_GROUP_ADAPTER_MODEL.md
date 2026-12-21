@@ -162,6 +162,30 @@ A complete listing with one or more entries that do not meet this keeps `observe
 
 The rule is checked when an output is built and again when it is read. A stored output that declares such a listing complete, or a complete and fully attributed one incomplete, is an `integrity-mismatch`, also when its digests were computed again.
 
+### 5.3 The absence of a key and the absence of a membership
+
+The overlay answers about exact keys. Under a complete listing, a key the listing does not hold is `known-absent`. A key is a name and a unique id, so this is not yet a statement about an identity:
+- a key without a recorded unique id names no particular incarnation, and may be one the listing names with its id;
+- a renamed user or group has two keys with the same unique id, and the listing holds one of them.
+
+`viewGroupMembership(output, { observedBy, group, user })` answers about the two identities. `observedBy` names the direction whose listing is read; both parties are given as identity ids or `unresolved:` keys. The view of the exact slot is returned unchanged next to the answer.
+
+| Exact slot | Both parties have a recorded unique id | A current listing names a possible match | `status` | `unknownReason` |
+| --- | --- | --- | --- | --- |
+| `present`, `conflicting` | any | any | as observed | — |
+| `unknown` | any | any | `unknown` | `slot-unknown` |
+| absent by a complete listing | no | any | `unknown` | `party-not-identified` |
+| absent by a complete listing | yes | yes | `unknown` | `possible-match` |
+| absent by a complete listing | yes | no | `known-absent` | — |
+
+**Possible match.** A membership that a current listing of either direction names, whose group and whose user may each be the asked one. Two parties may be the same when their unique ids are equal, whatever their names, or when a unique id is missing and the names are equal. The view names up to 64 of them and gives their number.
+
+**What it does not do.** A possible match is reported, never merged: no alias is inferred, and it never makes a membership `present`. Hypothetical writes are not an input. An identity that was recorded without a unique id **and** under another name is not found as a possible match. The answer gives no permission.
+
+`viewGroupMembershipAsOf` gives the same at the analysis time of a freshness assessment. An expired basis gives `slot-unknown`. An expired listing still counts for possible matches, because age removes support and does not establish an absence.
+
+A reader that wants to know whether an identity is **not** a member has to use these views, not the exact slot.
+
 ## 6. Combined state and overlay
 
 The combined state and overlay are built as follows:
@@ -281,6 +305,7 @@ The M1 part keeps the v0.1 limitations, including the count-only M1 selection of
 | Members per listing | 4096 |
 | Inventory items | 16 384 |
 | Selected documents | 10 000 |
+| Possible matches named by one membership view | 64 (the total is always given) |
 | Serialized output | 32 MiB |
 | Manifest | 4 MiB, 10 000 documents, file names of at most 240 characters |
 
