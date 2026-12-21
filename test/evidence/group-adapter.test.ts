@@ -412,6 +412,25 @@ describe('group adapter: listing completeness and uncertainty', () => {
     expect(groupMembershipContradictionsOf(structuredClone(pair({ groups: true }))).ok).toBe(false);
   });
 
+  it('names no contradiction with the fresh listing of a superseded incarnation', () => {
+    const w = new World();
+    w.group(G('dev'), gid(1), { at: STALE });
+    w.group(G('dev'), gid(1), { outcome: 'not-found', at: '2026-11-25T00:00:00Z' });
+    w.group(G('dev'), gid(2));
+    w.user(U('alice'), uid(1));
+    // The old incarnation still has a usable listing that names the user; the user's own listing, complete and current, names no group.
+    w.members(G('dev'), [{ arn: U('alice'), userId: uid(1) }], { groupId: gid(1) });
+    w.userGroups(U('alice'), [], { userId: uid(1) });
+    const b = built(w);
+    const o = ok(b);
+    const old = slotsOf(o, groupId(b.evidence, G('dev'), gid(1)), 'group-membership').listing;
+    expect([old?.applicability.state === 'current', old?.parts.map((p) => p.usable), old?.members.length]).toEqual([false, [true], 1]);
+    expect(contradictionsOf(o)).toEqual([]);
+    // The group evidence does record that disagreement as a conflict and calls the user side contradicted; the declaration follows it.
+    const own = slotsOf(o, userId(b.evidence, U('alice')), 'user-group-membership').listing;
+    expect([own?.observedCompleteness, own?.declared]).toEqual(['contradicted', 'incomplete']);
+  });
+
   it('keeps a member of another account unattributed, and an out-of-scope group out of the evidence state', () => {
     const w = new World();
     w.group(G('ops'), gid(1));

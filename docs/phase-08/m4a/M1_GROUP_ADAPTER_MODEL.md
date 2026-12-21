@@ -125,6 +125,8 @@ A pair (group, user) is **contradicted** when both listings are current, one nam
 - both inventories are declared `incomplete`, so the omitting direction gives `unknown`, never `known-absent`;
 - `groupMembershipContradictionsOf(output)` names the pair, the direction that observed it and both inventories.
 
+A listing that is not current, for example of a superseded incarnation of a group, contradicts nothing here. The group evidence may still record the disagreement as a conflict; the inventory it calls contradicted is then declared `incomplete` for that reason.
+
 A `present` view of a membership slot is therefore what one direction reported. It is not a resolved membership while the pair is contradicted. A consumer that needs a fact about the pair must consult the contradictions; the adapter resolves nothing.
 
 The group evidence records the conflict of a contradicted listing once, for the first pair it meets, and may leave the inventories of further pairs marked complete. The adapter does not rely on that mark: it compares every pair of the tables, and validation repeats the comparison. In that case `state` still shows what the group evidence recorded, and `declared` is `incomplete`.
