@@ -35,7 +35,10 @@ output.
   ([OVERLAY_ANCESTRY_MODEL.md](docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md)),
   and abstract variable environments that record which facts of a modelled
   request are determined, chosen, environmental or unknown
-  ([VARIABLE_ENVIRONMENT_MODEL.md](docs/phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md)).
+  ([VARIABLE_ENVIRONMENT_MODEL.md](docs/phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md)),
+  with a verifier that ties a stored environment to a verified overlay history
+  and a named freshness policy
+  ([ENVIRONMENT_DERIVATION_MODEL.md](docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

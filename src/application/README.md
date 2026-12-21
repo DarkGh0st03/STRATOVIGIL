@@ -16,4 +16,6 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 
 **Overlay ancestry (v0.3.0):** `overlay-ancestry.ts`, `verifyOverlayAncestry` (read-only verification that an overlay is what the write sets of an ancestry manifest give, from the seed overlay of an adapter output verified by its own lineage verifier) and `publishOverlayAncestry` (stores a verified history and its manifest). No CLI command. See `docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md`.
 
+**Variable environment derivation (v0.1.0):** `environment-derivation.ts`, `verifyEnvironmentDerivation` (read-only verification, from a derivation manifest, that a stored variable environment is what its log gives over a verified overlay history and an assessment computed from a named freshness policy, and that it extends the parent the manifest names). Reports structure, reproduced derivation and verified lineage apart; semantics is never established. No publication function and no CLI command. See `docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md`.
+
 **Verified adapter freshness:** `adapter-freshness.ts`, `assessVerifiedAdapterFreshness` (read-only: the freshness assessment of an adapter output whose lineage the existing verifiers confirm against a supplied anchor). No CLI command. See `docs/phase-08/m4a/STATE_FRESHNESS_MODEL.md`.

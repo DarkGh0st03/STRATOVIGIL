@@ -653,3 +653,81 @@ export function readSubject(env: VariableEnvironment, support: EnvironmentSuppor
     }
   }
 }
+
+/** What an environment leaves unresolved, counted. Nothing here resolves it. */
+export interface UnresolvedSummary {
+  readonly requests: number;
+  readonly variables: number;
+  /** Variables by the class they are read in: a declaration without a justification is read as U. */
+  readonly classesInEffect: { readonly D: number; readonly A: number; readonly V: number; readonly U: number };
+  readonly missingJustification: number;
+  /** Choice variables, not replaced, without a choice. */
+  readonly openChoices: number;
+  /** Instances of V variables without a condition. */
+  readonly unconditionedInstances: number;
+  readonly undeterminedEvolutions: number;
+  /** Entity domains whose coverage is not established. */
+  readonly coverageNotEstablished: number;
+  /** Subjects with a declaration that read `unknown` at the last request, by reason. */
+  readonly unknownAtLastRequest: Readonly<Partial<Record<NonNullable<SubjectReading['unknownReason']>, number>>>;
+}
+
+/**
+ * The unresolved information of an environment, with the support it was
+ * validated with: what is unknown, open, unconditioned, undetermined or not
+ * covered. Bounded by the variables times the requests.
+ */
+export function summarizeVariableEnvironment(env: VariableEnvironment, support: EnvironmentSupport): VariableEnvironmentResult<UnresolvedSummary> {
+  const d = supported(env, support);
+  if (!d.ok) return d;
+  const derived = d.value;
+  const classes = { D: 0, A: 0, V: 0, U: 0 };
+  let missingJustification = 0;
+  let openChoices = 0;
+  let unconditionedInstances = 0;
+  let undeterminedEvolutions = 0;
+  let coverageNotEstablished = 0;
+  for (const v of derived.variables.values()) {
+    const decl = v.declaration;
+    const cls = classInEffect(decl);
+    classes[cls] += 1;
+    if (decl.justification === null) missingJustification += 1;
+    if (cls === 'A' && v.replacedBy === null && v.choice === null) openChoices += 1;
+    if (cls === 'V') {
+      const instances = scopeInEffect(decl) === 'monotone' ? derived.requests.filter((r) => r.ordinal >= v.request.ordinal) : [v.request];
+      unconditionedInstances += instances.filter((r) => !v.conditions.has(r.id)).length;
+      if (evolutionOf(derived, v)?.status === 'undetermined') undeterminedEvolutions += 1;
+    }
+    if ((decl.classification === 'A' || decl.classification === 'V') && decl.domain.kind === 'entities') {
+      const c = coverageFor(decl.domain, v.request, support);
+      if (!c.ok) return c;
+      if (c.value.status !== 'structurally-supported') coverageNotEstablished += 1;
+    }
+  }
+  const unknownAtLastRequest: Partial<Record<NonNullable<SubjectReading['unknownReason']>, number>> = {};
+  const last = derived.requests.at(-1);
+  if (last !== undefined) {
+    for (const ids of derived.bySubject.values()) {
+      const first = derived.variables.get(ids[0] ?? '');
+      if (first === undefined) continue;
+      const r = readSubject(env, support, { request: last.id, subject: first.declaration.subject });
+      if (!r.ok) return r;
+      const reason = r.value.unknownReason;
+      if (r.value.status === 'unknown' && reason !== null) unknownAtLastRequest[reason] = (unknownAtLastRequest[reason] ?? 0) + 1;
+    }
+  }
+  return {
+    ok: true,
+    value: deepFreeze({
+      requests: derived.requests.length,
+      variables: derived.variables.size,
+      classesInEffect: classes,
+      missingJustification,
+      openChoices,
+      unconditionedInstances,
+      undeterminedEvolutions,
+      coverageNotEstablished,
+      unknownAtLastRequest,
+    }),
+  };
+}

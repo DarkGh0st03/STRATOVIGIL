@@ -87,3 +87,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   explicit scopes, entity domains whose coverage is checked against the
   overlay, and validation by replay. Nothing is declared true and no effect is
   assigned to any operation. Not wired into path validation yet.
+- [ENVIRONMENT_DERIVATION_MODEL.md](phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md):
+  derivation of a variable environment: a manifest that ties a stored
+  environment to a verified overlay history, a named freshness policy and its
+  parent, verified by replay. Structure, derivation and lineage are reported
+  apart; semantics is never established.

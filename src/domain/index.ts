@@ -18,3 +18,4 @@ export * from './group-overlay-adapter.js';
 export * from './overlay-ancestry.js';
 export * from './state-freshness.js';
 export * from './variable-environment.js';
+export * from './environment-derivation.js';
