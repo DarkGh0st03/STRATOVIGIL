@@ -97,7 +97,7 @@ Memberships carry no content attribute: a membership is existence only.
 
 ## 5. Listing completeness
 
-A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty`. That requires:
+A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty` and no current listing of the other membership direction contradicts it (§5.1). That requires:
 - the owner incarnation is current;
 - the evidence is fresh;
 - the inventory has at least one usable complete part;
@@ -113,8 +113,21 @@ Consequences:
 - an unbound key of a complete listing is `known-absent`; under an incomplete listing it is `unknown`. Absence is never concluded from missing, partial, stale, denied or contradicted evidence;
 - a compatible incomplete part beside a complete one does not change the complete inventory: the facts of the complete part stand;
 - historical inventories (superseded incarnations) stay historical. Their records are `unavailable`, and their listings are never complete for the current state;
-- contradictions are preserved. Disagreeing complete parts, or a user-side listing naming a group whose listing omits the user, leave the inventories incomplete, and the conflict stays in the bound group evidence;
+- contradictions are preserved. Disagreeing complete parts, or two directions that contradict each other, leave the inventories incomplete, and the conflict stays in the bound group evidence;
 - a membership observed outside the group's listing (from the user side) is recorded under the user's `user-group-membership` slot, not added to the group's listing.
+
+### 5.1 The two membership directions
+
+`group-membership` holds what group listings report about users. `user-group-membership` holds what user-side listings report about groups. They are separate classes, and neither is derived from the other.
+
+A pair (group, user) is **contradicted** when both listings are current, one names the membership, and the other has a usable complete part but does not name it. Then:
+- the observed record stays, in the direction that observed it, and its slot view is `present`;
+- both inventories are declared `incomplete`, so the omitting direction gives `unknown`, never `known-absent`;
+- `groupMembershipContradictionsOf(output)` names the pair, the direction that observed it and both inventories.
+
+A `present` view of a membership slot is therefore what one direction reported. It is not a resolved membership while the pair is contradicted. A consumer that needs a fact about the pair must consult the contradictions; the adapter resolves nothing.
+
+The group evidence records the conflict of a contradicted listing once, for the first pair it meets, and may leave the inventories of further pairs marked complete. The adapter does not rely on that mark: it compares every pair of the tables, and validation repeats the comparison. In that case `state` still shows what the group evidence recorded, and `declared` is `incomplete`.
 
 ## 6. Combined state and overlay
 
@@ -140,14 +153,14 @@ Any disagreement rejects the output (`derivation-mismatch`).
 - that the M1 records, bindings and declarations are exactly the embedded ones;
 - that every group subject, slot, listing and record is consistent with the state and the overlay;
 - that listing members are exactly the keys of the listing's slots;
-- that declarations match the inventory state;
+- that declarations match the inventory state and the contradictions of §5.1;
 - that the tables are complete and in canonical order;
 - the digest.
 
 ## 8. Group-evidence manifest
 
 `publishGroupEvidence({ store, runId, bundleBytes, configBytes, documents })` links group evidence to one ingest run:
-1. It verifies the run with `verifyPublishedRun`.
+1. It verifies the run against its id with `verifyIngestRunAnchor`: the manifest, every object it reads and the transitive integrity are checked here, as in the v0.1 lineage, whatever the store reports.
 2. It checks that the group configuration's analysis time, partition and accounts lie within the run's ingest configuration.
 3. It validates and normalizes the group bundle.
 4. It stores the group bundle, the configuration, the retained documents and the normalized evidence.
@@ -161,6 +174,8 @@ Any disagreement rejects the output (`derivation-mismatch`).
 | `normalization` | component `stratovigil-group-evidence` and its version |
 | `documents` | file name and raw reference of every retained group document, sorted |
 | `groupEvidence` | canonical reference of the normalized evidence |
+
+Every reference in the manifest, and the reference of the manifest itself, is computed from the written bytes. A store that answers a write with another reference is refused, so it cannot choose the caller's trust anchor. A store that reports a write it did not make is found later: verification reports the missing object.
 
 The manifest's identity is the SHA-256 of its RFC 8785 bytes, and that identity is the trust anchor of the group lineage. The ingest run manifest is not changed and does not contain group evidence. The link runs from the group-evidence manifest to the run, never the other way round.
 
@@ -200,6 +215,17 @@ A missing object is never treated as an unavailable document. Every object is si
 
 No digest the caller or the output claims is trusted. A self-consistent set of forged digests fails unless it matches the bytes the anchor binds.
 
+**The adapter alone and the anchored verifier.**
+
+| Question | `adaptGroupEvidence`, `validateGroupAdapterOutput` | `verifyGroupAdapterLineage` |
+| --- | --- | --- |
+| Is the group evidence the normalization of the group bundle under the group configuration? | Yes, for the bytes the caller supplied (adaptation). Validation of a stored output checks internal consistency only | Yes, for the bytes the anchored manifest binds |
+| Is the group configuration digest derived? | Yes, from the supplied configuration | Yes, from the bound configuration, and compared with the manifest and the output |
+| Do the M1 snapshot and configuration belong to an ingest run? | Not checked: they are the caller's | Yes: the run the manifest names, verified against its id |
+| Are the documents outside the selection checked? | No: their dispositions are taken from the evidence | Yes: every retained document is reproduced from its bytes |
+
+**Expecting one artifact.** An output with another selection, or with another history of the same evidence, can be valid and verify, under its own identity. The result reports `output.artifactDigest`. A caller that expects a particular artifact compares it with the identity it holds; the verifier states what the supplied output is, not that it is the expected one.
+
 **What it does not establish.**
 - The authenticity of the anchor: the manifest identity must come from a trusted channel.
 - The truth of the evidence about any real account.
@@ -224,6 +250,16 @@ The M1 part keeps the v0.1 limitations, including the count-only M1 selection of
 | Manifest | 4 MiB, 10 000 documents, file names of at most 240 characters |
 
 The combined state also stays within the evidence-state limits (4096 records), and the overlay within its own.
+
+Bounds of one lineage verification. They are separate, not one shared limit:
+
+| Bound | Covers |
+| --- | --- |
+| Per object | manifest 4 MiB; configurations, bundle, evidence and documents at the bounds of their components |
+| Group read bound | manifest, group bundle, group and ingest configuration, evidence and documents: the sum of the per-object and document bounds, counted before each read |
+| Ingest-lineage read bound | the nested v0.1 verification, 512 MiB, counted by that verifier alone ([M1_ADAPTER_LINEAGE.md](M1_ADAPTER_LINEAGE.md)) |
+
+The bytes read by one verification are at most the sum of the two read bounds. Processing is not counted in bytes: the run is normalized and adapted again by the nested verifier, and the group bundle is normalized and adapted again by this one, each once, over input within the bounds above. The work a store does inside `readRun` before it returns is outside both bounds.
 
 ## 11. Compatibility
 

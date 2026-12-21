@@ -3,13 +3,14 @@
  * Group-evidence manifest and lineage of a v0.2 adapter output (M4a).
  *
  * `publishGroupEvidence` links normalized IAM group evidence to one verified
- * ingest run: it verifies the run (`verifyPublishedRun`), normalizes the group
+ * ingest run: it verifies the run (`verifyIngestRunAnchor`), normalizes the group
  * bundle under its configuration, checks that the group evidence is judged at
  * the time and in the scope of the run, stores the group bundle, the
  * configuration, the retained documents and the normalized evidence, and
  * stores a group-evidence manifest (`domain/group-overlay-adapter.ts`) that
  * binds them. The manifest is a canonical object: its identity is the
- * SHA-256 of its RFC 8785 bytes. The ingest run manifest is not changed and
+ * SHA-256 of its RFC 8785 bytes, computed here: a reference the store answers
+ * with is only compared with it. The ingest run manifest is not changed and
  * does not contain group evidence.
  *
  * `verifyGroupAdapterLineage` takes that identity as its trust anchor and a
@@ -76,8 +77,7 @@ import {
 } from '../evidence/index.js';
 import { canonicalBytes, decodeJson, sha256Hex, type JsonLimits } from '../foundation/index.js';
 import type { ArtifactStore, StoreError } from '../ports/index.js';
-import { verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
-import { verifyPublishedRun } from './integrity.js';
+import { verifyIngestRunAnchor, verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
 
 /** Version of the group lineage rules implemented here. */
 export const GROUP_ADAPTER_LINEAGE_VERSION = '0.1.0';
@@ -87,8 +87,11 @@ export const GROUP_ADAPTER_LINEAGE_LIMITS = Object.freeze({
   maxManifestBytes: 4 * 1024 * 1024,
   maxOutputBytes: 32 * 1024 * 1024,
   maxDocuments: MAX_DOCUMENT_FILES,
-  /** Bytes read for the group part: manifest, bundle, configuration, evidence and documents, each counted before it is read. */
-  maxReadBytes: 4 * 1024 * 1024 + BUNDLE_LIMITS.maxBytes + CONFIG_LIMITS.maxBytes + MAX_STORED_OBJECT_BYTES + MAX_TOTAL_DOCUMENT_BYTES,
+  /**
+   * Bytes read for the group part: manifest, bundle, group and ingest configuration, evidence and documents, each counted
+   * before it is read. The nested v0.1 lineage counts its own reads against its own bound; the two are not one shared limit.
+   */
+  maxReadBytes: 4 * 1024 * 1024 + BUNDLE_LIMITS.maxBytes + 2 * CONFIG_LIMITS.maxBytes + MAX_STORED_OBJECT_BYTES + MAX_TOTAL_DOCUMENT_BYTES,
 });
 
 const L = GROUP_ADAPTER_LINEAGE_LIMITS;
@@ -441,56 +444,61 @@ const stop = (code: string, message: string): GroupEvidencePublicationResult => 
  * reference, the trust anchor of `verifyGroupAdapterLineage`.
  */
 export async function publishGroupEvidence(p: GroupEvidencePublication): Promise<GroupEvidencePublicationResult> {
-  const run = await verifyPublishedRun(p.store, p.runId);
-  if (!run.ok) return stop(`run-${run.stage}`, run.issues[0]?.message ?? 'the ingest run does not verify');
-  const manifest = run.value.manifest;
-  if (manifest.schema !== 'stratovigil.run-manifest/v0.1') return stop('not-an-ingest-run', 'the run is not an ingest run');
-  const ingestConfigRef = manifest.semantic.inputs.find((i) => i.role === 'ingest-config')?.ref;
-  if (ingestConfigRef === undefined) return stop('not-an-ingest-run', 'the run has no ingest configuration');
-  const ingestConfigBytes = await p.store.read(ingestConfigRef);
-  if (!ingestConfigBytes.ok) return stop('run-store', ingestConfigBytes.error.message);
-  const ingestConfigValue = decodeJson(ingestConfigBytes.value, CONFIG_LIMITS);
-  const ingestConfig = ingestConfigValue.ok ? IngestConfig.safeParse(ingestConfigValue.value) : null;
-  if (ingestConfig === null || !ingestConfig.success) return stop('run-integrity', 'the ingest configuration does not parse');
+  // The caller's bytes as they are now: later changes of its buffers do not reach what is checked or stored.
+  const bundleBytes = Uint8Array.from(p.bundleBytes);
+  const configBytes = Uint8Array.from(p.configBytes);
+  const run = await verifyIngestRunAnchor(p.store, p.runId);
+  if (!run.ok) return stop(`run-${run.status}`, `${run.issues[0]?.code ?? ''}: ${run.issues[0]?.message ?? 'the ingest run does not verify'}`);
+  const { manifest, config: ingestConfig } = run.value;
 
-  const configValue = decodeJson(p.configBytes, CONFIG_LIMITS);
+  const configValue = decodeJson(configBytes, CONFIG_LIMITS);
   if (!configValue.ok) return stop('config', configValue.error.message);
   const config = GroupEvidenceConfig.safeParse(configValue.value);
   if (!config.success) return stop('config', 'the group configuration does not match its schema');
-  if (config.data.analysisAsOf !== ingestConfig.data.analysisAsOf) return stop('scope-mismatch', 'the group evidence is not judged at the analysis time of the ingest run');
-  if (config.data.scope.partition !== ingestConfig.data.scope.partition) return stop('scope-mismatch', 'the group evidence is not in the partition of the ingest run');
-  const accounts = new Set(ingestConfig.data.scope.accountIds);
+  if (config.data.analysisAsOf !== ingestConfig.analysisAsOf) return stop('scope-mismatch', 'the group evidence is not judged at the analysis time of the ingest run');
+  if (config.data.scope.partition !== ingestConfig.scope.partition) return stop('scope-mismatch', 'the group evidence is not in the partition of the ingest run');
+  const accounts = new Set(ingestConfig.scope.accountIds);
   if (config.data.scope.accountIds.some((a) => !accounts.has(a))) return stop('scope-mismatch', 'the group evidence names accounts outside the scope of the ingest run');
-  const bundleValue = decodeJson(p.bundleBytes, BUNDLE_LIMITS);
+  const bundleValue = decodeJson(bundleBytes, BUNDLE_LIMITS);
   if (!bundleValue.ok) return stop('bundle', bundleValue.error.message);
   const validated = validateGroupBundle(bundleValue.value);
   if (!validated.ok) return stop('bundle', validated.issues[0]?.message ?? 'the group bundle does not validate');
   if (validated.value.documentFiles.length > MAX_DOCUMENT_FILES) return stop('limit-document-files', `more than ${String(MAX_DOCUMENT_FILES)} document files`);
 
+  // References are computed here; a store that answers with another one is refused.
   const putRaw = async (bytes: Uint8Array): Promise<RawRef | null> => {
+    const ref: RawRef = { kind: 'raw', sha256: sha256Hex(bytes), size: bytes.byteLength };
     const r = await p.store.putRaw(bytes);
-    return r.ok ? r.value : null;
+    return r.ok && sameRef(r.value, ref) ? ref : null;
   };
-  const bundleRaw = await putRaw(p.bundleBytes);
-  const configRaw = await putRaw(p.configBytes);
-  if (bundleRaw === null || configRaw === null) return stop('store', 'the group bundle or configuration could not be stored');
+  const putCanonical = async (value: unknown): Promise<CanonicalRef | null> => {
+    const bytes = canonicalBytes(value);
+    if (!bytes.ok) return null;
+    const ref: CanonicalRef = { kind: 'canonical', sha256: sha256Hex(bytes.value), size: bytes.value.byteLength };
+    const r = await p.store.putCanonical(value);
+    return r.ok && sameRef(r.value, ref) ? ref : null;
+  };
+  const bundleRaw = await putRaw(bundleBytes);
+  const configRaw = await putRaw(configBytes);
+  if (bundleRaw === null || configRaw === null) return stop('store', 'the group bundle or configuration could not be stored under its reference');
   // Documents: as in `access-review` (same bounds, same classification).
   const dispositions = new Map<string, DocumentDisposition>();
   const bound: { file: string; ref: RawRef }[] = [];
   let retained = 0;
   for (const file of validated.value.documentFiles) {
-    const bytes = p.documents.get(file);
-    if (bytes === undefined) {
+    const supplied = p.documents.get(file);
+    if (supplied === undefined) {
       dispositions.set(file, { state: 'not-retained', file, reason: 'missing-file', observedSize: null, message: 'missing' });
       continue;
     }
-    if (bytes.byteLength > MAX_RETAINED_DOCUMENT_BYTES || retained + bytes.byteLength > MAX_TOTAL_DOCUMENT_BYTES) {
-      dispositions.set(file, { state: 'not-retained', file, reason: 'over-retention-bound', observedSize: bytes.byteLength, message: bytes.byteLength > MAX_RETAINED_DOCUMENT_BYTES ? 'over-bound' : 'aggregate retention bound reached' });
+    if (supplied.byteLength > MAX_RETAINED_DOCUMENT_BYTES || retained + supplied.byteLength > MAX_TOTAL_DOCUMENT_BYTES) {
+      dispositions.set(file, { state: 'not-retained', file, reason: 'over-retention-bound', observedSize: supplied.byteLength, message: supplied.byteLength > MAX_RETAINED_DOCUMENT_BYTES ? 'over-bound' : 'aggregate retention bound reached' });
       continue;
     }
+    const bytes = Uint8Array.from(supplied);
     retained += bytes.byteLength;
     const raw = await putRaw(bytes);
-    if (raw === null) return stop('store', `document ${file} could not be stored`);
+    if (raw === null) return stop('store', `document ${file} could not be stored under its reference`);
     bound.push({ file, ref: raw });
     const classified = classifyDocument(bytes);
     if (classified.state === 'accepted') dispositions.set(file, { state: 'accepted', file, raw, canonical: { kind: 'canonical', sha256: sha256Hex(classified.canonical), size: classified.canonical.byteLength }, grammar: 'not-validated' });
@@ -500,8 +508,8 @@ export async function publishGroupEvidence(p: GroupEvidencePublication): Promise
     }
   }
   const evidence = normalizeGroupEvidence({ config: config.data, validated: validated.value, bundleRaw, documents: dispositions });
-  const evidenceRef = await p.store.putCanonical(evidence);
-  if (!evidenceRef.ok) return stop('store', evidenceRef.error.message);
+  const evidenceRef = await putCanonical(evidence);
+  if (evidenceRef === null) return stop('store', 'the group evidence could not be stored under its reference');
   const groupManifest: GroupEvidenceManifest = {
     schema: GROUP_EVIDENCE_MANIFEST_SCHEMA,
     ingestRun: { runId: run.value.runId, semanticDigest: manifest.semanticDigest },
@@ -509,11 +517,11 @@ export async function publishGroupEvidence(p: GroupEvidencePublication): Promise
     configuration: { raw: configRaw, semanticConfigDigest: groupConfigDigest(config.data) },
     normalization: { component: 'stratovigil-group-evidence', version: GROUP_EVIDENCE_VERSION },
     documents: bound.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)),
-    groupEvidence: evidenceRef.value,
+    groupEvidence: evidenceRef,
   };
   if (groupManifest.documents.some((d) => d.file.length > GROUP_EVIDENCE_MANIFEST_LIMITS.maxFileNameLength)) return stop('limit', 'a document file name is too long');
-  const ref = await p.store.putCanonical(groupManifest);
-  if (!ref.ok) return stop('store', ref.error.message);
-  return { ok: true, value: { manifest: groupManifest, ref: ref.value, evidence } };
+  const ref = await putCanonical(groupManifest);
+  if (ref === null) return stop('store', 'the group-evidence manifest could not be stored under its reference');
+  return { ok: true, value: { manifest: groupManifest, ref, evidence } };
 }
 

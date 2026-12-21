@@ -465,6 +465,19 @@ function dispositionsOf(snapshot: Snapshot): Map<string, DocumentDisposition> {
   return out;
 }
 
+/** Transitive integrity of the run, with the typed status of its first issue. */
+async function intactRun(store: CheckedStore, manifest: RunManifest): Promise<void> {
+  const integrity = await checkRunIntegrity(store, manifest);
+  if (!integrity.ok) {
+    const issue: IntegrityIssue = integrity.issues[0] ?? { code: 'unknown', message: 'the run integrity check failed' };
+    const status = issue.code === 'version-mismatch' || issue.code === 'not-an-ingest-run' ? 'unsupported'
+      : issue.code.startsWith('limit-') || issue.code.endsWith('-too-large') ? 'bounds'
+      : issue.code.endsWith('-missing') || issue.code.endsWith('-io') ? 'insufficient-evidence'
+      : 'inconsistent';
+    fail(status, 'run-integrity', `the run fails its integrity check (${issue.code}): ${issue.message}`);
+  }
+}
+
 async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLineage> {
   // 1. Request and output, before any read.
   const runId: unknown = request.runId;
@@ -498,15 +511,7 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
   if (input.semanticConfigDigest !== derived) fail('inconsistent', 'config-digest', 'the adapter output records another semantic configuration digest than the one derived from the raw configuration of the run');
 
   // 5. Transitive integrity of the run: snapshot re-derived from the raw inputs, retained document dispositions reproduced.
-  const integrity = await checkRunIntegrity(store, manifest);
-  if (!integrity.ok) {
-    const issue: IntegrityIssue = integrity.issues[0] ?? { code: 'unknown', message: 'the run integrity check failed' };
-    const status = issue.code === 'version-mismatch' || issue.code === 'not-an-ingest-run' ? 'unsupported'
-      : issue.code.startsWith('limit-') || issue.code.endsWith('-too-large') ? 'bounds'
-      : issue.code.endsWith('-missing') || issue.code.endsWith('-io') ? 'insufficient-evidence'
-      : 'inconsistent';
-    return fail(status, 'run-integrity', `the run fails its integrity check (${issue.code}): ${issue.message}`);
-  }
+  await intactRun(store, manifest);
 
   // 6. The snapshot of the run and the rest of the output binding.
   const snapshotParsed = SnapshotSchema.safeParse(decoded(await readObject(store, snapshotRef, 'snapshot'), ARTEFACT_JSON_LIMITS, 'the snapshot'));
@@ -607,6 +612,40 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
 export async function verifyM1AdapterLineage(request: M1AdapterLineageRequest): Promise<M1AdapterLineageResult> {
   try {
     return { ok: true, value: deepFreeze(await lineage(request)) };
+  } catch (caught) {
+    if (caught instanceof LineageFailure) return deepFreeze({ ok: false, status: caught.status, issues: [caught.issue] });
+    throw caught;
+  }
+}
+
+/** An ingest run verified here against its id, with its raw configuration. */
+export interface AnchoredIngestRun {
+  readonly runId: string;
+  readonly manifest: RunManifest;
+  readonly config: IngestConfig;
+}
+
+export type AnchoredIngestRunResult =
+  | { readonly ok: true; readonly value: AnchoredIngestRun }
+  | { readonly ok: false; readonly status: Exclude<M1AdapterLineageStatus, 'verified'>; readonly issues: readonly M1AdapterLineageIssue[] };
+
+/**
+ * The ingest run an id names, verified as the lineage verifier verifies it
+ * (manifest against the id, every object against its reference, transitive
+ * integrity, one read bound), without relying on the store. For callers that
+ * link other evidence to a run.
+ */
+export async function verifyIngestRunAnchor(inner: ArtifactStore, runId: string): Promise<AnchoredIngestRunResult> {
+  try {
+    if (typeof (runId as unknown) !== 'string' || !isSha256Hex(runId)) fail('inconsistent', 'invalid-request', 'the run id must be a SHA-256 in lower-case hexadecimal');
+    const store = new CheckedStore(inner);
+    const manifest = await anchoredRun(store, runId);
+    const ref = exactlyOne(manifest.semantic.inputs, 'ingest-config').ref;
+    if (ref.size > CONFIG_LIMITS.maxBytes) fail('bounds', 'limit', `the raw configuration exceeds ${String(CONFIG_LIMITS.maxBytes)} bytes`);
+    await intactRun(store, manifest);
+    const config = IngestConfig.safeParse(decoded(await readObject(store, ref, 'configuration'), CONFIG_LIMITS, 'the raw configuration'));
+    if (!config.success) return fail('inconsistent', 'config-invalid', 'the raw configuration of the run is not a valid ingest configuration');
+    return { ok: true, value: { runId, manifest, config: config.data } };
   } catch (caught) {
     if (caught instanceof LineageFailure) return deepFreeze({ ok: false, status: caught.status, issues: [caught.issue] });
     throw caught;

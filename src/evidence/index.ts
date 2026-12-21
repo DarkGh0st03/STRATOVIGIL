@@ -56,6 +56,7 @@ export {
   adaptGroupEvidence,
   adaptGroupEvidenceOver,
   encodeGroupSlotKey,
+  groupMembershipContradictionsOf,
   groupSlotsOf,
   isValidatedGroupAdapterOutput,
   readGroupAdapterOutput,
@@ -65,4 +66,5 @@ export {
   type GroupAdapterOverInput,
   type GroupAdapterResult,
   type GroupEvidenceInput,
+  type GroupMembershipContradiction,
 } from './group-adapter.js';

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GROUP_ADAPTER_LIMITS,
   GROUP_SUBJECT_KIND,
+  STATE_OVERLAY_SEED_SCHEMA,
   type GroupAdapterIssue,
   type GroupEvidence,
   type GroupEvidenceConfig,
@@ -19,8 +20,10 @@ import {
 import {
   adaptGroupEvidence,
   adaptM1Snapshot,
+  createStateOverlay,
   encodeGroupSlotKey,
   encodeM1Subject,
+  groupMembershipContradictionsOf,
   groupSlotsOf,
   isValidatedGroupAdapterOutput,
   readGroupAdapterOutput,
@@ -109,6 +112,12 @@ function viewOf(o: GroupOverlayAdapterOutput, owner: string, slotClass: GroupSlo
 function slotsOf(o: GroupOverlayAdapterOutput, owner: string, slotClass: GroupSlotClass) {
   const r = groupSlotsOf(o, owner, slotClass);
   if (!r.ok) throw new Error('slots');
+  return r.value;
+}
+
+function contradictionsOf(o: GroupOverlayAdapterOutput) {
+  const r = groupMembershipContradictionsOf(o);
+  if (!r.ok) throw new Error('contradictions');
   return r.value;
 }
 
@@ -309,6 +318,98 @@ describe('group adapter: listing completeness and uncertainty', () => {
     const probe = slotsOf(o, g, 'group-membership').slots.find((s) => s.slotKey.by === 'member' && s.slotKey.member === carol);
     expect(probe).toBeUndefined();
     expect(viewOf(o, g, 'group-membership', 'm-carol-unbound')).toBe('unknown');
+  });
+
+  it('keeps a membership the group listing names and a complete user-side listing omits as a directional observation', () => {
+    const w = new World();
+    w.group(G('ops'), gid(1));
+    w.user(U('alice'), uid(1));
+    w.members(G('ops'), [{ arn: U('alice'), userId: uid(1) }]);
+    w.userGroups(U('alice'), [], { userId: uid(1) });
+    const b = built(w);
+    const o = ok(b);
+    const g = groupId(b.evidence, G('ops'));
+    const alice = userId(b.evidence, U('alice'));
+    const groupSide = slotsOf(o, g, 'group-membership');
+    const userSide = slotsOf(o, alice, 'user-group-membership');
+    // Both listings are current, and neither is declared complete.
+    expect([groupSide, userSide].map((s) => [s.listing?.applicability.state, s.listing?.state, s.listing?.observedCompleteness, s.listing?.declared])).toEqual([
+      ['current', 'conflicting', 'contradicted', 'incomplete'],
+      ['current', 'conflicting', 'contradicted', 'incomplete'],
+    ]);
+    // The group side keeps what it observed; the user side establishes no absence; the pair is named, not resolved.
+    expect(viewOf(o, g, 'group-membership', encodeGroupSlotKey({ by: 'member', member: alice }))).toBe('present');
+    expect(userSide.slots).toEqual([]);
+    expect(viewOf(o, alice, 'user-group-membership', encodeGroupSlotKey({ by: 'group', group: g }))).toBe('unknown');
+    expect(contradictionsOf(o)).toEqual([
+      { group: g, user: alice, observedBy: 'group-membership', observingInventory: groupSide.listing?.inventoryId, omittingInventory: userSide.listing?.inventoryId },
+    ]);
+  });
+
+  it('declares no contradicted inventory complete, however many inventories contradict one listing', () => {
+    const users = [1, 2, 3].map((n) => ({ arn: U(`u${String(n)}`), userId: uid(n) }));
+    // Three users name a group whose complete listing omits them all.
+    const byUsers = new World();
+    byUsers.group(G('ops'), gid(1));
+    byUsers.members(G('ops'), []);
+    for (const u of users) {
+      byUsers.user(u.arn, u.userId);
+      byUsers.userGroups(u.arn, [{ arn: G('ops'), groupId: gid(1) }], { userId: u.userId });
+    }
+    // Three groups list a user whose complete listing omits them all.
+    const byGroups = new World();
+    byGroups.user(U('u1'), uid(1));
+    byGroups.userGroups(U('u1'), [], { userId: uid(1) });
+    for (const n of [1, 2, 3]) {
+      byGroups.group(G(`g${String(n)}`), gid(n));
+      byGroups.members(G(`g${String(n)}`), [{ arn: U('u1'), userId: uid(1) }]);
+    }
+    for (const [w, observedBy] of [[byUsers, 'user-group-membership'], [byGroups, 'group-membership']] as const) {
+      const o = ok(built(w));
+      const pairs = contradictionsOf(o);
+      expect(pairs).toHaveLength(3);
+      expect(new Set(pairs.map((p) => p.observedBy))).toEqual(new Set([observedBy]));
+      const listings = o.group.listings.filter((l) => l.slotClass === 'group-membership' || l.slotClass === 'user-group-membership');
+      expect(listings).toHaveLength(4);
+      expect(listings.map((l) => l.declared)).toEqual(['incomplete', 'incomplete', 'incomplete', 'incomplete']);
+      // The basis of a contradicted inventory still cites what was observed.
+      for (const l of listings) expect(l.basis).toHaveLength(1);
+      // An output whose table and overlay both call a contradicted inventory complete is otherwise consistent, and refused on read.
+      const index = o.group.listings.findIndex((l) => l.state === 'complete-non-empty');
+      const listing = o.group.listings[index];
+      if (listing === undefined) throw new Error('no inventory the group evidence calls complete');
+      const { base, scope, bindings } = o.overlay;
+      const overlay = createStateOverlay(o.state, {
+        schema: STATE_OVERLAY_SEED_SCHEMA,
+        base,
+        scope,
+        bindings,
+        listings: o.overlay.listings.map((l) => (l.owner.subject === listing.subject && l.slotClass === listing.slotClass ? { ...l, completeness: 'complete' as const } : l)),
+      });
+      if (!overlay.ok) throw new Error(JSON.stringify(overlay.issues));
+      const forged = resealed(o, (b) => {
+        const l = b.group.listings[index];
+        if (l !== undefined) l.declared = 'complete';
+        b['overlay'] = structuredClone(overlay.value);
+      });
+      expect(issues(validateGroupAdapterOutput(forged)).map((i) => i.message)).toEqual(['declared complete exactly when the inventory state is complete and the other membership direction does not contradict it']);
+    }
+  });
+
+  it('names no contradiction for agreeing directions, partial listings, or evidence that is not current', () => {
+    const pair = (opts: { groups: boolean; truncated?: boolean; at?: string }): GroupOverlayAdapterOutput => {
+      const w = new World();
+      w.group(G('ops'), gid(1));
+      w.user(U('alice'), uid(1));
+      w.members(G('ops'), [{ arn: U('alice'), userId: uid(1) }]);
+      w.userGroups(U('alice'), opts.groups ? [{ arn: G('ops'), groupId: gid(1) }] : [], { userId: uid(1), ...(opts.truncated === undefined ? {} : { truncated: opts.truncated }), ...(opts.at === undefined ? {} : { at: opts.at }) });
+      return ok(built(w));
+    };
+    for (const o of [pair({ groups: true }), pair({ groups: false, truncated: true }), pair({ groups: false, at: STALE })]) {
+      expect(contradictionsOf(o)).toEqual([]);
+      expect(o.group.listings.find((l) => l.slotClass === 'group-membership')?.declared).toBe('complete');
+    }
+    expect(groupMembershipContradictionsOf(structuredClone(pair({ groups: true }))).ok).toBe(false);
   });
 
   it('keeps a member of another account unattributed, and an out-of-scope group out of the evidence state', () => {
@@ -526,6 +627,41 @@ describe('group adapter: determinism, immutability and properties', () => {
     const f1 = adapt({ ...b, config: { ...CONFIG, consistencyWindowSeconds: 1 } });
     const f2 = adapt({ ...b, config: { ...CONFIG, consistencyWindowSeconds: 1 } });
     expect(JSON.stringify(f1)).toBe(JSON.stringify(f2));
+  });
+
+  it('names every contradiction of random two-direction worlds, and lets no contradicted inventory be complete', () => {
+    const side = fc.record({ listed: fc.uniqueArray(fc.integer({ min: 1, max: 3 }), { maxLength: 3 }), truncated: fc.boolean() });
+    fc.assert(
+      fc.property(fc.tuple(side, side, side), fc.tuple(side, side, side), (groups, users) => {
+        const w = new World();
+        for (const n of [1, 2, 3]) {
+          w.group(G(`g${String(n)}`), gid(n));
+          w.user(U(`u${String(n)}`), uid(n));
+        }
+        groups.forEach((s, i) => { w.members(G(`g${String(i + 1)}`), s.listed.map((n) => ({ arn: U(`u${String(n)}`), userId: uid(n) })), { truncated: s.truncated }); });
+        users.forEach((s, i) => { w.userGroups(U(`u${String(i + 1)}`), s.listed.map((n) => ({ arn: G(`g${String(n)}`), groupId: gid(n) })), { userId: uid(i + 1), truncated: s.truncated }); });
+        const b = built(w);
+        const o = ok(b);
+        // The expected pairs, from the generated listings alone.
+        const expected: string[] = [];
+        for (const g of [1, 2, 3]) {
+          for (const u of [1, 2, 3]) {
+            const gs = groups[g - 1];
+            const us = users[u - 1];
+            if (gs === undefined || us === undefined) throw new Error('world');
+            const byGroup = gs.listed.includes(u);
+            const byUser = us.listed.includes(g);
+            if ((byGroup && !byUser && !us.truncated) || (byUser && !byGroup && !gs.truncated)) expected.push(`${groupId(b.evidence, G(`g${String(g)}`))}|${userId(b.evidence, U(`u${String(u)}`))}`);
+          }
+        }
+        const pairs = contradictionsOf(o);
+        expect(pairs.map((p) => `${p.group}|${p.user}`)).toEqual([...expected].sort());
+        for (const c of b.evidence.conflicts.filter((x) => x.predicate === 'group-membership')) expect(expected).toContain(c.subject);
+        const inventories = new Set(pairs.flatMap((p) => [p.observingInventory, p.omittingInventory]));
+        for (const l of o.group.listings) if (inventories.has(l.inventoryId)) expect(l.declared).toBe('incomplete');
+      }),
+      { numRuns: 60 },
+    );
   });
 
   it('never states more than the group evidence: memberships of random worlds', () => {

@@ -418,6 +418,52 @@ describe('group lineage: bounds, publication and determinism', () => {
     expect(again.ok && again.value.ref).toEqual(base.ref);
   });
 
+  it('publishes nothing a store misreports: another run, another configuration, or another reference', async () => {
+    const w = groupWorld();
+    const material = { bundleBytes: enc(JSON.stringify(w.bundle())), configBytes: enc(JSON.stringify(CONFIG)), documents: w.documents };
+    const other = await linked(runA, groupWorld(), { groupConfig: { ...CONFIG, consistencyWindowSeconds: 60 } });
+    const configRef = runA.manifest.semantic.inputs.find((i) => i.role === 'ingest-config')?.ref;
+    if (configRef === undefined) throw new Error('config');
+    const later = enc(JSON.stringify({ ...config(), analysisAsOf: '2026-12-02T00:00:00Z' }));
+    await withStore(runA.ws, async (store) => {
+      const lying = (change: Partial<ArtifactStore>): ArtifactStore => ({
+        read: (r) => store.read(r),
+        verify: (r) => store.verify(r),
+        readRun: (id) => store.readRun(id),
+        listRuns: () => store.listRuns(),
+        dispose: () => Promise.resolve(),
+        putRaw: (x) => store.putRaw(x),
+        putCanonical: (x) => store.putCanonical(x),
+        publishRun: (m) => store.publishRun(m),
+        ...change,
+      });
+      const publish = (change: Partial<ArtifactStore>, configBytes = material.configBytes) => publishGroupEvidence({ store: lying(change), runId: runA.runId, ...material, configBytes });
+      const code = async (change: Partial<ArtifactStore>, configBytes?: Uint8Array): Promise<string> => {
+        const r = await publish(change, configBytes);
+        return r.ok ? 'published' : (r.issues[0]?.code ?? '');
+      };
+      expect(await code({})).toBe('published');
+      // The manifest of another run under this id, and a substituted ingest configuration with a matching group time.
+      const runBManifest = runB.manifest;
+      expect(await code({ readRun: () => Promise.resolve({ ok: true, value: { runId: runA.runId, manifest: runBManifest } }) })).toBe('run-inconsistent');
+      const answered: Partial<ArtifactStore> = { read: (r) => (r.sha256 === configRef.sha256 ? Promise.resolve({ ok: true, value: later }) : store.read(r)) };
+      expect(await code(answered, enc(JSON.stringify({ ...CONFIG, analysisAsOf: '2026-12-02T00:00:00Z' })))).toBe('run-inconsistent');
+      // An object of the run the publication does not need itself is missing: the run does not verify.
+      const snapshotRef = runA.manifest.semantic.outputs.find((o) => o.role === 'snapshot')?.ref;
+      expect(await code({ read: (r) => (r.sha256 === snapshotRef?.sha256 ? Promise.resolve({ ok: false, error: { code: 'missing', message: 'missing' } }) : store.read(r)) })).toBe('run-insufficient-evidence');
+      // References that are not those of the written bytes; the last one would be the caller's trust anchor.
+      expect(await code({ putRaw: () => Promise.resolve({ ok: true, value: other.manifest.groupBundle }) })).toBe('store');
+      expect(await code({ putCanonical: () => Promise.resolve({ ok: true, value: other.ref }) })).toBe('store');
+      expect(await code({ putCanonical: async (x) => ((x as { schema?: string }).schema === GROUP_EVIDENCE_MANIFEST_SCHEMA ? { ok: true, value: other.ref } : store.putCanonical(x)) })).toBe('store');
+      // A caller buffer changed while the publication runs does not reach what is checked or stored.
+      const buffer = Uint8Array.from(material.bundleBytes);
+      const pending = publishGroupEvidence({ store: lying({}), runId: runA.runId, ...material, bundleBytes: buffer });
+      buffer.fill(0x20);
+      const r = await pending;
+      expect(r.ok && r.value.ref).toEqual(base.ref);
+    });
+  });
+
   it('gives the same result and diagnostics on repeated verification, and never writes', async () => {
     const a = await verify(runA.ws, base.ref, base.output);
     const b = await verify(runA.ws, base.ref, base.output);

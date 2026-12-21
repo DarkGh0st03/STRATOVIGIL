@@ -179,7 +179,10 @@ export const GroupListingEntry = z.strictObject({
   observedCompleteness: z.enum(['complete', 'incomplete', 'unknown', 'contradicted']),
   state: InventoryState,
   applicability: Applicability,
-  /** `complete` only when the inventory state is complete (complete-empty or complete-non-empty), which requires it to be current. */
+  /**
+   * `complete` exactly when the inventory state is complete (complete-empty or complete-non-empty), which requires it to be
+   * current, and no current listing of the other membership direction contradicts it (see `groupMembershipContradictionsOf`).
+   */
   declared: z.enum(['complete', 'incomplete']),
   basis: z.array(LocalId).max(64),
   parts: z.array(GroupListingPart).max(L.maxPartsPerListing),
