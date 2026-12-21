@@ -212,18 +212,27 @@ describe('group adapter: the recorded completeness follows from the tables', () 
     expect([ops.observedCompleteness, ops.state, ops.declared, absenceOf(output, ops)]).toEqual(['complete', 'complete-non-empty', 'incomplete', 'unknown']);
     expect(issuesOf(validateGroupAdapterOutput(recorded(output, ops.inventoryId, COMPLETE)))[0]).toContain('no unattributed reference may stand for a membership');
 
-    // The same with a second reference to that name that has another unique id.
-    const both = new World();
-    both.group(G('ops'), gid(1));
-    both.user(U('erin'), uid(50), { at: STALE });
-    both.user(U('erin'), uid(50), { outcome: 'not-found', at: '2026-11-30T01:00:00Z' });
-    both.user(U('erin'), uid(51), { at: FRESH });
-    both.members(G('ops'), [{ arn: U('erin'), userId: 'unknown' }], { groupId: gid(1), at: '2026-11-30T02:00:00Z' });
-    both.members(G('ops'), [{ arn: U('erin'), userId: uid(99) }], { groupId: gid(1) });
-    both.userGroups(U('erin'), [{ arn: G('ops'), groupId: gid(1) }], { userId: uid(51) });
-    const two = adapted(both);
-    expect(groupMembershipContradictionsOf(two.output)).toEqual({ ok: true, value: [] });
-    expect(listingOf(two.output, inventoryId(two.evidence, G('ops')))).toMatchObject({ observedCompleteness: 'complete', declared: 'incomplete' });
+    // The same with a second reference to that name that has another unique id. The slots are in the
+    // order of their digests, so the ids put that reference both before and after the other one.
+    const before = new Set<boolean>();
+    for (const other of [90, 91, 92, 93, 94, 95, 96, 97]) {
+      const both = new World();
+      both.group(G('ops'), gid(1));
+      both.user(U('erin'), uid(50), { at: STALE });
+      both.user(U('erin'), uid(50), { outcome: 'not-found', at: '2026-11-30T01:00:00Z' });
+      both.user(U('erin'), uid(51), { at: FRESH });
+      both.members(G('ops'), [{ arn: U('erin'), userId: 'unknown' }], { groupId: gid(1), at: '2026-11-30T02:00:00Z' });
+      both.members(G('ops'), [{ arn: U('erin'), userId: uid(other) }], { groupId: gid(1) });
+      both.userGroups(U('erin'), [{ arn: G('ops'), groupId: gid(1) }], { userId: uid(51) });
+      const two = adapted(both);
+      expect(groupMembershipContradictionsOf(two.output)).toEqual({ ok: true, value: [] });
+      const listing = listingOf(two.output, inventoryId(two.evidence, G('ops')));
+      expect(listing).toMatchObject({ observedCompleteness: 'complete', declared: 'incomplete' });
+      const members = listing.members.map((m) => ('member' in m ? m.member : ''));
+      expect(members).toHaveLength(2);
+      before.add(members[0]?.endsWith('#unpinned') === false);
+    }
+    expect(before).toEqual(new Set([true, false]));
 
     // Another unique id tells the two apart: a contradiction. Without the claim of the user side, the listing is declared complete.
     const other = undetermined(uid(50), true);
