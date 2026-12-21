@@ -164,6 +164,38 @@ describe.each(SIDES)('$side: a listing absence and the time of the parties', ({ 
     expect(brief(of(b, id(type, 'kim', 60)))).toEqual(['known-absent', null, 'known-absent']);
   });
 
+  it('dates a listing of several parts by its first part, and gives a party its earliest description', () => {
+    const between = '2026-11-30T09:00:00Z';
+    const w = start();
+    see(w, 'erin', 50, T.first);
+    see(w, 'erin', 50, T.after);
+    see(w, 'kim', 60, T.after);
+    see(w, 'kim', 60, between);
+    list(w, [], T.before);
+    list(w, [], T.listing);
+    const b = bind(w);
+    const erin = of(b, id(type, 'erin', 50));
+    expect(brief(erin)).toEqual(['known-absent', null, 'known-absent']);
+    expect(erin.listing?.firstObservedAt).toBe(T.before);
+    expect(erin.timing?.[type]).toEqual({ existence: 'current', firstDescribedAt: T.first, describedByListingTime: true });
+    // Described between the two parts: after the first observation of the listing.
+    const kim = of(b, id(type, 'kim', 60));
+    expect(brief(kim)).toEqual(['unknown', 'observed-after-listing', 'known-absent']);
+    expect(kim.timing?.[type]).toEqual({ existence: 'current', firstDescribedAt: between, describedByListingTime: false });
+  });
+
+  it('gives a listing with a part of unknown time an unknown time, even when that part is not usable', () => {
+    const w = start();
+    see(w, 'erin', 50, T.before);
+    list(w, [], 'unknown');
+    list(w, [], T.listing);
+    const b = bind(w);
+    const v = of(b, id(type, 'erin', 50));
+    expect(brief(v)).toEqual(['unknown', 'observation-time-unknown', 'known-absent']);
+    expect(v.listing?.firstObservedAt).toBe('unknown');
+    expect(v.timing?.[type]).toEqual({ existence: 'current', firstDescribedAt: T.before, describedByListingTime: null });
+  });
+
   it('keeps the reasons of the identity view, and compares no time for them', () => {
     const w = start();
     see(w, 'erin', 50, T.before);
