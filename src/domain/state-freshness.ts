@@ -22,7 +22,7 @@ import { IngestConfig } from './config.js';
 import { EVIDENCE_STATE_LIMITS, ObservedRecord, Proposition, StateConflict, StateKey, StateView, type StateIssueCode } from './evidence-state.js';
 import { LocalId, Sha256Hex, TimeOrUnknown, Timestamp } from './primitives.js';
 import { Freshness } from './snapshot.js';
-import { ListingView, STATE_OVERLAY_LIMITS, SlotCardinality, SlotRef, SlotStatus, SlotView, type OverlayIssueCode } from './state-overlay.js';
+import { ClassKnowledge, ClassKnowledgeReason, ListingView, STATE_OVERLAY_LIMITS, SlotCardinality, SlotClassView, SlotRef, SlotStatus, SlotView, type OverlayIssueCode } from './state-overlay.js';
 
 export const STATE_FRESHNESS_CONTRACT_VERSION = '0.1.0';
 export const STATE_FRESHNESS_POLICY_SCHEMA = 'stratovigil.state-freshness-policy/v0.1';
@@ -229,6 +229,23 @@ export const ListingViewAsOf = z.strictObject({
   nextAfter: ListingView.shape.nextAfter,
 });
 
+/** Why a class is closed or open at the analysis time: as before time, or because the basis of its complete listing is no longer fresh. */
+export const ClassKnowledgeReasonAsOf = z.enum([...ClassKnowledgeReason.options, 'listing-not-fresh']);
+
+/** What is known of the slots of one owner and class at the analysis time. */
+export const SlotClassViewAsOf = z.strictObject({
+  assessment: OverlayFreshnessBinding,
+  owner: SlotClassView.shape.owner,
+  slotClass: SlotClassView.shape.slotClass,
+  cardinality: SlotClassView.shape.cardinality,
+  knowledge: ClassKnowledge,
+  reason: ClassKnowledgeReasonAsOf,
+  /** The declaration, the freshness of its basis and what reopened the class. */
+  listing: ListingAsOf,
+  /** The knowledge without time, as `viewSlotClass` gives it. */
+  observed: z.strictObject({ knowledge: SlotClassView.shape.knowledge, reason: SlotClassView.shape.reason }),
+});
+
 export type SourceMaxAge = z.infer<typeof SourceMaxAge>;
 export type StateFreshnessPolicy = z.infer<typeof StateFreshnessPolicy>;
 export type RecordFreshness = z.infer<typeof RecordFreshness>;
@@ -243,3 +260,5 @@ export type ListingAsOf = z.infer<typeof ListingAsOf>;
 export type SlotAsOf = z.infer<typeof SlotAsOf>;
 export type SlotViewAsOf = z.infer<typeof SlotViewAsOf>;
 export type ListingViewAsOf = z.infer<typeof ListingViewAsOf>;
+export type ClassKnowledgeReasonAsOf = z.infer<typeof ClassKnowledgeReasonAsOf>;
+export type SlotClassViewAsOf = z.infer<typeof SlotClassViewAsOf>;

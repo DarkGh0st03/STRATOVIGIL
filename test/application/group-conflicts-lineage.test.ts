@@ -63,7 +63,7 @@ describe('contradicted memberships through the lineage', () => {
     expect(pairs.ok && pairs.value.map((p) => /user\/(\w+)#/.exec(p.user)?.[1])).toEqual(['bob', 'carol']);
     const r = await withStore(s.ws, (store) => verifyGroupAdapterLineage({ store: answering(store), groupManifest: s.groupManifest, output: s.group }));
     if (!r.ok) throw new Error(JSON.stringify(r.issues));
-    expect(r.value).toMatchObject({ status: 'verified', verifierVersion: '0.2.0', coverage: 'complete', group: { normalizationVersion: '0.3.0' }, output: { artifactDigest: s.group.artifactDigest } });
+    expect(r.value).toMatchObject({ status: 'verified', verifierVersion: '0.3.0', coverage: 'complete', group: { normalizationVersion: '0.3.0' }, output: { artifactDigest: s.group.artifactDigest } });
   });
 
   it('verifies a history over the group seed, and assesses its freshness', async () => {
@@ -73,7 +73,7 @@ describe('contradicted memberships through the lineage', () => {
     if (!published.ok) throw new Error(JSON.stringify(published.issues));
     const { ref, finalOverlay, manifest } = published.value;
     const verified = await withStore(s.ws, (store) => verifyOverlayAncestry({ store: answering(store), ancestry: ref, finalOverlay }));
-    expect(verified.ok && verified.value).toMatchObject({ status: 'verified', verifierVersion: '0.2.0', seed: { contract: GROUP_OVERLAY_ADAPTER_SCHEMA } });
+    expect(verified.ok && verified.value).toMatchObject({ status: 'verified', verifierVersion: '0.3.0', seed: { contract: GROUP_OVERLAY_ADAPTER_SCHEMA } });
     // The final overlay declares none of the contradicted inventories complete.
     const memberships = finalOverlay.listings.filter((l) => l.slotClass === 'group-membership' || l.slotClass === 'user-group-membership');
     expect(memberships.map((l) => l.completeness)).toEqual(['incomplete', 'incomplete', 'incomplete']);

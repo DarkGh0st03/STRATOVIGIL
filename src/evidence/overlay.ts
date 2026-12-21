@@ -39,6 +39,7 @@ import {
   STATE_OVERLAY_LIMITS,
   STATE_OVERLAY_SCHEMA,
   ListingQuery,
+  SlotClassQuery,
   SlotRef,
   StateOverlay,
   StateOverlaySeed,
@@ -54,6 +55,8 @@ import {
   type OverlaySlotKey,
   type SlotBinding,
   type SlotClassDeclaration,
+  type SlotClassView,
+  type SlotOwner,
   type SlotStatus,
   type SlotView,
   type SlotWrite,
@@ -414,8 +417,19 @@ function indexOf(o: StateOverlay): OverlayIndex {
 /** The evidence-state key a slot is bound to, or null. For a validated overlay; used inside this module directory only. */
 export const boundKeyOf = (overlay: StateOverlay, slot: SlotRef): SlotBinding['key'] | null => indexOf(overlay).bindings.get(slotOf(slot))?.key ?? null;
 
-/** The listing declaration of the owner and class of a slot, or null. For a validated overlay; used inside this module directory only. */
-export const listingDeclarationOf = (overlay: StateOverlay, slot: Pick<SlotRef, 'subjectKind' | 'subject' | 'slotClass'>): ListingDeclaration | null => indexOf(overlay).listings.get(classOf(slot, slot.slotClass)) ?? null;
+/**
+ * What the overlay declares of the slots of one owner and class. The only
+ * derivation of completeness: every view, with and without time, reads it.
+ * Writes are not an input.
+ */
+function declarationOf(index: OverlayIndex, owner: Owned, cls: Pick<SlotClassDeclaration, 'slotClass' | 'cardinality'>): SlotClassView['declared'] {
+  if (cls.cardinality === 'singleton') return { completeness: 'complete', origin: 'singleton', basis: [] };
+  const listing = index.listings.get(classOf(owner, cls.slotClass));
+  return listing === undefined ? { completeness: 'incomplete', origin: 'undeclared', basis: [] } : { completeness: listing.completeness, origin: 'declared', basis: [...listing.basis] };
+}
+
+/** `declarationOf` for the owner and class of a slot view. For a validated overlay; used inside this module directory only. */
+export const slotDeclarationOf = (overlay: StateOverlay, { slot, cardinality }: Pick<SlotView, 'slot' | 'cardinality'>): SlotClassView['declared'] => declarationOf(indexOf(overlay), slot, { slotClass: slot.slotClass, cardinality });
 
 /** The checks shared by views: a validated overlay and its own validated base. */
 function guard(overlay: StateOverlay, base: EvidenceState): readonly OverlayIssue[] | null {
@@ -436,7 +450,7 @@ function slotView(base: EvidenceState, index: OverlayIndex, slot: SlotRef): Slot
     if (!v.ok) throw new Error('state overlay: the view of a bound key failed on a validated base');
     const status: SlotStatus = v.value.status === 'observed' ? (v.value.value?.status === 'present' ? 'present' : 'known-absent') : v.value.status === 'conflicting' ? 'conflicting' : 'unknown';
     observed = { status, origin: 'binding', value: v.value.value, records: [...v.value.records], truncated: v.value.truncated };
-  } else if (cardinality === 'multi' && index.listings.get(classOf(slot, slot.slotClass))?.completeness === 'complete') {
+  } else if (cardinality === 'multi' && declarationOf(index, slot, { slotClass: slot.slotClass, cardinality }).completeness === 'complete') {
     observed = { status: 'known-absent', origin: 'listing', value: null, records: [], truncated: false };
   } else {
     observed = { status: 'unknown', origin: 'none', value: null, records: [], truncated: false };
@@ -466,6 +480,39 @@ export function viewSlot(overlay: StateOverlay, base: EvidenceState, slot: unkno
   });
 }
 
+/** The declared class of a query about one owner, or why there is none. */
+function queriedClass(index: OverlayIndex, owner: SlotOwner, slotClass: string): OverlayResult<SlotClassDeclaration> {
+  const cls = index.classes.get(slotClass);
+  if (cls === undefined) return fail(issue('out-of-scope-slot-class', `slot class ${slotClass} is not declared in the overlay scope`, '/query/slotClass'));
+  if (cls.subjectKind !== owner.subjectKind) return fail(issue('out-of-scope-subject-kind', `slot class ${cls.slotClass} belongs to subject kind ${cls.subjectKind}`, '/query/owner/subjectKind'));
+  return { ok: true, value: cls };
+}
+
+/**
+ * Whether the slots of an owner and class are all known positions (`closed`)
+ * or others may exist (`open`), and why. Read from the class and listing
+ * declarations alone: no number of known slots, no write and no removal, not
+ * even of every known slot, closes an open class or opens a closed one. A
+ * closed singleton class has a known position, not known content.
+ */
+export function viewSlotClass(overlay: StateOverlay, base: EvidenceState, query: unknown): OverlayResult<SlotClassView> {
+  const refused = guard(overlay, base);
+  if (refused !== null) return fail(refused);
+  return structured(() => {
+    const parsed = SlotClassQuery.safeParse(query);
+    if (!parsed.success) return fail(schemaIssues(parsed.error, '/query'));
+    const { owner, slotClass } = parsed.data;
+    const index = indexOf(overlay);
+    const cls = queriedClass(index, owner, slotClass);
+    if (!cls.ok) return cls;
+    const { cardinality } = cls.value;
+    const declared = declarationOf(index, owner, cls.value);
+    const knowledge = declared.completeness === 'complete' ? 'closed' : 'open';
+    const reason = declared.origin === 'singleton' ? 'singleton' : declared.origin === 'undeclared' ? 'listing-undeclared' : knowledge === 'closed' ? 'listing-complete' : 'listing-incomplete';
+    return { ok: true, value: deepFreeze({ owner, slotClass, cardinality, knowledge, reason, declared }) };
+  });
+}
+
 /**
  * One page of the slots of an owner and class: the bound and written slots,
  * sorted by slot key, after the exclusive cursor, at most `limit` entries.
@@ -480,9 +527,9 @@ export function listSlots(overlay: StateOverlay, base: EvidenceState, query: unk
     if (!parsed.success) return fail(schemaIssues(parsed.error, '/query'));
     const q = parsed.data;
     const index = indexOf(overlay);
-    const cls = index.classes.get(q.slotClass);
-    if (cls === undefined) return fail(issue('out-of-scope-slot-class', `slot class ${q.slotClass} is not declared in the overlay scope`, '/query/slotClass'));
-    if (cls.subjectKind !== q.owner.subjectKind) return fail(issue('out-of-scope-subject-kind', `slot class ${cls.slotClass} belongs to subject kind ${cls.subjectKind}`, '/query/owner/subjectKind'));
+    const queried = queriedClass(index, q.owner, q.slotClass);
+    if (!queried.ok) return queried;
+    const cls = queried.value;
     const owner = { subjectKind: q.owner.subjectKind, subject: q.owner.subject };
     const singleton: SlotRef = { ...owner, slotClass: cls.slotClass, slotKey: { by: 'singleton' } };
     const known = index.members.get(classOf(owner, cls.slotClass));
@@ -490,7 +537,7 @@ export function listSlots(overlay: StateOverlay, base: EvidenceState, query: unk
     const after = q.after;
     const rest = after === null ? all : all.filter(([k]) => byText(k, after) > 0);
     const page = rest.slice(0, q.limit);
-    const declared = index.listings.get(classOf(owner, cls.slotClass));
+    const declared = declarationOf(index, owner, cls);
     const last = page.at(-1);
     return {
       ok: true,
@@ -498,9 +545,9 @@ export function listSlots(overlay: StateOverlay, base: EvidenceState, query: unk
         owner,
         slotClass: cls.slotClass,
         cardinality: cls.cardinality,
-        completeness: cls.cardinality === 'singleton' ? 'complete' : (declared?.completeness ?? 'incomplete'),
-        completenessOrigin: cls.cardinality === 'singleton' ? 'singleton' : declared === undefined ? 'undeclared' : 'declared',
-        basis: declared === undefined ? [] : [...declared.basis],
+        completeness: declared.completeness,
+        completenessOrigin: declared.origin,
+        basis: declared.basis,
         total: all.length,
         entries: page.map(([, s]) => slotView(base, index, s)),
         nextAfter: rest.length > page.length && last !== undefined ? last[0] : null,

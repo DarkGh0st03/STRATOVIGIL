@@ -235,6 +235,37 @@ export const ListingView = z.strictObject({
   nextAfter: z.union([z.string(), z.null()]),
 });
 
+/** One owner and class. */
+export const SlotClassQuery = z.strictObject({ owner: SlotOwner, slotClass: LocalId });
+
+/**
+ * Whether every slot of an owner and class is a known position.
+ *
+ * - `closed`: a slot that is neither bound nor written is absent. For a
+ *   singleton class the one position is known; its content can be unknown.
+ * - `open`: there may be slots that nobody identified. An unbound and
+ *   unwritten slot is unknown.
+ */
+export const ClassKnowledge = z.enum(['closed', 'open']);
+
+/** Why, before time: the class has one position, or what the listing of the owner and class declares. */
+export const ClassKnowledgeReason = z.enum(['singleton', 'listing-complete', 'listing-incomplete', 'listing-undeclared']);
+
+/**
+ * What is known of the slots of one owner and class. Derived from the class
+ * and listing declarations, never stored. It does not depend on the known
+ * slots, their number, their content or any write.
+ */
+export const SlotClassView = z.strictObject({
+  owner: SlotOwner,
+  slotClass: LocalId,
+  cardinality: SlotCardinality,
+  knowledge: ClassKnowledge,
+  reason: ClassKnowledgeReason,
+  /** The declaration, as `listSlots` gives it. */
+  declared: z.strictObject({ completeness: ListingView.shape.completeness, origin: ListingView.shape.completenessOrigin, basis: ListingView.shape.basis }),
+});
+
 export type OverlaySlotKey = z.infer<typeof OverlaySlotKey>;
 export type SlotOwner = z.infer<typeof SlotOwner>;
 export type SlotRef = z.infer<typeof SlotRef>;
@@ -256,3 +287,7 @@ export type OverlayIssue = z.infer<typeof OverlayIssue>;
 export type SlotStatus = z.infer<typeof SlotStatus>;
 export type SlotView = z.infer<typeof SlotView>;
 export type ListingView = z.infer<typeof ListingView>;
+export type SlotClassQuery = z.infer<typeof SlotClassQuery>;
+export type ClassKnowledge = z.infer<typeof ClassKnowledge>;
+export type ClassKnowledgeReason = z.infer<typeof ClassKnowledgeReason>;
+export type SlotClassView = z.infer<typeof SlotClassView>;

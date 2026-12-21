@@ -23,7 +23,7 @@ A hypothetical, immutable state laid over one validated evidence state ([EVIDENC
 Versions:
 
 - **Contract** `0.1.0` (`STATE_OVERLAY_CONTRACT_VERSION`), bound into every overlay body.
-- **Rules** `0.1.0` (`STATE_OVERLAY_VERSION`, `src/evidence/overlay.ts`).
+- **Rules** `0.1.0` (`STATE_OVERLAY_VERSION`, `src/evidence/overlay.ts`). The class view of section 4.1 was added later. It is a new read of the same content: no stored form, identity or earlier result changed, and neither did the versions.
 - The evidence-state contract and rules are unchanged.
 
 ## 2. Reuse of the accepted foundation
@@ -111,8 +111,40 @@ The overlay does not read M1 snapshots. The snapshot `PolicySlot` and `ListingCo
     - It is sorted by slot key and paged with an exclusive cursor (`after`), at most `limit` ≤ 256 entries per page.
     - It reports `total` and `nextAfter`, which is null on the last page.
     - It is deterministic: the same overlay and query give the same page.
-11. **Checked read and validated boundary.** `readStateOverlay` and `validateStateOverlay` check every invariant against the given base and recompute the canonical order and the digest. A disagreement is `integrity-mismatch`: a stored order or digest, a generation that does not match the layers, or a missing or extra parent. `applyWriteSet`, `viewSlot`, `listSlots` and `serializeStateOverlay` accept only overlays validated by this module, recorded by identity in a module-private registry (`unvalidated-state` otherwise). They also accept only bases validated by the evidence-state module.
+11. **Checked read and validated boundary.** `readStateOverlay` and `validateStateOverlay` check every invariant against the given base and recompute the canonical order and the digest. A disagreement is `integrity-mismatch`: a stored order or digest, a generation that does not match the layers, or a missing or extra parent. `applyWriteSet`, `viewSlot`, `viewSlotClass`, `listSlots` and `serializeStateOverlay` accept only overlays validated by this module, recorded by identity in a module-private registry (`unvalidated-state` otherwise). They also accept only bases validated by the evidence-state module.
 12. **Structured failure.** Invalid content is a located issue, never an exception, and is never normalized.
+
+### 4.1 What is known about a class
+
+`viewSlotClass(overlay, base, { owner, slotClass })` answers one question: can this owner have a slot of this class that nobody identified?
+
+| `knowledge` | `reason` | When | An unbound slot nobody wrote |
+| --- | --- | --- | --- |
+| `closed` | `singleton` | the class has one position per owner | its content is `unknown` |
+| `closed` | `listing-complete` | a listing is declared complete | `known-absent`, origin `listing` |
+| `open` | `listing-incomplete` | a listing is declared incomplete | `unknown` |
+| `open` | `listing-undeclared` | nothing is declared | `unknown` |
+
+The view also gives the cardinality and the declaration with its origin and basis. It is derived from the scope and the listing declaration, by the same function that `viewSlot` and `listSlots` use, so the three cannot disagree. Nothing stores it, and nobody can set it.
+
+**Only a declaration closes a multi class.** These do not:
+- the number of known slots, also when it is zero;
+- a hypothetical removal of every slot that is listed;
+- a hypothetical addition;
+- the expiry of an observation that contradicted a listing ([STATE_FRESHNESS_MODEL.md](STATE_FRESHNESS_MODEL.md) §6).
+
+Removing every listed slot of an open class models the absence of those slots and says nothing about the others: a slot that nobody identified stays `unknown`.
+
+**Frame of a write.** After any sequence of write sets:
+- the observed content of every slot, the listing declarations and the class view are what they were;
+- only the slots that were written have modelled content;
+- a removal models the absence of its own slot. It is hypothetical: it does not show that a removal was authorized or took place, or that the account lacks the slot.
+
+**Position and content.** A singleton class is closed because it has one position, whatever is known of its content. The content can be unknown, unavailable or conflicting while the class is closed. For a multi class, `closed` says that the declaration covers every identified slot; the content of a bound slot can still be unknown.
+
+**What the view does not say.** The knowledge is structural: it reports what the overlay declares. The overlay checks that a declaration cites observed records, and does not check that they justify it. Where the overlay is the seed of an adapter output or descends from one, the lineage and ancestry verifiers establish where the declaration comes from.
+
+**Effects on unidentified slots.** A write names one slot. There is no write for "any slot" or "every slot" of a class, and none may be simulated by removing the listed ones. A future interpreter that finds such an effect has to refuse it, or to report the outcome as unknown; the overlay cannot express it.
 
 ## 5. Bounds
 
@@ -136,12 +168,14 @@ The overlay does not read M1 snapshots. The snapshot `PolicySlot` and `ListingCo
 | --- | --- |
 | `test/evidence/state-overlay.test.ts` | Contracts, digest and schemas. Canonical seed, freezing and no shared input. Repeatability. Observed views: bound, listed, unknown and conflicting. Base byte-identical after writes. Modelled `put` and `remove` and last write wins. Frame. Branch isolation and cross-branch rejection. Singleton positions. Listings: sorting, completeness and exact paging. Atomic rejection with located issues. Malformed values without exception. 13 seed rejections. Validated boundary: copies, spreads, clones and foreign bases. Checked read: 5 tampers, decode, size and foreign base. Bounds: per write set, total, generation and issue list. |
 | `test/evidence/state-overlay-properties.test.ts` | fast-check properties: order independence; frame and separation (base bytes unchanged); isolation of two branches; atomicity with an invalid write at any position; exact paging for any page size; checked round trip and tamper rejection. |
+| `test/evidence/slot-class-knowledge.test.ts` | Class view: every reason, agreement with the slot and listing views, singleton position and content, refusals, and the time-aware form. Frame: puts and removals in open and closed classes, removal of every listed slot, unrelated slots, branches. |
+| `test/evidence/slot-class-properties.test.ts` | fast-check properties of the class view and the frame, against a separate naive model of observations, declarations, ages and writes. |
 | existing suites | All existing suites run unchanged. |
 
 ## 7. Limitations and open M4a items
 
 - **Infrastructure only.** No operation, transition effect or `A→state`. No attacker-choice or environment variables, and no per-request, history-scoped or monotone scope (MC2 and MC3). No transition laws.
-- **Generic slots only.** No IAM slot class and no mapping from the M1 snapshot `PolicySlot` or `ListingCoverage`. Effects on unidentified slots (which MC6 requires to be `UNKNOWN`) belong to transition laws and are not represented.
+- **Generic slots only.** No IAM slot class and no mapping from the M1 snapshot `PolicySlot` or `ListingCoverage`. Effects on unidentified slots (which MC6 requires to be `UNKNOWN`) belong to transition laws and are not represented; section 4.1 gives the class knowledge such a law has to consult.
 - **Listing completeness is declared,** with a cited observed basis. The overlay does not decide completeness from the records' values, pagination or filters. Writes never change it.
 - **No freshness or applicability rule.** As in the evidence state, observation times are not interpreted.
 - **Internal consistency only.** Validation does not establish ancestry (`parent` is not resolved here; see [OVERLAY_ANCESTRY_MODEL.md](OVERLAY_ANCESTRY_MODEL.md)), and it does not authenticate writers, sources or evidence.

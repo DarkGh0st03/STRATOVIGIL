@@ -15,7 +15,6 @@ import {
   GroupEvidence as GroupEvidenceSchema,
   GroupEvidenceConfig,
   IngestConfig,
-  STATE_OVERLAY_SEED_SCHEMA,
   type GroupEvidence,
   type GroupListingEntry,
   type GroupOverlayAdapterOutput,
@@ -24,7 +23,6 @@ import {
   GROUP_EVIDENCE_VERSION,
   adaptGroupEvidence,
   assessAdapterFreshness,
-  createStateOverlay,
   encodeGroupSlotKey,
   groupMembershipContradictionsOf,
   normalizeGroupEvidence,
@@ -35,47 +33,11 @@ import {
   type GroupAdapterResult,
 } from '../../src/evidence/index.js';
 import { canonicalBytes, canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
+import { adapted, issuesOf, listingOf, recorded } from './adapted-world.js';
 import { policyDoc } from './freshness-world.js';
 import { AS_OF } from './helpers.js';
 import { roleObs, world as m1World } from './m1-adapter-world.js';
-import { CONFIG, FRESH, G, STALE, U, World, gid, review, uid } from './group-world.js';
-
-const M1 = m1World([roleObs()]);
-const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
-
-function adapted(w: World): { evidence: GroupEvidence; output: GroupOverlayAdapterOutput } {
-  const bundle = w.bundle();
-  const { evidence } = review(w, CONFIG, bundle);
-  const r = adaptGroupEvidence({ m1: M1, group: { evidence, bundleBytes: enc(bundle), config: CONFIG, documents: w.documents } });
-  if (!r.ok) throw new Error(JSON.stringify(r.issues.slice(0, 3)));
-  return { evidence, output: r.value };
-}
-
-const issuesOf = <T>(r: GroupAdapterResult<T>): string[] => {
-  if (r.ok) throw new Error('expected a rejection');
-  return r.issues.map((i) => `${i.code} ${i.message}`);
-};
-
-const listingOf = (o: GroupOverlayAdapterOutput, inventoryId: string): GroupListingEntry => {
-  const l = o.group.listings.find((x) => x.inventoryId === inventoryId);
-  if (l === undefined) throw new Error(`no listing ${inventoryId}`);
-  return l;
-};
-
-/** The output with one inventory recorded otherwise, in its tables and its overlay, and every digest computed again. */
-function recorded(o: GroupOverlayAdapterOutput, inventoryId: string, change: { observedCompleteness: string; state: string; declared: 'complete' | 'incomplete' }): unknown {
-  const listing = listingOf(o, inventoryId);
-  const { base, scope, bindings } = o.overlay;
-  const overlay = createStateOverlay(o.state, { schema: STATE_OVERLAY_SEED_SCHEMA, base, scope, bindings, listings: o.overlay.listings.map((l) => (l.owner.subject === listing.subject && l.slotClass === listing.slotClass ? { ...l, completeness: change.declared } : l)) });
-  if (!overlay.ok) throw new Error(JSON.stringify(overlay.issues));
-  const copy = JSON.parse(JSON.stringify(o)) as Record<string, unknown> & { group: { listings: Record<string, unknown>[] } };
-  delete copy['artifactDigest'];
-  copy.group.listings = copy.group.listings.map((l) => (l['inventoryId'] === inventoryId ? { ...l, ...change } : l));
-  copy['overlay'] = JSON.parse(JSON.stringify(overlay.value));
-  const d = canonicalDigest(copy);
-  if (!d.ok) throw new Error(d.error);
-  return { ...copy, artifactDigest: d.value };
-}
+import { FRESH, G, STALE, U, World, gid, uid } from './group-world.js';
 
 const COMPLETE = { observedCompleteness: 'complete', state: 'complete-non-empty', declared: 'complete' } as const;
 const CONTRADICTED = { observedCompleteness: 'contradicted', state: 'conflicting', declared: 'incomplete' } as const;
@@ -112,7 +74,7 @@ describe('group adapter: the recorded completeness follows from the tables', () 
     expect(memberships.map((l) => [l.inventoryId, l.observedCompleteness, l.declared])).toEqual(
       memberships.map((l) => [l.inventoryId, ...(/sales|henry/.test(l.inventoryId) ? ['complete', 'complete'] : ['contradicted', 'incomplete'])]),
     );
-    expect(output.contractVersion).toBe('0.3.0');
+    expect(output.contractVersion).toBe('0.4.0');
   });
 
   it('refuses a contradicted inventory recorded as complete, in either direction', () => {
@@ -153,7 +115,10 @@ describe('group adapter: the recorded completeness follows from the tables', () 
       build(w);
       const { evidence, output } = adapted(w);
       const ops = listingOf(output, inventoryId(evidence, G('ops')));
-      expect([name, ops.observedCompleteness, ops.declared]).toEqual([name, expected, expected === 'complete' ? 'complete' : 'incomplete']);
+      // Nobody observed dave, so no listing that names dave can be mapped to identified slots.
+      const declared = expected === 'complete' && ops.members.every((m) => m.by === 'member' && !m.member.startsWith('unresolved:')) ? 'complete' : 'incomplete';
+      expect([name, ops.observedCompleteness, ops.declared]).toEqual([name, expected, declared]);
+      expect([name, declared]).toEqual([name, name === 'a stale part that disagrees' ? 'complete' : 'incomplete']);
       const other = expected === 'complete' ? CONTRADICTED : { ...COMPLETE, state: ops.members.length === 0 ? 'complete-empty' : 'complete-non-empty' };
       if (ops.basis.length > 0 && (expected === 'complete' || ops.parts.some((p) => p.usable && p.completeness === 'complete'))) {
         expect(issuesOf(validateGroupAdapterOutput(recorded(output, ops.inventoryId, other)))[0]).toContain(`give ${expected}`);
@@ -210,7 +175,7 @@ describe('group adapter: the recorded completeness follows from the tables', () 
     expect(evidence.conflicts).toEqual([]);
     expect(groupMembershipContradictionsOf(output)).toEqual({ ok: true, value: [] });
     expect([ops.observedCompleteness, ops.state, ops.declared, absenceOf(output, ops)]).toEqual(['complete', 'complete-non-empty', 'incomplete', 'unknown']);
-    expect(issuesOf(validateGroupAdapterOutput(recorded(output, ops.inventoryId, COMPLETE)))[0]).toContain('no unattributed reference may stand for a membership');
+    expect(issuesOf(validateGroupAdapterOutput(recorded(output, ops.inventoryId, COMPLETE)))[0]).toContain('every membership entry is attributed to an identity with a recorded unique id');
 
     // The same with a second reference to that name that has another unique id. The slots are in the
     // order of their digests, so the ids put that reference both before and after the other one.
@@ -234,11 +199,12 @@ describe('group adapter: the recorded completeness follows from the tables', () 
     }
     expect(before).toEqual(new Set([true, false]));
 
-    // Another unique id tells the two apart: a contradiction. Without the claim of the user side, the listing is declared complete.
+    // Another unique id tells the two apart: a contradiction. Without the claim of the user side the listing still names
+    // nobody known, so it is not declared complete either.
     const other = undetermined(uid(50), true);
     expect(groupMembershipContradictionsOf(other.output)).toMatchObject({ ok: true, value: [{ user: erin, observedBy: 'user-group-membership' }] });
     const unclaimed = undetermined('unknown', false);
-    expect(listingOf(unclaimed.output, inventoryId(unclaimed.evidence, G('ops'))).declared).toBe('complete');
+    expect(listingOf(unclaimed.output, inventoryId(unclaimed.evidence, G('ops')))).toMatchObject({ observedCompleteness: 'complete', declared: 'incomplete' });
   });
 });
 

@@ -56,9 +56,11 @@ import { StateOverlay } from './state-overlay.js';
  * Version of the rules an output must satisfy, bound into every output. The
  * shape is that of the schema id. 0.3.0: the recorded completeness of a
  * membership inventory must follow from its own parts and from every pair
- * the two directions contradict. A reader accepts only this version.
+ * the two directions contradict. 0.4.0: a membership inventory is declared
+ * complete only when every entry is attributed to an identity with a
+ * recorded unique id. A reader accepts only this version.
  */
-export const GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION = '0.3.0';
+export const GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION = '0.4.0';
 export const GROUP_OVERLAY_ADAPTER_SCHEMA = 'stratovigil.m1-group-overlay-adapter/v0.2';
 /** The subject kind of every group-evidence owner (groups and users); never the M1 subject kind. */
 export const GROUP_SUBJECT_KIND = 'm1-group-owner';

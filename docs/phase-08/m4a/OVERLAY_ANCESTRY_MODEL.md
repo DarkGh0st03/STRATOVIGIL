@@ -3,7 +3,7 @@
 Modules: `src/domain/overlay-ancestry.ts` (manifest contract),
 `src/evidence/overlay-ancestry.ts` (manifest read and replay, no store and no
 adapter), `src/application/overlay-ancestry.ts` (`verifyOverlayAncestry`,
-`publishOverlayAncestry`, version `0.2.0`). Tests:
+`publishOverlayAncestry`, version `0.3.0`). Tests:
 `test/evidence/overlay-ancestry.test.ts`,
 `test/application/overlay-ancestry.test.ts`,
 `test/application/overlay-ancestry-limits.test.ts`.

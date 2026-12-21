@@ -1,14 +1,17 @@
 // @ts-check
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Compares two builds of the group evidence on the same synthetic input
- * bytes and configurations: a historical build (0.2.1, before the exhaustive
- * comparison of the membership directions) and the current one. For each
- * bundle of test/fixtures/iam-group/membership-conflicts it publishes the
- * whole chain with each build, in a temporary store of its own, and reports
- * the contradictions, the inventories and every artifact identity, with the
- * cause of each difference; then it gives the artifacts of one build to the
- * readers of the other. Nothing is rewritten: the files of the historical
+ * Compares two builds of the group evidence and of the group adapter on the
+ * same synthetic input bytes and configurations: a historical build and the
+ * current one. Two historical builds are of interest: group evidence 0.2.1
+ * (before the exhaustive comparison of the membership directions) and
+ * adapter contract 0.3.0 (before a listing with an unattributed entry
+ * stopped being declared complete). For each synthetic bundle it publishes
+ * the whole chain with each build, in a temporary store of its own, and
+ * reports the contradictions, the inventories, the listing declarations with
+ * the slots they answer for, and every artifact identity, with the cause of
+ * each difference; then it gives the artifacts of one build to the readers
+ * of the other. Nothing is rewritten: the files of the historical
  * store are hashed before and after. Offline, synthetic input only. The id of
  * an M1 run binds the time of its execution: the identities of the evidence
  * manifest and of the ancestry, which name the run, differ from one execution
@@ -33,6 +36,14 @@ if (historicalRoot === undefined || process.argv.length > 4) {
   process.exit(2);
 }
 const FIXTURE = path.join(here, 'test', 'fixtures', 'iam-group', 'membership-conflicts');
+/** The group bundles, by name. They share one M1 run and one group configuration. @type {Readonly<Record<string, string>>} */
+const BUNDLES = {
+  conflicting: path.join(FIXTURE, 'conflicting', 'group-bundle.json'),
+  agreeing: path.join(FIXTURE, 'agreeing', 'group-bundle.json'),
+  unattributed: path.join(here, 'test', 'fixtures', 'iam-group', 'slot-completeness', 'unattributed', 'group-bundle.json'),
+};
+/** @param {string} bundle */
+const bundleFile = (bundle) => new Uint8Array(readFileSync(BUNDLES[bundle] ?? ''));
 
 /** @typedef {typeof import('../../src/application/ingest.js') & typeof import('../../src/application/group-lineage.js') & typeof import('../../src/application/adapter-lineage.js') & typeof import('../../src/application/overlay-ancestry.js') & typeof import('../../src/application/adapter-freshness.js') & typeof import('../../src/adapters/index.js') & typeof import('../../src/domain/index.js') & typeof import('../../src/evidence/index.js') & typeof import('../../src/foundation/index.js')} Build */
 /** @typedef {import('../../src/domain/index.js').GroupEvidence} GroupEvidence */
@@ -90,7 +101,7 @@ async function ingestM1(b, ws) {
 
 /** Publishes and verifies the chain of one bundle with one build, over a published M1 run. @param {Build} b @param {string} bundle @param {string} ws @param {string} runId */
 async function chain(b, bundle, ws, runId) {
-  const groupBundle = new Uint8Array(readFileSync(path.join(FIXTURE, bundle, 'group-bundle.json')));
+  const groupBundle = bundleFile(bundle);
   const configBytes = new Uint8Array(readFileSync(path.join(FIXTURE, 'group-config.json')));
   const m1Bundle = new Uint8Array(readFileSync(path.join(FIXTURE, 'm1', 'bundle.json')));
   const m1Config = b.IngestConfig.parse(JSON.parse(readFileSync(path.join(FIXTURE, 'm1-config.json'), 'utf8')));
@@ -166,12 +177,37 @@ function evidenceDifferences(before, after) {
   };
 }
 
+/** The unbound slot of a listing: what the seed overlay of an output says of a name the listing does not hold. @param {Build} b @param {Chain} c @param {string} inventoryId */
+function unlisted(b, c, inventoryId) {
+  const listing = c.output.group.listings.find((l) => l.inventoryId === inventoryId);
+  if (listing === undefined) return 'no listing';
+  const { status, origin } = need(b.viewSlot(c.output.overlay, c.output.state, { subjectKind: b.GROUP_SUBJECT_KIND, subject: listing.subject, slotClass: listing.slotClass, slotKey: { by: 'name', name: 'never-listed' } })).observed;
+  return `${status} (${origin})`;
+}
+
+/** The listing declarations of the two outputs. @param {Build} from @param {Chain} before @param {Build} to @param {Chain} after */
+function declarationDifferences(from, before, to, after) {
+  const old = new Map(before.output.group.listings.map((l) => [l.inventoryId, l]));
+  /** @type {Record<string, { declared: string, slotTheListingDoesNotHold: string, observedInventoryUnchanged: boolean }>} */
+  const changed = {};
+  for (const l of after.output.group.listings) {
+    const was = old.get(l.inventoryId);
+    if (was === undefined || was.declared === l.declared) continue;
+    const DERIVED = new Set(['declared', 'basis']);
+    changed[l.inventoryId] = { declared: `${was.declared} -> ${l.declared}`, slotTheListingDoesNotHold: `${unlisted(from, before, l.inventoryId)} -> ${unlisted(to, after, l.inventoryId)}`, observedInventoryUnchanged: JSON.stringify(without(was, DERIVED)) === JSON.stringify(without(l, DERIVED)) };
+  }
+  return { total: after.output.group.listings.length, changed };
+}
+
+/** Artifacts that name no component or contract version, themselves or through what they bind: another identity means other content. */
+const WITHOUT_VERSION = new Set(['M1 snapshot', 'group bundle (raw)', 'combined evidence state', 'combined seed overlay', 'group state freshness assessment']);
+
 /** @param {{ ok: boolean, status?: string, stage?: string, issues?: readonly { code: string }[] }} r */
 const answer = (r) => (r.ok ? 'accepted' : [r.status ?? r.stage, r.issues?.[0]?.code].filter((v) => v !== undefined).join('/'));
 
 /** Gives the artifacts of `from` to the readers of `b`. @param {Build} b @param {Chain} from @param {string} bundle */
 async function readBy(b, from, bundle) {
-  const groupBundle = new Uint8Array(readFileSync(path.join(FIXTURE, bundle, 'group-bundle.json')));
+  const groupBundle = bundleFile(bundle);
   return withStore(b, from.ws, async (store) => ({
     'group evidence, by its schema': b.GroupEvidence.safeParse(from.evidence).success ? 'accepted' : 'rejected',
     'group evidence manifest, by its schema': b.GroupEvidenceManifest.safeParse(from.manifest).success ? 'accepted' : 'rejected',
@@ -193,7 +229,7 @@ try {
   const m1Again = await ingestM1(current, path.join(scratch, 'm1-current'));
   /** @type {Record<string, unknown>} */
   const report = {};
-  for (const bundle of ['conflicting', 'agreeing']) {
+  for (const bundle of Object.keys(BUNDLES)) {
     const [historicalStore, currentStore] = [path.join(scratch, `${bundle}-historical`), path.join(scratch, `${bundle}-current`)];
     for (const ws of [historicalStore, currentStore]) cpSync(seed, ws, { recursive: true });
     const before = await chain(historical, bundle, historicalStore, m1Run.runId);
@@ -210,11 +246,21 @@ try {
       },
       currentArtifactsByTheHistoricalBuild: await readBy(historical, after, bundle),
     };
+    const declarations = declarationDifferences(historical, before, current, after);
+    const sameDeclarations = Object.keys(declarations.changed).length === 0;
+    const EVIDENCE = new Set(['group evidence', 'group evidence manifest', 'access review summary']);
+    /** @param {string} k */
+    const cause = (k) => {
+      if (k === 'group semantic configuration') return 'version binding only';
+      const sameContent = EVIDENCE.has(k) ? onlyVersion : onlyVersion && sameDeclarations;
+      return WITHOUT_VERSION.has(k) ? 'content' : sameContent ? 'version binding only' : 'version binding and content';
+    };
     const kept = JSON.stringify([...files]) === JSON.stringify([...filesOf(before.ws)]);
     report[bundle] = {
       versions: { historical: before.versions, current: after.versions },
-      evidence: { differsOnlyByVersion: onlyVersion, ...evidenceDifferences(before.evidence, after.evidence) },
-      identities: Object.fromEntries(Object.entries(after.identities).map(([k, v]) => [k, v === before.identities[k] ? { change: 'none', sha256: v } : { change: onlyVersion || k === 'group semantic configuration' ? 'version binding only' : 'version binding and content', historical: before.identities[k], current: v }])),
+      evidence: { equalButForTheVersion: onlyVersion, ...evidenceDifferences(before.evidence, after.evidence) },
+      declarations,
+      identities: Object.fromEntries(Object.entries(after.identities).map(([k, v]) => [k, v === before.identities[k] ? { change: 'none', sha256: v } : { change: cause(k), historical: before.identities[k], current: v }])),
       readers,
       historicalStore: { files: files.size, bytesUnchangedAfterReading: kept },
     };

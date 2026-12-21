@@ -187,7 +187,7 @@ A membership can be reported by the group (GetGroup) and by the user (ListGroups
 3. the other inventory is complete by its own parts, before any comparison between directions;
 4. that inventory does not list the first identity, and none of its unattributed references may denote it. A reference may denote an identity when the ARN is the same and no unique id tells them apart: the reference has none, or the same one, or the identity's own is unknown.
 
-When only the last part of condition 4 fails, the pair is *undetermined*: it is neither a contradiction nor a documented absence, and nothing is recorded about it.
+When only the last part of condition 4 fails, the pair is *undetermined*: it is neither a contradiction nor a documented absence, and nothing is recorded about it. The inventory stays complete as acquired; the group adapter does not let such a listing establish an absence ([M1_GROUP_ADAPTER_MODEL.md](../m4a/M1_GROUP_ADAPTER_MODEL.md) §5.2).
 
 The comparison has two phases. Every contradicted pair is found first, while no inventory changes. Then each pair becomes one conflict, and every inventory that takes part in a pair becomes `contradicted` (state `conflicting`). An inventory that a pair contradicts therefore still counts, by its own parts, for its other pairs. The set of contradictions does not depend on the order of the bundle or on observation ids; ids only name the evidence.
 
@@ -210,7 +210,7 @@ An artefact names the component version that made it, and the configuration dige
 
 A historical artefact is reproduced with the build that made it: commit `80c94dc829fccf5d341abd186688ee428c314e9a` of this repository is the last one with version 0.2.1. A current artefact needs a new normalisation of the same bundle, which has its own identity. Nothing is converted in place, and changing the version label of an old artefact is refused, because normalisation is repeated and compared.
 
-`tools/migration/compare-group-evidence.mjs <historical-root>` runs both builds on the same synthetic bytes (`test/fixtures/iam-group/membership-conflicts`) and reports the contradictions added, the inventories changed, and for each artifact identity whether it changed and why.
+`tools/migration/compare-group-evidence.mjs <historical-root>` runs both builds on the same synthetic bytes (`test/fixtures/iam-group`) and reports the contradictions added, the inventories and the listing declarations changed, and for each artifact identity whether it changed and why.
 
 ## 5. Access review summary
 

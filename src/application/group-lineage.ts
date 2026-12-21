@@ -80,7 +80,7 @@ import type { ArtifactStore, StoreError } from '../ports/index.js';
 import { verifyIngestRunAnchor, verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
 
 /** Version of the group lineage rules implemented here. */
-export const GROUP_ADAPTER_LINEAGE_VERSION = '0.2.0';
+export const GROUP_ADAPTER_LINEAGE_VERSION = '0.3.0';
 
 /** Bounds of one group lineage verification (the M1 part keeps the v0.1 lineage bounds). */
 export const GROUP_ADAPTER_LINEAGE_LIMITS = Object.freeze({

@@ -111,26 +111,27 @@ export interface Expected {
   readonly users: ReadonlyMap<number, string>;
 }
 
+interface Row { readonly id: string; readonly complete: boolean; readonly truncated: boolean | 'unknown'; readonly items: { readonly entity: number; readonly pin: Pin; readonly to: Denoted }[] }
+const usable = (l: Listing): boolean => l.outcome === 'success' && l.when !== 'long-ago';
+/** The usable listings of the latest incarnation of one owner. */
+function rowsOf(side: 'g' | 'u', listings: readonly Listing[], owners: readonly Life[], entities: readonly Life[], owner: number): Row[] {
+  const [ownerType, itemType] = side === 'g' ? (['group', 'user'] as const) : (['user', 'group'] as const);
+  const rows = listings
+    .map((l, n) => ({ l, id: listingId(side, n) }))
+    .filter(({ l }) => l.owner === owner && usable(l) && denotes(owners[owner] ?? 'unobserved', ownerType, owner, l.ownerPin, l.when).incarnation === 'latest')
+    .map(({ l, id }) => ({ id, complete: l.truncated === false, truncated: l.truncated, items: l.items.map((x) => ({ ...x, to: denotes(entities[x.entity] ?? 'unobserved', itemType, x.entity, x.pin, l.when) })) }));
+  // One name without a unique id, attributed to two incarnations by listings of different times: attributed to none.
+  return rows.map((r) => ({
+    ...r,
+    items: r.items.map((x) => {
+      const others = rows.flatMap((o) => o.items).filter((y) => y.entity === x.entity && y.pin === x.pin);
+      return others.some((y) => y.to.incarnation !== x.to.incarnation) ? { ...x, to: { incarnation: null, uniqueId: x.pin === 'none' ? null : x.to.uniqueId } } : x;
+    }),
+  }));
+}
+
 /** The contradictions of a world and the completeness they leave, by comparing every group with every user. */
 export function expectedOf(m: MembershipWorld): Expected {
-  interface Row { readonly id: string; readonly complete: boolean; readonly truncated: boolean | 'unknown'; readonly items: { readonly entity: number; readonly pin: Pin; readonly to: Denoted }[] }
-  const usable = (l: Listing): boolean => l.outcome === 'success' && l.when !== 'long-ago';
-  /** The usable listings of the latest incarnation of one owner. */
-  const rowsOf = (side: 'g' | 'u', listings: readonly Listing[], owners: readonly Life[], entities: readonly Life[], owner: number): Row[] => {
-    const [ownerType, itemType] = side === 'g' ? (['group', 'user'] as const) : (['user', 'group'] as const);
-    const rows = listings
-      .map((l, n) => ({ l, id: listingId(side, n) }))
-      .filter(({ l }) => l.owner === owner && usable(l) && denotes(owners[owner] ?? 'unobserved', ownerType, owner, l.ownerPin, l.when).incarnation === 'latest')
-      .map(({ l, id }) => ({ id, complete: l.truncated === false, truncated: l.truncated, items: l.items.map((x) => ({ ...x, to: denotes(entities[x.entity] ?? 'unobserved', itemType, x.entity, x.pin, l.when) })) }));
-    // One name without a unique id, attributed to two incarnations by listings of different times: attributed to none.
-    return rows.map((r) => ({
-      ...r,
-      items: r.items.map((x) => {
-        const others = rows.flatMap((o) => o.items).filter((y) => y.entity === x.entity && y.pin === x.pin);
-        return others.some((y) => y.to.incarnation !== x.to.incarnation) ? { ...x, to: { incarnation: null, uniqueId: x.pin === 'none' ? null : x.to.uniqueId } } : x;
-      }),
-    }));
-  };
   const own = (rows: readonly Row[]): string => {
     const complete = rows.filter((r) => r.complete);
     if (complete.length === 0) return rows.some((r) => r.truncated === true) ? 'incomplete' : 'unknown';
@@ -175,6 +176,24 @@ export function expectedOf(m: MembershipWorld): Expected {
     return out;
   };
   return { pairs, groups: final('group', m.groups), users: final('user', m.users) };
+}
+
+/**
+ * The owners whose current listing establishes which identified members it
+ * omits: complete in the end, and every entry of every usable part denotes
+ * one incarnation. What an entry excludes does not count.
+ */
+export function establishedOf(m: MembershipWorld): { readonly groups: ReadonlySet<number>; readonly users: ReadonlySet<number> } {
+  const { groups, users } = expectedOf(m);
+  const known = (rows: readonly Row[]): boolean => rows.every((r) => r.items.every((x) => x.to.incarnation !== null));
+  const pick = (completeness: ReadonlyMap<number, string>, rows: (i: number) => Row[]): Set<number> => new Set([...completeness].filter(([i, c]) => c === 'complete' && known(rows(i))).map(([i]) => i));
+  return { groups: pick(groups, (g) => rowsOf('g', m.groupListings, m.groups, m.users, g)), users: pick(users, (u) => rowsOf('u', m.userListings, m.users, m.groups, u)) };
+}
+
+/** Whether a usable current listing of the owner names the latest incarnation of the entity. */
+export function namesLatest(m: MembershipWorld, side: 'g' | 'u', owner: number, entity: number): boolean {
+  const rows = side === 'g' ? rowsOf('g', m.groupListings, m.groups, m.users, owner) : rowsOf('u', m.userListings, m.users, m.groups, owner);
+  return rows.some((r) => r.items.some((x) => x.entity === entity && x.to.incarnation === 'latest'));
 }
 
 /** The membership conflicts and the completeness of the current inventories of normalized evidence, in the terms of the oracle. */

@@ -31,6 +31,7 @@ export {
   serializeStateOverlay,
   validateStateOverlay,
   viewSlot,
+  viewSlotClass,
   type OverlayResult,
 } from './overlay.js';
 export {
@@ -95,6 +96,7 @@ export {
   validateStateFreshness,
   viewKeyAsOf,
   viewSlotAsOf,
+  viewSlotClassAsOf,
   type IdentifiedFreshnessPolicy,
   type StateFreshnessResult,
 } from './state-freshness.js';

@@ -8,11 +8,11 @@ The adapter is informational. It records what was observed about groups, members
 
 | Item | Value |
 | --- | --- |
-| Contract | `stratovigil.m1-group-overlay-adapter/v0.2`, contract version `0.3.0`, module `src/domain/group-overlay-adapter.ts` |
-| Adapter | `src/evidence/group-adapter.ts`, version `0.3.0` |
+| Contract | `stratovigil.m1-group-overlay-adapter/v0.2`, contract version `0.4.0`, module `src/domain/group-overlay-adapter.ts` |
+| Adapter | `src/evidence/group-adapter.ts`, version `0.4.0` |
 | Manifest | `stratovigil.group-evidence-manifest/v0.1` |
-| Lineage | `src/application/group-lineage.ts`, version `0.2.0` |
-| Tests | `test/evidence/group-adapter.test.ts`, `test/evidence/group-adapter-conflicts.test.ts`, `test/evidence/group-adapter-divergence.test.ts`, `test/application/group-lineage.test.ts`, `test/application/group-conflicts-lineage.test.ts` |
+| Lineage | `src/application/group-lineage.ts`, version `0.3.0` |
+| Tests | `test/evidence/group-adapter.test.ts`, `test/evidence/group-adapter-conflicts.test.ts`, `test/evidence/group-adapter-divergence.test.ts`, `test/evidence/group-slot-completeness.test.ts`, `test/evidence/group-slot-completeness-properties.test.ts`, `test/application/group-lineage.test.ts`, `test/application/group-conflicts-lineage.test.ts`, `test/application/group-slot-completeness-lineage.test.ts` |
 
 ## 1. Inputs and what they must satisfy
 
@@ -97,7 +97,7 @@ Memberships carry no content attribute: a membership is existence only.
 
 ## 5. Listing completeness
 
-A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty` and, for a membership listing, no pair is undetermined because of it (§5.1). That requires:
+A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty` and, for a membership listing, every entry is attributed to an identity with a recorded unique id (§5.2). The first condition requires:
 - the owner incarnation is current;
 - the evidence is fresh;
 - the inventory has at least one usable complete part;
@@ -108,6 +108,8 @@ The basis is the set of its usable complete parts. Every other inventory state i
 - denied or failed acquisition;
 - stale or historical evidence;
 - contradicted, conflicting or unknown evidence.
+
+So is a complete membership inventory with an entry that denotes no identity with a recorded unique id.
 
 Consequences:
 - an unbound key of a complete listing is `known-absent`; under an incomplete listing it is `unknown`. Absence is never concluded from missing, partial, stale, denied or contradicted evidence;
@@ -127,11 +129,38 @@ A pair (group, user) is **contradicted** by the rule of the group evidence ([IAM
 
 A listing that is not current, for example of a superseded incarnation of a group, contradicts nothing.
 
-A pair is **undetermined** when only the unattributed reference stands in the way: a complete listing holds a reference to the same ARN that is attributed to nobody, and it may or may not be the identity the other direction names. The inventory stays `complete` as observed, and is declared `incomplete`: its overlay slot for that identity is `unknown`, not `known-absent`.
+A pair is **undetermined** when only the unattributed reference stands in the way: a complete listing holds a reference to the same ARN that is attributed to nobody, and it may or may not be the identity the other direction names. No contradiction is recorded. The slot of that identity is `unknown`, because a listing with an unattributed entry is never declared complete (§5.2).
 
 A `present` view of a membership slot is therefore what one direction reported. It is not a resolved membership while the pair is contradicted. A consumer that needs a fact about the pair must consult the contradictions; the adapter resolves nothing.
 
 **Two independent checks.** The group evidence compares the listings it normalizes. The adapter compares the directions again from its own tables: it derives the completeness of each inventory by its parts from the parts and from the records that say which part lists which entry, then finds every pair, then derives the completeness each membership inventory must have recorded. It does not infer the first completeness from the recorded one, because `contradicted` does not tell whether an inventory was complete by its own parts. A difference rejects the output: `derivation-mismatch` when it is built, `integrity-mismatch` when it is read.
+
+### 5.2 Entries that nobody could attribute
+
+The slots of a membership class are keyed by identity, and an identity includes the unique id. A listing establishes which *identities* it omits only if every one of its entries denotes one with a recorded unique id. The adapter therefore keeps three facts apart:
+
+| Fact | Where it is | What decides it |
+| --- | --- | --- |
+| how completely the listing was acquired | `observedCompleteness`, `state` | the group evidence, unchanged |
+| which identity each entry denotes | the slot keys: an identity id, or `unresolved:…` | the group evidence, unchanged |
+| whether the listing establishes absences | `declared`, and the declaration in the overlay | both of the above |
+
+A complete listing with one or more entries that do not meet this keeps `observedCompleteness: complete` and its entries, records and provenance, and is declared `incomplete`. The slots of the identities it does not name are then `unknown`.
+
+**Example.** User `erin` is deleted and created again with another unique id. A complete listing of a group, taken in between, names `erin` by ARN only. The entry is attributed to nobody: it may be the first `erin` or the second. Read as complete, the listing would say that today's `erin` is not a member, while it names that very ARN.
+
+- A unique id does not change this when nobody observed the identity it belongs to. The id excludes the identities with other ids, but the entry still denotes no known identity, and a listing is complete for all identities or for none.
+- An entry can be attributed to an identity whose unique id no observation recorded (`…#unknown`). It denotes a name: any identity of that name may be the one. The listing is declared `incomplete` as well.
+- An entry attributed to another incarnation, for example a deleted user of the same name that some observation shows with that id, is an identity like any other. The listing stays complete, and today's user is `known-absent` from it.
+- The policy listings of a group are not affected. Their keys are policy names and ARNs, which the listing itself holds.
+
+**What an absence says.** A complete listing speaks for the keys of identified slots, those with a recorded unique id. Two keys need care:
+- A key without one (`unresolved:…` or `…#unknown`) identifies no slot. `known-absent` for such a key says only that the listing holds no entry under that key.
+- An identity is a name and a unique id, as in M1. A user who was renamed keeps the unique id and has another identity, so the absence of the old identity does not say that the same user is no member under the new name.
+
+**What this costs.** The rule is conservative. A listing that names one user who was never observed no longer establishes the absence of any other user, also of users with quite different names. An observation of the named user with its unique id, in the bundle, gives the attribution and the completeness back. Nothing that was observed is lost.
+
+The rule is checked when an output is built and again when it is read. A stored output that declares such a listing complete, or a complete and fully attributed one incomplete, is an `integrity-mismatch`, also when its digests were computed again.
 
 ## 6. Combined state and overlay
 
@@ -159,7 +188,7 @@ Any disagreement rejects the output (`derivation-mismatch`).
 - that listing members are exactly the keys of the listing's slots;
 - that every slot of an inventory is listed by usable parts of it, and that a part is usable exactly when its record in the state says so;
 - that the recorded completeness of every membership inventory is the one its parts and the pairs of §5.1 give;
-- that declarations match the inventory state and the undetermined pairs of §5.1;
+- that a listing is declared complete exactly when its inventory state is complete and, for a membership listing, every entry is attributed to an identity with a recorded unique id (§5.2);
 - that the tables are complete and in canonical order;
 - the digest.
 
@@ -278,13 +307,34 @@ The adapter is additive. The following are unchanged:
 - the evaluator and the verifier;
 - frozen material and dependencies.
 
-**Versions.** Contract version `0.3.0` binds outputs to group evidence `0.3.0` and to the checks of §5.1. The shape is unchanged, so the schema id stays `v0.2`. A reader accepts only its own contract version.
+**Versions.** The shape is the same in every version, so the schema id stays `v0.2`. A reader accepts only its own contract version.
 
-| Output of contract version 0.2.0, read by this build | Result |
+| Contract version | Group evidence | What it introduced |
+| --- | --- | --- |
+| `0.2.0` | 0.2.1 | the first output |
+| `0.3.0` | 0.3.0 | the checks of §5.1 |
+| `0.4.0` | 0.3.0 | the declaration rule of §5.2 |
+
+The lineage verifier `0.3.0` and the overlay ancestry verifier `0.3.0` accept outputs of contract version 0.4.0 only.
+
+| Output of an earlier contract version, read by this build | Result |
 | --- | --- |
 | `readGroupAdapterOutput`, `validateGroupAdapterOutput` | `unsupported` at `/contractVersion` |
 | `verifyGroupAdapterLineage` | `unsupported/output-version` |
 | as the seed of an overlay ancestry | `unsupported/seed-version` |
 | `assessAdapterFreshness`, `assessVerifiedAdapterFreshness` | `unsupported-version` |
 
-An output of contract version 0.2.0 keeps its bytes and its identity, and the build that made it reads and verifies it. A current output is adapted again from the same material, over a new manifest. The M1 adapter output (v0.1), its lineage and its freshness do not depend on group evidence and are the same in both versions. On the committed synthetic example the combined evidence state, the seed overlay and the freshness assessment keep their identities too, because contract version 0.2.0 already declared every contradicted inventory incomplete; the output, the manifest and an ancestry over the output have new ones.
+An output of an earlier contract version keeps its bytes and its identity, and the build that made it reads and verifies it: commit `80c94dc829fccf5d341abd186688ee428c314e9a` of this repository for 0.2.0, commit `1da511ca8be962710cce2de1607d3ebcd4ebffe6` for 0.3.0. Nothing is converted in place, and an old output under a new version label is refused when its declarations break the current rule. The M1 adapter output (v0.1), its lineage and its freshness do not depend on group evidence and are the same in every version.
+
+**From 0.3.0 to 0.4.0.** The group evidence did not change. A group-evidence manifest published by the earlier build stays valid, and adapting the same material again under it gives the current output.
+
+| Artifact | When no complete membership listing holds an entry without an identified member | When a complete one does |
+| --- | --- | --- |
+| group evidence, its manifest, access review summary | same identity | same identity |
+| combined evidence state, freshness assessment | same identity | same identity |
+| seed overlay | same identity | new: the listing is declared incomplete |
+| adapter output, ancestry over it | new: version binding | new: version binding and declaration |
+
+**From 0.2.0.** The group evidence has another version too, so a new manifest is needed ([IAM_GROUP_EVIDENCE_MODEL.md](../iam-group/IAM_GROUP_EVIDENCE_MODEL.md) §4.2).
+
+`tools/migration/compare-group-evidence.mjs <historical-root>` compares a build of either earlier version with this one on the synthetic bundles of `test/fixtures/iam-group`: the declarations that changed, the absences they withdraw, and the cause of each new identity. `test/fixtures/iam-group/slot-completeness/historical-0.3.0/adapter-output.json` is an output of version 0.3.0 with two such declarations.

@@ -48,6 +48,7 @@ import {
   type ObservedRecord,
   type OverlayFreshnessBinding,
   type SlotAsOf,
+  type SlotClassViewAsOf,
   type SlotView,
   type SlotViewAsOf,
   type StateFreshnessAssessmentBody,
@@ -58,7 +59,7 @@ import {
   type StateViewAsOf,
 } from '../domain/index.js';
 import { canonicalBytes, canonicalDigest, canonicalize, decodeJson, type JsonLimits } from '../foundation/index.js';
-import { boundKeyOf, listSlots, listingDeclarationOf, viewSlot } from './overlay.js';
+import { boundKeyOf, listSlots, slotDeclarationOf, viewSlot, viewSlotClass } from './overlay.js';
 import { freshnessAt } from './rules.js';
 import { agreementOf, conflictsOf, isValidatedEvidenceState, recordsOfKey, viewKey } from './state.js';
 
@@ -340,8 +341,6 @@ function listingAsOf(freshness: ReadonlyMap<string, Freshness>, declared: Listin
   return { declared, basis, completeness: downgradedBy.length > 0 ? 'incomplete' : declared.completeness, downgradedBy };
 }
 
-const NOT_DECLARED: ListingAsOf['declared'] = { completeness: 'incomplete', origin: 'undeclared', basis: [] };
-
 function currentOf(base: EvidenceState, overlay: StateOverlay, freshness: ReadonlyMap<string, Freshness>, view: SlotView): SlotAsOf['current'] {
   const bound: StateKey | null = boundKeyOf(overlay, view.slot);
   if (bound !== null) {
@@ -353,8 +352,7 @@ function currentOf(base: EvidenceState, overlay: StateOverlay, freshness: Readon
   }
   const nothing = { origin: 'none', status: 'unknown', value: null, key: null } as const;
   if (view.cardinality === 'singleton') return { ...nothing, unknownReason: 'unbound', listing: null };
-  const d = listingDeclarationOf(overlay, view.slot);
-  const listing = listingAsOf(freshness, d === null ? NOT_DECLARED : { completeness: d.completeness, origin: 'declared', basis: d.basis });
+  const listing = listingAsOf(freshness, slotDeclarationOf(overlay, view));
   if (listing.completeness === 'complete') return { status: 'known-absent', origin: 'listing', value: null, unknownReason: null, key: null, listing };
   return { ...nothing, unknownReason: listing.downgradedBy.length > 0 ? 'listing-not-fresh' : 'listing-incomplete', listing };
 }
@@ -404,6 +402,36 @@ export function listSlotsAsOf(overlay: StateOverlay, base: EvidenceState, assess
       total,
       entries: entries.map((e) => slotAsOf(base, overlay, freshness.value, e)),
       nextAfter,
+    }),
+  };
+}
+
+/**
+ * What is known of the slots of an owner and class at the analysis time. A
+ * class that a complete listing closed is open again when a basis record is
+ * not fresh; an open class stays open, and a singleton class keeps its one
+ * position whatever the age of its content. Agrees with `viewSlotAsOf` and
+ * `listSlotsAsOf`, which read the same declaration and the same assessment.
+ */
+export function viewSlotClassAsOf(overlay: StateOverlay, base: EvidenceState, assessment: StateFreshnessAssessment, query: unknown): StateFreshnessResult<SlotClassViewAsOf> {
+  const view = viewSlotClass(overlay, base, query);
+  if (!view.ok) return view;
+  const freshness = judged(base, assessment);
+  if (!freshness.ok) return freshness;
+  const { owner, slotClass, cardinality, knowledge, reason, declared } = view.value;
+  const listing = listingAsOf(freshness.value, declared);
+  const expired = listing.downgradedBy.length > 0;
+  return {
+    ok: true,
+    value: deepFreeze({
+      assessment: overlayBindingOf(assessment, overlay),
+      owner,
+      slotClass,
+      cardinality,
+      knowledge: expired ? 'open' : knowledge,
+      reason: expired ? 'listing-not-fresh' : reason,
+      listing,
+      observed: { knowledge, reason },
     }),
   };
 }

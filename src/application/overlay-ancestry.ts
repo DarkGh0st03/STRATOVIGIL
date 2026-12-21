@@ -71,7 +71,7 @@ import type { ArtifactStore, StoreError } from '../ports/index.js';
 import { verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
 import { GROUP_ADAPTER_LINEAGE_LIMITS, verifyGroupAdapterLineage, type GroupAdapterLineage } from './group-lineage.js';
 
-export const OVERLAY_ANCESTRY_VERIFIER_VERSION = '0.2.0';
+export const OVERLAY_ANCESTRY_VERIFIER_VERSION = '0.3.0';
 
 /**
  * Bounds of one ancestry verification. The seed lineage verifiers keep their

@@ -7,6 +7,8 @@ Modules: `src/domain/state-freshness.ts` (contracts, version `0.1.0`),
 Tests: `test/evidence/state-freshness.test.ts`,
 `test/evidence/overlay-freshness.test.ts`,
 `test/evidence/state-freshness-properties.test.ts`,
+`test/evidence/slot-class-knowledge.test.ts`,
+`test/evidence/slot-class-properties.test.ts`,
 `test/evidence/adapter-freshness.test.ts`,
 `test/application/adapter-freshness.test.ts`.
 
@@ -162,6 +164,31 @@ same, and slots whose evidence expired stay listed.
   record of the same key does not by itself make a listing incomplete; whoever
   declares the listing decides that.
 
+### 6.1 A class at the analysis time
+
+`viewSlotClassAsOf(overlay, base, assessment, { owner, slotClass })` says
+whether a class is closed or open at the analysis time. The meaning of the two
+words is in [STATE_OVERLAY_MODEL.md](STATE_OVERLAY_MODEL.md) §4.1.
+
+| Without time (`observed`) | Basis of the listing | At the analysis time |
+| --- | --- | --- |
+| `closed`, `singleton` | none | `closed`, `singleton` |
+| `closed`, `listing-complete` | every record fresh | `closed`, `listing-complete` |
+| `closed`, `listing-complete` | any record not fresh | `open`, `listing-not-fresh` |
+| `open` | any | `open`, same reason |
+
+- Time only opens a class. An open class stays open however recent its evidence
+  is, and also when the evidence that spoke against its listing expires.
+- `listing` is the listing of `listSlotsAsOf`, computed once by the same
+  function, with the records that opened the class in `downgradedBy`.
+- The view keeps the class knowledge without time in `observed`.
+- It needs an assessment computed for the same state, as the other views do.
+- A singleton class keeps its one position when the evidence about its content
+  expires. The content is then `unknown`.
+- A fresh complete listing describes the time it was taken. An identity created
+  after that and before the analysis time is reported absent until the listing
+  is older than the policy allows.
+
 ## 7. States that an adapter derived
 
 The ingest normalizer and the adapters judge applicability and freshness at the
@@ -212,6 +239,8 @@ With `n` records, `k` overrides, and `r` records for a key:
   indexed by key once for each state;
 - a slot view costs its key view, or the at most 64 basis records of its
   listing;
+- a class view reads the basis of its listing, at most 64 records, and no
+  slot;
 - a listing page costs `listSlots` and the slot views of its at most 256
   entries. Each record belongs to one key and each key is bound to at most one
   slot, so the bound entries of a page together read each record a fixed number
