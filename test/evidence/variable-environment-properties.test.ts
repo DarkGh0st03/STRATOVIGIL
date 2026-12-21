@@ -188,7 +188,8 @@ describe('generated histories', () => {
           }
         }
       }),
-      { numRuns: 60 },
+      // In about 3 % of seeds, 60 random histories reach no justified D declaration in force, and in about 3 % no justified U declaration; one history always reaches both.
+      { numRuns: 60, examples: [[[...PREFIX, { k: 'decl', cls: 'D', fact: 1, justified: true, domain: 'complete', scope: 'none', replaces: false, value: 2 }, { k: 'open', child: false }, { k: 'decl', cls: 'U', fact: 1, justified: true, domain: 'complete', scope: 'none', replaces: false, value: 0 }]]] },
     );
     // The generator reaches every outcome the properties speak of.
     for (const s of ['chosen', 'choice-open', 'conditioned', 'environmental', 'determined', 'unknown:declared-unknown', 'unknown:missing-justification', 'unknown:not-declared', 'evolution:satisfied', 'evolution:undetermined', 'replaced']) expect(seen).toContain(s);

@@ -87,5 +87,8 @@ describe('the unresolved summary', () => {
     const env = run(w, opening(w.o0, 'one', [D(F(1), val(1))]));
     expect(codes(summarizeVariableEnvironment({ ...env }, w.support))).toEqual(['unvalidated-environment']);
     expect(codes(summarizeVariableEnvironment(env, { ...w.support, state: { ...w.state } }))).toEqual(['unvalidated-support']);
+    // Also when nothing in the environment would read the support.
+    expect(codes(summarizeVariableEnvironment(run(w), { ...w.support, state: { ...w.state } }))).toEqual(['unvalidated-support']);
+    expect(codes(summarizeVariableEnvironment(run(w, opening(w.o0, 'one')), { ...w.support, state: { ...w.state } }))).toEqual(['unvalidated-support']);
   });
 });
