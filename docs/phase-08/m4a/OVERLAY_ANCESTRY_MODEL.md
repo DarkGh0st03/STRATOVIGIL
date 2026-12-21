@@ -3,7 +3,7 @@
 Modules: `src/domain/overlay-ancestry.ts` (manifest contract),
 `src/evidence/overlay-ancestry.ts` (manifest read and replay, no store and no
 adapter), `src/application/overlay-ancestry.ts` (`verifyOverlayAncestry`,
-`publishOverlayAncestry`, version `0.1.0`). Tests:
+`publishOverlayAncestry`, version `0.2.0`). Tests:
 `test/evidence/overlay-ancestry.test.ts`,
 `test/application/overlay-ancestry.test.ts`,
 `test/application/overlay-ancestry-limits.test.ts`.
@@ -94,7 +94,7 @@ is a history of its own final overlay, and verifies nothing about a longer one.
 | `verified` | Every check passed |
 | `inconsistent` | An artefact, a claim or a step disagrees with what was read or reconstructed |
 | `insufficient-evidence` | An artefact is missing or unreadable, or documents of the seed were never retained and partial coverage was not requested |
-| `unsupported` | Another version of the manifest, seed contract, write set or overlay |
+| `unsupported` | Another version of the manifest, seed contract, seed output, write set or overlay |
 | `bounds` | A bound of §5, or of a component, was reached |
 
 A failure has one issue: a code, the index of the failing step (or null), a

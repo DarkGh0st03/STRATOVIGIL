@@ -1,0 +1,21 @@
+{
+  "schema": "stratovigil.ingest-config/v0.1",
+  "analysisAsOf": "2026-12-01T00:00:00Z",
+  "scope": {
+    "partition": "aws",
+    "accountIds": [
+      "111111111111"
+    ],
+    "regions": [],
+    "evidenceClasses": []
+  },
+  "freshness": {
+    "policyVersion": "membership-conflicts",
+    "defaultMaxAgeSeconds": 604800,
+    "perClass": []
+  },
+  "consistencyWindowSeconds": 300,
+  "sourcePrecedence": [],
+  "assumptions": [],
+  "inputBoundsProfile": "m1-default"
+}

@@ -546,7 +546,7 @@ describe('determinism', () => {
     expect(GroupEvidenceSchema.safeParse(r.evidence).success).toBe(true);
     expect(r.evidence.schema).toBe('stratovigil.group-evidence/v0.2');
     expect(r.summary.schema).toBe('stratovigil.access-review-summary/v0.2');
-    expect(r.evidence.component).toEqual({ name: 'stratovigil-group-evidence', version: '0.2.1' });
+    expect(r.evidence.component).toEqual({ name: 'stratovigil-group-evidence', version: '0.3.0' });
     expect(r.evidence.scope.accountIds).toEqual([ACCT]);
   });
 });

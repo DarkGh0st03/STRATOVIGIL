@@ -32,12 +32,15 @@
  * - faithful: one record per observation, role and key; non-current
  *   inventories give only `unavailable` records; inventories are declared
  *   complete only when the group evidence calls them complete (and so
- *   current) and no current listing of the other membership direction
- *   contradicts them, with their usable complete parts as basis;
+ *   current) and none of their unattributed references may stand for a
+ *   membership the other direction names, with their usable complete parts
+ *   as basis;
  * - directional: a membership is recorded as each direction observed it. A
  *   membership one direction lists and a complete listing of the other
  *   direction omits stays observed where it was observed, is named by
- *   `groupMembershipContradictionsOf`, and resolves nothing;
+ *   `groupMembershipContradictionsOf`, and resolves nothing. The two
+ *   directions are compared here again, from the tables; an inventory whose
+ *   recorded completeness differs from the result rejects the output;
  * - cross-checked: the view of every group slot must agree with the group
  *   evidence as it applies now; any disagreement rejects the output;
  * - selection recorded: the files whose bytes were checked, of both sources,
@@ -93,7 +96,7 @@ import { createStateOverlay, validateStateOverlay, viewSlot } from './overlay.js
 import { createEvidenceState, validateEvidenceState, viewKey } from './state.js';
 
 /** Version of the group adapter rules implemented here (encodings, record derivation, cross-checks). */
-export const GROUP_ADAPTER_VERSION = '0.2.0';
+export const GROUP_ADAPTER_VERSION = '0.3.0';
 
 export type GroupAdapterResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly issues: readonly GroupAdapterIssue[] };
 
@@ -634,10 +637,13 @@ function buildGroupPart(b: Builder): { listings: GroupListingEntry[]; slots: Slo
       add(buildInventory(b, 'group-managed-attachment', p, items, at));
     }
   });
-  // The group evidence marks an inventory contradicted when a complete listing of the other direction omits it, but only
-  // while that listing is not itself contradicted yet; here every contradicted pair counts, whatever the order.
-  const contradicted = contradictedInventories(membershipContradictions([...b.subjects.values()], works.map((w) => w.listing)));
-  const listings = works.map((w): GroupListingEntry => (w.listing.declared === 'complete' && contradicted.has(w.listing.inventoryId) ? { ...w.listing, declared: 'incomplete', basis: [...w.usableBasis] } : w.listing));
+  // The two directions are compared again, from the tables: the group evidence must record the same completeness.
+  const { completeness, undetermined } = compareDirections([...b.subjects.values()], works.map((w) => w.listing), slots.map((s) => s.entry), b.recordTable);
+  const listings = works.map(({ listing, usableBasis }): GroupListingEntry => {
+    const expected = completeness.get(listing);
+    if (expected !== undefined && expected !== listing.observedCompleteness) reject('derivation-mismatch', '/group/evidence', `inventory ${listing.inventoryId} is recorded as ${listing.observedCompleteness}; its parts and the other membership direction give ${expected}`);
+    return listing.declared === 'complete' && undetermined.has(listing) ? { ...listing, declared: 'incomplete', basis: [...usableBasis] } : listing;
+  });
   return { listings, slots };
 }
 
@@ -650,39 +656,141 @@ export interface GroupMembershipContradiction {
   /** Owner keys (identity ids) of the group and the user. */
   readonly group: string;
   readonly user: string;
-  /** The direction whose listing names the membership; the other direction has a usable complete listing that omits it. */
+  /** The direction whose listing names the membership; the listing of the other direction, complete by its own parts, omits it. */
   readonly observedBy: 'group-membership' | 'user-group-membership';
   readonly observingInventory: string;
   readonly omittingInventory: string;
 }
 
-/** Every contradicted (group, user) pair of the membership listings, from the tables alone, in a fixed order. */
-function membershipContradictions(subjects: readonly GroupSubjectEntry[], listings: readonly GroupListingEntry[]): GroupMembershipContradiction[] {
-  const ownerOf = new Map(subjects.map((s) => [s.subject, s.owner] as const));
-  const keyOf = (k: GroupSlotKey): string | null => (k.by === 'member' ? k.member : k.by === 'group' ? k.group : null);
-  const current = new Map<string, { readonly listing: GroupListingEntry; readonly keys: ReadonlySet<string>; readonly complete: boolean }>();
-  for (const l of listings) {
-    const owner = ownerOf.get(l.subject);
-    if (owner === undefined || l.applicability.state !== 'current' || (l.slotClass !== 'group-membership' && l.slotClass !== 'user-group-membership')) continue;
-    const keys = new Set(l.members.map(keyOf).filter((k) => k !== null));
-    current.set(`${l.slotClass}\u0000${owner}`, { listing: l, keys, complete: l.parts.some((p) => p.usable && p.completeness === 'complete') });
-  }
-  const out: GroupMembershipContradiction[] = [];
-  for (const [position, { listing, keys }] of current) {
-    const owner = position.slice(position.indexOf('\u0000') + 1);
-    const observedBy = listing.slotClass === 'group-membership' ? 'group-membership' : 'user-group-membership';
-    const opposite = observedBy === 'group-membership' ? 'user-group-membership' : 'group-membership';
-    for (const key of keys) {
-      const other = current.get(`${opposite}\u0000${key}`);
-      if (other?.complete !== true || other.keys.has(owner)) continue;
-      out.push({ group: observedBy === 'group-membership' ? owner : key, user: observedBy === 'group-membership' ? key : owner, observedBy, observingInventory: listing.inventoryId, omittingInventory: other.listing.inventoryId });
-    }
-  }
-  const order = (c: GroupMembershipContradiction): string => `${c.group}\u0000${c.user}`;
-  return out.sort((x, y) => byText(order(x), order(y)));
+/** What a membership key says of the entity it names: kind, partition and ARN, and the unique id when one is known. */
+interface NamedEntity {
+  readonly name: string;
+  readonly uniqueId: string | null;
+  readonly attributed: boolean;
 }
 
-const contradictedInventories = (list: readonly GroupMembershipContradiction[]): Set<string> => new Set(list.flatMap((c) => [c.observingInventory, c.omittingInventory]));
+const UNRESOLVED = 'unresolved:';
+
+/** Reads a complete identity id or an `unresolved:` key. Unique ids hold no `#`, paths may. */
+function entityOf(key: string): NamedEntity {
+  const at = key.lastIndexOf('#');
+  const id = at < 0 ? null : key.slice(at + 1);
+  const base = at < 0 ? key : key.slice(0, at);
+  if (base.startsWith(UNRESOLVED)) return { name: base.slice(UNRESOLVED.length), uniqueId: id === 'unpinned' || id === 'unknown' ? null : id, attributed: false };
+  const m = /^aws:([^:]+):([^:]+):-:(group|user):(.+)$/.exec(base);
+  const [, partition = '', account = '', type = '', nativeId = ''] = m ?? [];
+  return { name: m === null ? base : `${partition}:${type}:arn:${partition}:iam::${account}:${nativeId}`, uniqueId: id === 'unknown' ? null : id, attributed: true };
+}
+
+/** One membership inventory as its tables record it, before the two directions are compared. */
+interface TabledListing {
+  readonly listing: GroupListingEntry;
+  readonly owner: string;
+  /** Its completeness by its own parts alone. */
+  readonly own: GroupListingEntry['observedCompleteness'];
+  readonly keys: ReadonlySet<string>;
+  readonly unattributed: ReadonlyMap<string, readonly NamedEntity[]>;
+}
+
+interface DirectionComparison {
+  readonly contradictions: readonly GroupMembershipContradiction[];
+  /** The completeness every membership inventory must record: contradicted by its own parts or by a pair, else its own. */
+  readonly completeness: ReadonlyMap<GroupListingEntry, GroupListingEntry['observedCompleteness']>;
+  /**
+   * Complete inventories for which the other direction names a membership
+   * that one of their unattributed references may stand for: neither a
+   * contradiction nor a documented absence.
+   */
+  readonly undetermined: ReadonlySet<GroupListingEntry>;
+}
+
+const MEMBERSHIP_CLASSES: ReadonlySet<string> = new Set<GroupSlotClass>(['group-membership', 'user-group-membership']);
+const inventoryPosition = (e: { readonly subject: string; readonly slotClass: string; readonly inventoryId: string }): string => canonicalText([e.subject, e.slotClass, e.inventoryId]);
+
+/** Which observation lists which slot, by the existence records of the listings. */
+const listingObservations = (records: readonly GroupRecordEntry[]): Map<string, string> => new Map(records.filter((r) => r.role === 'listing-existence').map((r) => [r.recordId, r.observationId] as const));
+
+/**
+ * Completeness of one membership inventory from its parts and from the parts
+ * that list each entry (usable ones only, by construction and by `check`).
+ * Not read from the recorded completeness, which does not tell whether a
+ * contradicted inventory was complete by itself.
+ */
+function ownCompleteness(listing: GroupListingEntry, slots: readonly GroupSlotEntry[], observationOf: ReadonlyMap<string, string>): GroupListingEntry['observedCompleteness'] {
+  const complete = new Set(listing.parts.filter((p) => p.usable && p.completeness === 'complete').map((p) => p.observationId));
+  if (complete.size === 0) return listing.parts.some((p) => p.usable && p.completeness === 'incomplete') ? 'incomplete' : 'unknown';
+  const named = new Map<string, { readonly by: Set<string>; readonly uniqueIds: Set<string> }>();
+  for (const s of slots) {
+    const key = membershipKey(s.slotKey);
+    const listedBy = s.records.map((id) => observationOf.get(id)).filter((o) => o !== undefined);
+    if (key === null || listedBy.length === 0) continue;
+    const entity = entityOf(key);
+    const known = named.get(entity.name) ?? { by: new Set<string>(), uniqueIds: new Set<string>() };
+    for (const o of listedBy) if (complete.has(o)) known.by.add(o);
+    if (entity.uniqueId !== null) known.uniqueIds.add(entity.uniqueId);
+    named.set(entity.name, known);
+  }
+  return [...named.values()].some((n) => n.by.size < complete.size || n.uniqueIds.size > 1) ? 'contradicted' : 'complete';
+}
+
+const membershipKey = (k: GroupSlotKey): string | null => (k.by === 'member' ? k.member : k.by === 'group' ? k.group : null);
+
+/**
+ * Compares the two membership directions from the tables alone. A pair is
+ * contradicted when both listings are current, one names it, and the other,
+ * complete by its own parts, omits it. Every pair is found before any
+ * inventory counts as contradicted. This applies the rule of the group
+ * evidence again, over other data, and must agree with it.
+ */
+function compareDirections(subjects: readonly GroupSubjectEntry[], listings: readonly GroupListingEntry[], slots: readonly GroupSlotEntry[], records: readonly GroupRecordEntry[]): DirectionComparison {
+  const ownerOf = new Map(subjects.map((s) => [s.subject, s.owner] as const));
+  const observationOf = listingObservations(records);
+  const slotsOf = new Map<string, GroupSlotEntry[]>();
+  for (const s of slots) {
+    if (!MEMBERSHIP_CLASSES.has(s.slotClass)) continue;
+    const position = inventoryPosition(s);
+    const known = slotsOf.get(position);
+    if (known === undefined) slotsOf.set(position, [s]);
+    else known.push(s);
+  }
+  const completeness = new Map<GroupListingEntry, GroupListingEntry['observedCompleteness']>();
+  const current = { 'group-membership': new Map<string, TabledListing>(), 'user-group-membership': new Map<string, TabledListing>() };
+  for (const listing of listings) {
+    const { slotClass } = listing;
+    if (slotClass !== 'group-membership' && slotClass !== 'user-group-membership') continue;
+    const own = ownCompleteness(listing, slotsOf.get(inventoryPosition(listing)) ?? [], observationOf);
+    completeness.set(listing, own);
+    const owner = ownerOf.get(listing.subject);
+    if (owner === undefined || listing.applicability.state !== 'current') continue;
+    const keys = new Set(listing.members.map(membershipKey).filter((k) => k !== null));
+    const unattributed = new Map<string, NamedEntity[]>();
+    for (const entity of [...keys].map(entityOf)) if (!entity.attributed) unattributed.set(entity.name, [...(unattributed.get(entity.name) ?? []), entity]);
+    current[slotClass].set(owner, { listing, owner, own, keys, unattributed });
+  }
+
+  const contradictions: GroupMembershipContradiction[] = [];
+  const undetermined = new Set<GroupListingEntry>();
+  const contradicted: GroupListingEntry[] = [];
+  for (const [observedBy, opposite] of [['group-membership', 'user-group-membership'], ['user-group-membership', 'group-membership']] as const) {
+    for (const { listing, owner, keys } of current[observedBy].values()) {
+      const self = entityOf(owner);
+      for (const key of keys) {
+        const other = current[opposite].get(key);
+        if (other?.own !== 'complete' || other.keys.has(owner)) continue;
+        if ((other.unattributed.get(self.name) ?? []).some((u) => u.uniqueId === null || self.uniqueId === null || u.uniqueId === self.uniqueId)) {
+          undetermined.add(other.listing);
+          continue;
+        }
+        const [group, user] = observedBy === 'group-membership' ? [owner, key] : [key, owner];
+        contradictions.push({ group, user, observedBy, observingInventory: listing.inventoryId, omittingInventory: other.listing.inventoryId });
+        contradicted.push(listing, other.listing);
+      }
+    }
+  }
+  for (const listing of contradicted) completeness.set(listing, 'contradicted');
+  const order = (c: GroupMembershipContradiction): string => `${c.group}\u0000${c.user}`;
+  return { contradictions: contradictions.sort((x, y) => byText(order(x), order(y))), completeness, undetermined };
+}
 
 // ---------------------------------------------------------------------------
 // Combined state and overlay
@@ -891,7 +999,16 @@ function checkSelection(s: DocumentSelection, at: string): void {
   if (s.verified > s.named) reject('selection-invalid', at, 'more checked documents than named ones');
 }
 
+/** An output of another contract version is told apart from a malformed one: its own build reads it. */
+function checkContractVersion(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return;
+  const { schema, contractVersion } = value as { readonly schema?: unknown; readonly contractVersion?: unknown };
+  if (schema !== GROUP_OVERLAY_ADAPTER_SCHEMA || typeof contractVersion !== 'string' || contractVersion === GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION) return;
+  reject('unsupported', '/contractVersion', `contract version ${contractVersion.slice(0, 32)} is not supported; this build reads ${GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION}`);
+}
+
 function check(value: unknown): GroupAdapterResult<GroupOverlayAdapterOutput> {
+  checkContractVersion(value);
   const parsed = GroupOverlayAdapterOutput.safeParse(value);
   if (!parsed.success) return fail(schemaIssues(parsed.error, ''));
   const o = parsed.data;
@@ -973,28 +1090,35 @@ function check(value: unknown): GroupAdapterResult<GroupOverlayAdapterOutput> {
   // Group listings: declarations, parts, basis and members. The members of a
   // listing are exactly the keys of the slots of its inventory, and every slot
   // belongs to one listed inventory with the same applicability.
-  const inventoryOf = (subject: string, slotClass: string, inventoryId: string): string => canonicalText([subject, slotClass, inventoryId]);
-  const slotsOfInventory = new Map<string, { keys: string[]; applicability: Set<string> }>();
+  const slotsOfInventory = new Map<string, { keys: string[]; applicability: Set<string>; listings: Set<string | null> }>();
+  const observationOf = listingObservations(g.records);
   for (const s of g.slots) {
-    const k = inventoryOf(s.subject, s.slotClass, s.inventoryId);
-    const known = slotsOfInventory.get(k) ?? { keys: [], applicability: new Set<string>() };
+    const k = inventoryPosition(s);
+    const known = slotsOfInventory.get(k) ?? { keys: [], applicability: new Set<string>(), listings: new Set<string | null>() };
     known.keys.push(encodeGroupSlotKey(s.slotKey));
     known.applicability.add(canonicalText(s.applicability));
+    const listedBy = s.records.map((id) => observationOf.get(id)).filter((x) => x !== undefined);
+    for (const x of listedBy) known.listings.add(x);
+    if (listedBy.length === 0 && MEMBERSHIP_CLASSES.has(s.slotClass)) known.listings.add(null);
     slotsOfInventory.set(k, known);
   }
   const listedInventories = new Set<string>();
-  const contradicted = contradictedInventories(membershipContradictions(g.subjects, g.listings));
+  const { completeness, undetermined } = compareDirections(g.subjects, g.listings, g.slots, g.records);
   g.listings.forEach((e, i) => {
     const at = `/group/listings/${String(i)}`;
-    const inventory = inventoryOf(e.subject, e.slotClass, e.inventoryId);
+    const inventory = inventoryPosition(e);
     if (listedInventories.has(inventory)) bad(at, 'an inventory is listed twice');
     listedInventories.add(inventory);
-    const own = slotsOfInventory.get(inventory) ?? { keys: [], applicability: new Set<string>() };
+    const own = slotsOfInventory.get(inventory) ?? { keys: [], applicability: new Set<string>(), listings: new Set<string | null>() };
     if (canonicalText(e.members.map(encodeGroupSlotKey)) !== canonicalText([...own.keys].sort(byText))) bad(at, 'the listing members are not exactly the keys of its slots, in order');
     if ([...own.applicability].some((x) => x !== canonicalText(e.applicability))) bad(at, 'a slot of the inventory has another applicability');
     if (subjects.get(e.subject) !== (e.slotClass === 'user-group-membership' ? 'user' : 'group')) bad(at, 'the listing owner is not a listed subject of the right entity type');
     const complete = e.state === 'complete-empty' || e.state === 'complete-non-empty';
-    if ((e.declared === 'complete') !== (complete && !contradicted.has(e.inventoryId))) bad(at, 'declared complete exactly when the inventory state is complete and the other membership direction does not contradict it');
+    const usableParts = new Set(e.parts.filter((p) => p.usable).map((p) => p.observationId));
+    if ([...own.listings].some((x) => x === null || !usableParts.has(x))) bad(at, 'a slot of the inventory is not listed by usable parts of it');
+    const expected = completeness.get(e);
+    if (expected !== undefined && expected !== e.observedCompleteness) bad(at, `the recorded completeness is ${e.observedCompleteness}; the parts and the other membership direction give ${expected}`);
+    if ((e.declared === 'complete') !== (complete && !undetermined.has(e))) bad(at, 'declared complete exactly when the inventory state is complete and no unattributed reference may stand for a membership the other direction names');
     if (complete && (e.applicability.state !== 'current' || e.observedCompleteness !== 'complete')) bad(at, 'a complete inventory that is not current and observed complete');
     const partIds = new Set<string>();
     for (const p of e.parts) {
@@ -1002,6 +1126,9 @@ function check(value: unknown): GroupAdapterResult<GroupOverlayAdapterOutput> {
       if (t?.role !== 'listing-part' || t.observationId !== p.observationId) bad(at, `part ${p.observationId} does not name its listing-part record`);
       const r = stateRecords.get(p.recordId);
       if (r !== undefined && (r.key.subject !== e.subject || r.key.attribute !== partAttribute(e.slotClass, p.observationId))) bad(at, `part ${p.observationId} names a record of another listing`);
+      // The completeness of the inventory is derived from these two fields: they must say what the record of the part says.
+      if (p.usable !== (p.completeness !== 'not-usable')) bad(at, `part ${p.observationId} is usable exactly when it has a completeness`);
+      if (e.applicability.state === 'current' && r !== undefined && p.usable !== (r.observation.status === 'present')) bad(at, `part ${p.observationId} is recorded otherwise in the state`);
       partIds.add(p.recordId);
     }
     if (e.basis.some((id) => !partIds.has(id))) bad(at, 'the basis cites a record outside the inventory parts');
@@ -1060,13 +1187,14 @@ export function groupSlotsOf(output: GroupOverlayAdapterOutput, owner: string, s
 }
 
 /**
- * The memberships of a validated output that one direction observed and a
- * complete listing of the other direction omits. A `present` view of such a
- * slot is what one direction reported, not a resolved membership; both
- * listings are declared incomplete. The conflicts of the group evidence
- * itself stay in the evidence the output binds by digest.
+ * The memberships of a validated output that one direction observed and the
+ * listing of the other direction, complete by its own parts, omits; both
+ * current. A `present` view of such a slot is what one direction reported,
+ * not a resolved membership; both listings are declared incomplete. The
+ * conflicts of the group evidence itself stay in the evidence the output
+ * binds by digest.
  */
 export function groupMembershipContradictionsOf(output: GroupOverlayAdapterOutput): GroupAdapterResult<readonly GroupMembershipContradiction[]> {
   if (!isValidatedGroupAdapterOutput(output)) return fail(UNVALIDATED);
-  return { ok: true, value: deepFreeze(membershipContradictions(output.group.subjects, output.group.listings)) };
+  return { ok: true, value: deepFreeze([...compareDirections(output.group.subjects, output.group.listings, output.group.slots, output.group.records).contradictions]) };
 }

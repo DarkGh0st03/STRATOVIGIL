@@ -71,7 +71,7 @@ import type { ArtifactStore, StoreError } from '../ports/index.js';
 import { verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
 import { GROUP_ADAPTER_LINEAGE_LIMITS, verifyGroupAdapterLineage, type GroupAdapterLineage } from './group-lineage.js';
 
-export const OVERLAY_ANCESTRY_VERIFIER_VERSION = '0.1.0';
+export const OVERLAY_ANCESTRY_VERIFIER_VERSION = '0.2.0';
 
 /**
  * Bounds of one ancestry verification. The seed lineage verifiers keep their
@@ -237,6 +237,7 @@ interface AdapterIssues {
 
 function outputFailure(r: AdapterIssues, contract: string): never {
   const first = r.issues[0];
+  if (first?.code === 'unsupported' && first.pointer === '/contractVersion') return fail('unsupported', 'seed-version', `the seed is an output of ${contract} that this build does not read: ${first.message}`);
   const bounds = r.issues.some((i) => i.code === 'bounds');
   return fail(bounds ? 'bounds' : 'inconsistent', bounds ? 'limit' : 'seed-mismatch', `the seed is not a valid output of ${contract}: ${first === undefined ? '' : `${first.code} at ${first.pointer || '/'}: ${first.message}`}`);
 }

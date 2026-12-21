@@ -80,7 +80,7 @@ import type { ArtifactStore, StoreError } from '../ports/index.js';
 import { verifyIngestRunAnchor, verifyM1AdapterLineage, type M1AdapterLineage } from './adapter-lineage.js';
 
 /** Version of the group lineage rules implemented here. */
-export const GROUP_ADAPTER_LINEAGE_VERSION = '0.1.0';
+export const GROUP_ADAPTER_LINEAGE_VERSION = '0.2.0';
 
 /** Bounds of one group lineage verification (the M1 part keeps the v0.1 lineage bounds). */
 export const GROUP_ADAPTER_LINEAGE_LIMITS = Object.freeze({
@@ -259,6 +259,8 @@ function adapterOutput(output: unknown): GroupOverlayAdapterOutput {
   const schema = typeof value === 'object' && value !== null ? (value as { schema?: unknown }).schema : undefined;
   if (typeof schema === 'string' && schema !== GROUP_OVERLAY_ADAPTER_SCHEMA && schema.startsWith('stratovigil.m1-group-overlay-adapter/')) fail('unsupported', 'output-version', `output schema ${schema} is not supported (supported: ${GROUP_OVERLAY_ADAPTER_SCHEMA})`);
   const checked = validateGroupAdapterOutput(value);
+  const unsupported = checked.ok ? undefined : checked.issues.find((i) => i.code === 'unsupported' && i.pointer === '/contractVersion');
+  if (unsupported !== undefined) fail('unsupported', 'output-version', unsupported.message);
   if (!checked.ok) return fail('inconsistent', 'output-invalid', `the output is not a valid v0.2 output: ${checked.issues[0]?.code ?? ''}: ${checked.issues[0]?.message ?? ''}`);
   return checked.value;
 }

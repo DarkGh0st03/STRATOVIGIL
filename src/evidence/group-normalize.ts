@@ -26,7 +26,11 @@
  *    evidence of an unlisted policy, membership evidence from the user side
  *    against a complete group listing (and the converse), differing default
  *    versions and differing documents of one policy version are unresolved
- *    conflicts: nothing is chosen.
+ *    conflicts: nothing is chosen;
+ *  - the two membership directions are compared in two phases: every
+ *    contradicted pair is found from the completeness each inventory has by
+ *    its own parts, and only then are the inventories updated. The result
+ *    does not depend on the order of the inventories or on observation ids.
  */
 import type {
   AcquisitionStatus,
@@ -66,7 +70,7 @@ import { parseIamArn } from './group-validate.js';
 import { IdentityRegistry } from './identities.js';
 import { quality } from './rules.js';
 
-export const GROUP_EVIDENCE_VERSION = '0.2.1';
+export const GROUP_EVIDENCE_VERSION = '0.3.0';
 export const GROUP_COMPONENT = { name: 'stratovigil-group-evidence', version: GROUP_EVIDENCE_VERSION } as const;
 
 export interface GroupNormalizeInput {
@@ -204,11 +208,13 @@ interface ListingPart<T> {
   readonly items: readonly { readonly key: string; readonly item: T }[];
 }
 
+type Completeness = 'complete' | 'incomplete' | 'unknown' | 'contradicted';
+
 interface Draft<T> {
   readonly inventoryId: string;
   owner: ReferenceResolution;
   readonly parts: ListingPart<T>[];
-  completeness: 'complete' | 'incomplete' | 'unknown' | 'contradicted';
+  completeness: Completeness;
 }
 
 /** M1-R2 listing rule: complete parts must agree and no usable part may list an item outside them. */
@@ -245,6 +251,53 @@ function addConflict(conflicts: Map<string, GroupConflict>, predicate: GroupConf
   }
   const all = [...merged.entries()].map(([value, evidence]) => ({ value, evidence: uniqSorted(evidence) })).sort((a, b) => compare(a.value, b.value));
   if (all.length >= 2) conflicts.set(conflictId, { conflictId, predicate, subject, values: all, resolution: 'unresolved' });
+}
+
+/**
+ * One current membership inventory, as the comparison of the two directions
+ * reads it. Nothing here changes while pairs are looked for.
+ */
+interface DirectionListing {
+  /** The owner: a resolved, current identity. */
+  readonly owner: { readonly identity: string; readonly alias: string; readonly uniqueId: string | null };
+  readonly inventoryId: string;
+  /** Completeness by its own parts alone, before any comparison between directions. */
+  readonly own: Completeness;
+  /** Usable observations that list each resolved identity. */
+  readonly named: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Unattributed references by alias: the unique id each one pins, or null. */
+  readonly unattributed: ReadonlyMap<string, readonly (string | null)[]>;
+  /** Usable complete parts: the evidence of an omission. */
+  readonly completeParts: readonly string[];
+}
+
+interface OmittedMembership {
+  readonly observing: DirectionListing;
+  readonly omitting: DirectionListing;
+  /** Every usable observation that lists the membership. */
+  readonly evidence: readonly string[];
+}
+
+/** Whether an unattributed reference of the listing may denote the entity: same alias, and no unique id that tells them apart. */
+function mayName(listing: DirectionListing, entity: DirectionListing['owner']): boolean {
+  return (listing.unattributed.get(entity.alias) ?? []).some((pinned) => pinned === null || entity.uniqueId === null || pinned === entity.uniqueId);
+}
+
+/**
+ * Every membership that a listing of `observing` names and the listing of the
+ * named identity, complete by its own parts, omits. Both maps hold current
+ * inventories by owner identity. The work follows the listed memberships.
+ */
+function omittedMemberships(observing: ReadonlyMap<string, DirectionListing>, opposite: ReadonlyMap<string, DirectionListing>): OmittedMembership[] {
+  const out: OmittedMembership[] = [];
+  for (const listing of observing.values()) {
+    for (const [identity, evidence] of listing.named) {
+      const other = opposite.get(identity);
+      if (other?.own !== 'complete' || other.named.has(listing.owner.identity) || mayName(other, listing.owner)) continue;
+      out.push({ observing: listing, omitting: other, evidence: [...evidence] });
+    }
+  }
+  return out;
 }
 
 function applicabilityOf(owner: ReferenceResolution, hasUsable: boolean): Applicability {
@@ -473,6 +526,9 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     if (d === undefined) {
       d = { inventoryId: id, owner, parts: [], completeness: 'unknown' };
       map.set(id, d);
+    } else if (d.owner.pinnedUniqueId === null && owner.pinnedUniqueId !== null) {
+      // Several listings of one owner: an attribution by unique id is kept over one by time, whatever the order.
+      d.owner = owner;
     }
     return d;
   };
@@ -492,9 +548,6 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     }
   }
   for (const i of identities) if (i.entityType === 'group') draftFor(memberships, 'membership', groupRefOf(i.identityId));
-  for (const d of memberships.values()) listingCompleteness(d, conflicts, 'membership-listing');
-  for (const d of userGroups.values()) listingCompleteness(d, conflicts, 'membership-listing');
-
   const accountOf = (arn: string): string => parseIamArn(arn)?.account ?? '';
   interface Entry {
     ref: ReferenceResolution;
@@ -520,55 +573,84 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     return out;
   };
 
-  // Cross-direction: group listings and user listings must not contradict each other.
-  const membersOf = new Map<string, Map<string, string[]>>();
-  const groupsOf = new Map<string, Map<string, string[]>>();
-  const memberCache = new Map<string, Map<string, Entry>>();
-  for (const d of memberships.values()) {
-    const entries = memberEntries(d, 'user');
-    memberCache.set(d.inventoryId, entries);
-    if (d.owner.identity === null) continue;
-    const m = new Map<string, string[]>();
-    for (const e of entries.values()) if (e.ref.identity !== null) m.set(e.ref.identity, e.evidence);
-    membersOf.set(d.owner.identity, m);
-  }
-  const groupCache = new Map<string, Map<string, Entry>>();
-  for (const d of userGroups.values()) {
-    const entries = memberEntries(d, 'group');
-    groupCache.set(d.inventoryId, entries);
-    if (d.owner.identity === null) continue;
-    const m = new Map<string, string[]>();
-    for (const e of entries.values()) if (e.ref.identity !== null) m.set(e.ref.identity, e.evidence);
-    groupsOf.set(d.owner.identity, m);
-  }
-  const completeEvidence = (d: Draft<Member>): string[] => d.parts.filter((p) => p.part.usable && p.part.completeness === 'complete').map((p) => p.obs.rec.observationId);
-  const byOwner = (map: Map<string, Draft<Member>>, id: string): Draft<Member> | undefined => [...map.values()].find((d) => d.owner.identity === id);
-  for (const [user, groups] of groupsOf) {
-    for (const [group, evidence] of groups) {
-      const gd = byOwner(memberships, group);
-      if (gd?.completeness === 'complete' && !(membersOf.get(group)?.has(user) ?? false)) {
-        addConflict(conflicts, 'group-membership', `${group}|${user}`, [
-          { value: 'member (user-side listing)', evidence },
-          { value: 'not listed by a complete group listing', evidence: completeEvidence(gd) },
-        ]);
-        gd.completeness = 'contradicted';
-        const ud = byOwner(userGroups, user);
-        if (ud !== undefined) ud.completeness = 'contradicted';
+  /** The unique id known for what a reference denotes; null when none is known. */
+  const knownUniqueId = (ref: ReferenceResolution): string | null => {
+    const id = ref.identity === null ? ref.pinnedUniqueId : (identityById.get(ref.identity)?.uniqueId ?? null);
+    return id === 'unknown' ? null : id;
+  };
+
+  /**
+   * Entries and own completeness of the membership inventories of one
+   * direction. Parts are compared by ARN, and by unique id as well when they
+   * name one ARN with different unique ids: two incarnations are two members.
+   */
+  const settle = (map: ReadonlyMap<string, Draft<Member>>, type: 'user' | 'group', cache: Map<string, Map<string, Entry>>): Map<string, DirectionListing> => {
+    const current = new Map<string, DirectionListing>();
+    for (const d of map.values()) {
+      const entries = memberEntries(d, type);
+      cache.set(d.inventoryId, entries);
+      const uniqueIds = new Map<string, Set<string>>();
+      for (const { ref } of entries.values()) {
+        const id = knownUniqueId(ref);
+        if (id !== null) uniqueIds.set(ref.arn, (uniqueIds.get(ref.arn) ?? new Set<string>()).add(id));
       }
+      const keyOf = ({ arn, listedId }: Member): string => {
+        if ((uniqueIds.get(arn)?.size ?? 0) < 2) return arn;
+        const ref = entries.get(`${arn}#${listedId}`)?.ref;
+        return `${arn}#${(ref === undefined ? null : knownUniqueId(ref)) ?? 'unknown'}`;
+      };
+      const compared: Draft<Member> = { ...d, parts: d.parts.map((p) => ({ ...p, items: p.items.map(({ item }) => ({ key: keyOf(item), item })) })) };
+      listingCompleteness(compared, conflicts, 'membership-listing');
+      d.completeness = compared.completeness;
+
+      const usable = d.parts.filter((p) => p.part.usable);
+      if (d.owner.identity === null || applicabilityOf(d.owner, usable.length > 0).state !== 'current') continue;
+      const named = new Map<string, Set<string>>();
+      const unattributed = new Map<string, (string | null)[]>();
+      for (const { ref, evidence } of entries.values()) {
+        if (ref.identity === null) {
+          unattributed.set(ref.alias, [...(unattributed.get(ref.alias) ?? []), ref.pinnedUniqueId]);
+          continue;
+        }
+        const ids = named.get(ref.identity) ?? new Set<string>();
+        for (const id of evidence) ids.add(id);
+        named.set(ref.identity, ids);
+      }
+      current.set(d.owner.identity, {
+        owner: { identity: d.owner.identity, alias: d.owner.alias, uniqueId: knownUniqueId(d.owner) },
+        inventoryId: d.inventoryId,
+        own: d.completeness,
+        named,
+        unattributed,
+        completeParts: usable.filter((p) => p.part.completeness === 'complete').map((p) => p.obs.rec.observationId),
+      });
     }
+    return current;
+  };
+  const memberCache = new Map<string, Map<string, Entry>>();
+  const groupCache = new Map<string, Map<string, Entry>>();
+  const groupListings = settle(memberships, 'user', memberCache);
+  const userListings = settle(userGroups, 'group', groupCache);
+
+  // Cross-direction: first every contradicted pair, from the listings as they are by themselves; then the updates.
+  const byUsers = omittedMemberships(userListings, groupListings);
+  const byGroups = omittedMemberships(groupListings, userListings);
+  for (const { observing, omitting, evidence } of byUsers) {
+    addConflict(conflicts, 'group-membership', `${omitting.owner.identity}|${observing.owner.identity}`, [
+      { value: 'member (user-side listing)', evidence: [...evidence] },
+      { value: 'not listed by a complete group listing', evidence: [...omitting.completeParts] },
+    ]);
   }
-  for (const [group, members] of membersOf) {
-    for (const [user, evidence] of members) {
-      const ud = byOwner(userGroups, user);
-      if (ud?.completeness === 'complete' && !(groupsOf.get(user)?.has(group) ?? false)) {
-        addConflict(conflicts, 'group-membership', `${group}|${user}`, [
-          { value: 'member (group listing)', evidence },
-          { value: 'not listed by a complete user-side listing', evidence: completeEvidence(ud) },
-        ]);
-        ud.completeness = 'contradicted';
-        const gd = byOwner(memberships, group);
-        if (gd !== undefined) gd.completeness = 'contradicted';
-      }
+  for (const { observing, omitting, evidence } of byGroups) {
+    addConflict(conflicts, 'group-membership', `${observing.owner.identity}|${omitting.owner.identity}`, [
+      { value: 'member (group listing)', evidence: [...evidence] },
+      { value: 'not listed by a complete user-side listing', evidence: [...omitting.completeParts] },
+    ]);
+  }
+  for (const { observing, omitting } of [...byUsers, ...byGroups]) {
+    for (const { inventoryId } of [observing, omitting]) {
+      const d = memberships.get(inventoryId) ?? userGroups.get(inventoryId);
+      if (d !== undefined) d.completeness = 'contradicted';
     }
   }
 

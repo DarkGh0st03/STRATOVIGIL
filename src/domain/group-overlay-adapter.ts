@@ -52,7 +52,13 @@ import { CanonicalRef, RawRef } from './refs.js';
 import { IdentityExistence } from './snapshot.js';
 import { StateOverlay } from './state-overlay.js';
 
-export const GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION = '0.2.0';
+/**
+ * Version of the rules an output must satisfy, bound into every output. The
+ * shape is that of the schema id. 0.3.0: the recorded completeness of a
+ * membership inventory must follow from its own parts and from every pair
+ * the two directions contradict. A reader accepts only this version.
+ */
+export const GROUP_OVERLAY_ADAPTER_CONTRACT_VERSION = '0.3.0';
 export const GROUP_OVERLAY_ADAPTER_SCHEMA = 'stratovigil.m1-group-overlay-adapter/v0.2';
 /** The subject kind of every group-evidence owner (groups and users); never the M1 subject kind. */
 export const GROUP_SUBJECT_KIND = 'm1-group-owner';
@@ -175,13 +181,17 @@ export const GroupListingEntry = z.strictObject({
   subject: Subject,
   slotClass: GroupSlotClass,
   inventoryId: z.string().min(1).max(4200),
-  /** Observed completeness and state of the inventory, as the group evidence records them (never degraded). */
+  /**
+   * Observed completeness and state of the inventory, as the group evidence records them (never degraded). For a membership
+   * inventory, `contradicted` when its own parts disagree or a pair contradicts it (see `groupMembershipContradictionsOf`);
+   * checked against the tables.
+   */
   observedCompleteness: z.enum(['complete', 'incomplete', 'unknown', 'contradicted']),
   state: InventoryState,
   applicability: Applicability,
   /**
    * `complete` exactly when the inventory state is complete (complete-empty or complete-non-empty), which requires it to be
-   * current, and no current listing of the other membership direction contradicts it (see `groupMembershipContradictionsOf`).
+   * current and not contradicted, and none of its unattributed references may stand for a membership the other direction names.
    */
   declared: z.enum(['complete', 'incomplete']),
   basis: z.array(LocalId).max(64),

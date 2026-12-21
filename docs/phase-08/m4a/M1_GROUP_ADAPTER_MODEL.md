@@ -8,11 +8,11 @@ The adapter is informational. It records what was observed about groups, members
 
 | Item | Value |
 | --- | --- |
-| Contract | `stratovigil.m1-group-overlay-adapter/v0.2`, contract version `0.2.0`, module `src/domain/group-overlay-adapter.ts` |
-| Adapter | `src/evidence/group-adapter.ts`, version `0.2.0` |
+| Contract | `stratovigil.m1-group-overlay-adapter/v0.2`, contract version `0.3.0`, module `src/domain/group-overlay-adapter.ts` |
+| Adapter | `src/evidence/group-adapter.ts`, version `0.3.0` |
 | Manifest | `stratovigil.group-evidence-manifest/v0.1` |
-| Lineage | `src/application/group-lineage.ts`, version `0.1.0` |
-| Tests | `test/evidence/group-adapter.test.ts`, `test/application/group-lineage.test.ts` |
+| Lineage | `src/application/group-lineage.ts`, version `0.2.0` |
+| Tests | `test/evidence/group-adapter.test.ts`, `test/evidence/group-adapter-conflicts.test.ts`, `test/evidence/group-adapter-divergence.test.ts`, `test/application/group-lineage.test.ts`, `test/application/group-conflicts-lineage.test.ts` |
 
 ## 1. Inputs and what they must satisfy
 
@@ -97,7 +97,7 @@ Memberships carry no content attribute: a membership is existence only.
 
 ## 5. Listing completeness
 
-A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty` and no current listing of the other membership direction contradicts it (§5.1). That requires:
+A group listing is declared `complete` exactly when the group evidence calls the inventory `complete-empty` or `complete-non-empty` and, for a membership listing, no pair is undetermined because of it (§5.1). That requires:
 - the owner incarnation is current;
 - the evidence is fresh;
 - the inventory has at least one usable complete part;
@@ -120,16 +120,18 @@ Consequences:
 
 `group-membership` holds what group listings report about users. `user-group-membership` holds what user-side listings report about groups. They are separate classes, and neither is derived from the other.
 
-A pair (group, user) is **contradicted** when both listings are current, one names the membership, and the other has a usable complete part but does not name it. Then:
+A pair (group, user) is **contradicted** by the rule of the group evidence ([IAM_GROUP_EVIDENCE_MODEL.md](../iam-group/IAM_GROUP_EVIDENCE_MODEL.md) §4.1): both listings are current, one names the membership, and the other, complete by its own parts, does not name it and has no unattributed reference that may stand for it. Then:
 - the observed record stays, in the direction that observed it, and its slot view is `present`;
 - both inventories are declared `incomplete`, so the omitting direction gives `unknown`, never `known-absent`;
 - `groupMembershipContradictionsOf(output)` names the pair, the direction that observed it and both inventories.
 
-A listing that is not current, for example of a superseded incarnation of a group, contradicts nothing here. The group evidence may still record the disagreement as a conflict; the inventory it calls contradicted is then declared `incomplete` for that reason.
+A listing that is not current, for example of a superseded incarnation of a group, contradicts nothing.
+
+A pair is **undetermined** when only the unattributed reference stands in the way: a complete listing holds a reference to the same ARN that is attributed to nobody, and it may or may not be the identity the other direction names. The inventory stays `complete` as observed, and is declared `incomplete`: its overlay slot for that identity is `unknown`, not `known-absent`.
 
 A `present` view of a membership slot is therefore what one direction reported. It is not a resolved membership while the pair is contradicted. A consumer that needs a fact about the pair must consult the contradictions; the adapter resolves nothing.
 
-The group evidence records the conflict of a contradicted listing once, for the first pair it meets, and may leave the inventories of further pairs marked complete. The adapter does not rely on that mark: it compares every pair of the tables, and validation repeats the comparison. In that case `state` still shows what the group evidence recorded, and `declared` is `incomplete`.
+**Two independent checks.** The group evidence compares the listings it normalizes. The adapter compares the directions again from its own tables: it derives the completeness of each inventory by its parts from the parts and from the records that say which part lists which entry, then finds every pair, then derives the completeness each membership inventory must have recorded. It does not infer the first completeness from the recorded one, because `contradicted` does not tell whether an inventory was complete by its own parts. A difference rejects the output: `derivation-mismatch` when it is built, `integrity-mismatch` when it is read.
 
 ## 6. Combined state and overlay
 
@@ -155,7 +157,9 @@ Any disagreement rejects the output (`derivation-mismatch`).
 - that the M1 records, bindings and declarations are exactly the embedded ones;
 - that every group subject, slot, listing and record is consistent with the state and the overlay;
 - that listing members are exactly the keys of the listing's slots;
-- that declarations match the inventory state and the contradictions of §5.1;
+- that every slot of an inventory is listed by usable parts of it, and that a part is usable exactly when its record in the state says so;
+- that the recorded completeness of every membership inventory is the one its parts and the pairs of §5.1 give;
+- that declarations match the inventory state and the undetermined pairs of §5.1;
 - that the tables are complete and in canonical order;
 - the digest.
 
@@ -185,7 +189,7 @@ The manifest's identity is the SHA-256 of its RFC 8785 bytes, and that identity 
 
 `verifyGroupAdapterLineage({ store, groupManifest, output, allowUnavailableDocuments? })` performs these steps in order. The first failure stops it with a typed status and one issue.
 
-1. **Output.** The output is read or validated as v0.2; another contract gives `unsupported`.
+1. **Output.** The output is read or validated as v0.2; another contract, or another contract version, gives `unsupported/output-version`.
 2. **Anchor.** The manifest is read through a checked view: size and SHA-256 equal the anchor, the bytes are canonical, and the schema is supported. The documents are sorted and unique.
 3. **M1 part.** The embedded v0.1 output passes `verifyM1AdapterLineage` against the run the manifest names. It uses the M1 selection the v0.2 output records, and the run's semantic digest must equal the manifest's. A failure is `ingest-lineage` with the v0.1 status.
 4. **Group material.**
@@ -268,8 +272,19 @@ The bytes read by one verification are at most the sum of the two read bounds. P
 The adapter is additive. The following are unchanged:
 - the M1 adapter (one internal function is now exported) and the v0.1 contract;
 - the v0.1 lineage;
-- the group evidence extension and access-review;
+- the group evidence extension and access-review (the contract itself; see the versions below);
 - the evidence-state and overlay contracts;
 - the CLI;
 - the evaluator and the verifier;
 - frozen material and dependencies.
+
+**Versions.** Contract version `0.3.0` binds outputs to group evidence `0.3.0` and to the checks of §5.1. The shape is unchanged, so the schema id stays `v0.2`. A reader accepts only its own contract version.
+
+| Output of contract version 0.2.0, read by this build | Result |
+| --- | --- |
+| `readGroupAdapterOutput`, `validateGroupAdapterOutput` | `unsupported` at `/contractVersion` |
+| `verifyGroupAdapterLineage` | `unsupported/output-version` |
+| as the seed of an overlay ancestry | `unsupported/seed-version` |
+| `assessAdapterFreshness`, `assessVerifiedAdapterFreshness` | `unsupported-version` |
+
+An output of contract version 0.2.0 keeps its bytes and its identity, and the build that made it reads and verifies it. A current output is adapted again from the same material, over a new manifest. The M1 adapter output (v0.1), its lineage and its freshness do not depend on group evidence and are the same in both versions. On the committed synthetic example the combined evidence state, the seed overlay and the freshness assessment keep their identities too, because contract version 0.2.0 already declared every contradicted inventory incomplete; the output, the manifest and an ancestry over the output have new ones.

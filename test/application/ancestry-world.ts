@@ -38,8 +38,8 @@ export interface Seeds {
   readonly groupManifest: CanonicalRef;
 }
 
-/** Publishes a run for role `name` into `ws`, links group evidence to it and adapts both. `missing` M1 files are named but not supplied. */
-export async function publishSeeds(ws: string, fixture: string, name: string, files: Readonly<Record<string, string>> = {}, missing: readonly string[] = []): Promise<Seeds> {
+/** Publishes a run for role `name` into `ws`, links group evidence to it and adapts both. `missing` M1 files are named but not supplied; `extend` adds group evidence. */
+export async function publishSeeds(ws: string, fixture: string, name: string, files: Readonly<Record<string, string>> = {}, missing: readonly string[] = [], extend: (w: World) => void = () => undefined): Promise<Seeds> {
   mkdirSync(fixture, { recursive: true });
   const named = [...Object.keys(files), ...missing];
   const bundleText = JSON.stringify({ ...bundle([roleObs(name), ...named.map((f, i) => docSlot(`d${String(i)}`, `p${String(i)}`, f, {}))]), sources: SOURCES });
@@ -69,6 +69,7 @@ export async function publishSeeds(ws: string, fixture: string, name: string, fi
     w.members(G('ops'), [{ arn: U('alice'), userId: uid(1) }]);
     w.inlineListing(G('ops'), ['ops-inline']);
     w.inlinePolicy(G('ops'), 'ops-inline', w.doc('docs/ops-inline.json', POLICY_DOC('s3:GetObject')));
+    extend(w);
     const bundleBytes = enc(JSON.stringify(w.bundle()));
     const published = await publishGroupEvidence({ store, runId, bundleBytes, configBytes: enc(JSON.stringify(CONFIG)), documents: w.documents });
     if (!published.ok) throw new Error(JSON.stringify(published.issues));

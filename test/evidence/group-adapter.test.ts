@@ -374,10 +374,12 @@ describe('group adapter: listing completeness and uncertainty', () => {
       expect(listings.map((l) => l.declared)).toEqual(['incomplete', 'incomplete', 'incomplete', 'incomplete']);
       // The basis of a contradicted inventory still cites what was observed.
       for (const l of listings) expect(l.basis).toHaveLength(1);
-      // An output whose table and overlay both call a contradicted inventory complete is otherwise consistent, and refused on read.
-      const index = o.group.listings.findIndex((l) => l.state === 'complete-non-empty');
+      // The group evidence calls every one of them contradicted.
+      expect(listings.map((l) => [l.observedCompleteness, l.state])).toEqual(listings.map(() => ['contradicted', 'conflicting']));
+      // An output whose tables and overlay both call one of them complete is otherwise consistent, and refused on read.
+      const index = o.group.listings.findIndex((l) => l.members.length > 0 && l.slotClass === observedBy);
       const listing = o.group.listings[index];
-      if (listing === undefined) throw new Error('no inventory the group evidence calls complete');
+      if (listing === undefined) throw new Error('listing');
       const { base, scope, bindings } = o.overlay;
       const overlay = createStateOverlay(o.state, {
         schema: STATE_OVERLAY_SEED_SCHEMA,
@@ -389,10 +391,10 @@ describe('group adapter: listing completeness and uncertainty', () => {
       if (!overlay.ok) throw new Error(JSON.stringify(overlay.issues));
       const forged = resealed(o, (b) => {
         const l = b.group.listings[index];
-        if (l !== undefined) l.declared = 'complete';
+        if (l !== undefined) Object.assign(l, { declared: 'complete', observedCompleteness: 'complete', state: 'complete-non-empty' });
         b['overlay'] = structuredClone(overlay.value);
       });
-      expect(issues(validateGroupAdapterOutput(forged)).map((i) => i.message)).toEqual(['declared complete exactly when the inventory state is complete and the other membership direction does not contradict it']);
+      expect(issues(validateGroupAdapterOutput(forged)).map((i) => i.message)).toEqual(['the recorded completeness is complete; the parts and the other membership direction give contradicted']);
     }
   });
 
@@ -426,9 +428,10 @@ describe('group adapter: listing completeness and uncertainty', () => {
     const old = slotsOf(o, groupId(b.evidence, G('dev'), gid(1)), 'group-membership').listing;
     expect([old?.applicability.state === 'current', old?.parts.map((p) => p.usable), old?.members.length]).toEqual([false, [true], 1]);
     expect(contradictionsOf(o)).toEqual([]);
-    // The group evidence does record that disagreement as a conflict and calls the user side contradicted; the declaration follows it.
+    // A listing of a superseded incarnation contradicts nothing current: the user side stays complete.
+    expect(b.evidence.conflicts).toEqual([]);
     const own = slotsOf(o, userId(b.evidence, U('alice')), 'user-group-membership').listing;
-    expect([own?.observedCompleteness, own?.declared]).toEqual(['contradicted', 'incomplete']);
+    expect([own?.observedCompleteness, own?.declared]).toEqual(['complete', 'complete']);
   });
 
   it('keeps a member of another account unattributed, and an out-of-scope group out of the evidence state', () => {

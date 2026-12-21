@@ -1,0 +1,503 @@
+{
+  "schema": "stratovigil.group-evidence-bundle/v0.1",
+  "bundleId": "membership-conflicts",
+  "origin": "synthetic",
+  "description": "one group omits two users that name it, one user omits two groups that name them, one agreeing pair",
+  "sources": [
+    {
+      "sourceId": "syn",
+      "sourceKind": "synthetic-api",
+      "tool": "synthetic",
+      "toolVersion": "1",
+      "knownGaps": []
+    }
+  ],
+  "observations": [
+    {
+      "observationId": "i01",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group",
+        "arn": "arn:aws:iam::111111111111:group/ops"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "groupId": "AGPA00000000000000001",
+        "name": "ops",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i02",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group",
+        "arn": "arn:aws:iam::111111111111:group/dev"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "groupId": "AGPA00000000000000002",
+        "name": "dev",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i03",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group",
+        "arn": "arn:aws:iam::111111111111:group/qa"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "groupId": "AGPA00000000000000003",
+        "name": "qa",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i04",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group",
+        "arn": "arn:aws:iam::111111111111:group/sales"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "groupId": "AGPA00000000000000004",
+        "name": "sales",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i11",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user",
+        "arn": "arn:aws:iam::111111111111:user/alice"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "userId": "AIDA00000000000000001",
+        "name": "alice",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i12",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user",
+        "arn": "arn:aws:iam::111111111111:user/bob"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "userId": "AIDA00000000000000002",
+        "name": "bob",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i13",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user",
+        "arn": "arn:aws:iam::111111111111:user/carol"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "userId": "AIDA00000000000000003",
+        "name": "carol",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "i14",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user",
+        "arn": "arn:aws:iam::111111111111:user/henry"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "userId": "AIDA00000000000000004",
+        "name": "henry",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "m01",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-members",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/ops",
+          "groupId": "AGPA00000000000000001"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": []
+      }
+    },
+    {
+      "observationId": "m02",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-members",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/dev",
+          "groupId": "AGPA00000000000000002"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:user/carol",
+            "userId": "AIDA00000000000000003"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "m03",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-members",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/qa",
+          "groupId": "AGPA00000000000000003"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:user/carol",
+            "userId": "AIDA00000000000000003"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "m04",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-members",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/sales",
+          "groupId": "AGPA00000000000000004"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:user/henry",
+            "userId": "AIDA00000000000000004"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "u01",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupsForUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user-groups",
+        "user": {
+          "arn": "arn:aws:iam::111111111111:user/alice",
+          "userId": "AIDA00000000000000001"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:group/ops",
+            "groupId": "AGPA00000000000000001"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "u02",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupsForUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user-groups",
+        "user": {
+          "arn": "arn:aws:iam::111111111111:user/bob",
+          "userId": "AIDA00000000000000002"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:group/ops",
+            "groupId": "AGPA00000000000000001"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "u03",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupsForUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user-groups",
+        "user": {
+          "arn": "arn:aws:iam::111111111111:user/carol",
+          "userId": "AIDA00000000000000003"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": []
+      }
+    },
+    {
+      "observationId": "u04",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupsForUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user-groups",
+        "user": {
+          "arn": "arn:aws:iam::111111111111:user/henry",
+          "userId": "AIDA00000000000000004"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:group/sales",
+            "groupId": "AGPA00000000000000004"
+          }
+        ]
+      }
+    }
+  ]
+}

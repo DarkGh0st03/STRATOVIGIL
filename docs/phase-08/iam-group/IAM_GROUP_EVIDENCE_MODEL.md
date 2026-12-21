@@ -1,6 +1,6 @@
 # IAM group evidence extension: information model v0.2
 
-Status: implemented, including the review corrections IAM-G-R1 and IAM-G-R2 and the pre-M4 correction R-2 (labels of review rounds, see [PROVENANCE](../../PROVENANCE.md)).
+Status: implemented, including the corrections of its earlier reviews (see [PROVENANCE](../../PROVENANCE.md)) and the exhaustive comparison of the two membership directions (§4.1).
 
 Scope: defensive, offline evidence management with synthetic inputs. Nothing in this model is an authorisation result. It computes no access path and no effective permission, and it is not a new canonical milestone.
 
@@ -15,7 +15,7 @@ The extension is a separate, versioned model beside the M1 snapshot. It does not
 | Normalised group evidence | `stratovigil.group-evidence/v0.2` | `src/evidence/group-normalize.ts` |
 | Access review summary | `stratovigil.access-review-summary/v0.2` | `src/evidence/group-summary.ts` |
 
-The component is `stratovigil-group-evidence` version `0.2.1`: the pre-M4 correction R-2 changed a normalisation rule but not the output shape, so the output schemas stay at `v0.2`. Version `0.2.0` was the previously accepted state. Version `0.1.0` (`v0.1` artefact and summary) was the first review state; the corrections changed the document evidence shape and the default-version rule, so both output schemas and the component version were raised. The input schemas are unchanged. The configuration digest covers the configuration object together with the component name and version (`groupConfigDigest`), so a change to either changes the digest.
+The component is `stratovigil-group-evidence` version `0.3.0`: the comparison of the two membership directions finds every contradicted pair (§4.1). The meaning of the output changes, its shape does not, so the output schemas stay at `v0.2`. Version `0.2.1` was the pre-M4 correction R-2, also a rule change without a change of shape. Version `0.2.0` was the previously accepted state. Version `0.1.0` (`v0.1` artefact and summary) was the first review state; the corrections changed the document evidence shape and the default-version rule, so both output schemas and the component version were raised. The input schemas are unchanged. The configuration digest covers the configuration object together with the component name and version (`groupConfigDigest`), so a change to either changes the digest.
 
 **Compatibility with M1.**
 - The M1 fixture bundle, ingest configuration, snapshot, graph, candidate records and run manifests are unchanged.
@@ -125,7 +125,9 @@ Each listing observation is a `part`:
 - it is `incomplete` when truncated, when no page was fetched, or when filtered;
 - it is `unknown` when the truncation was not recorded.
 
-The completeness of the inventory follows the M1-R2 listing rule. Complete parts must agree, and no usable part may list an item outside them; otherwise the inventory is `contradicted`.
+The completeness of the inventory follows the listing rule of the M1 normalizer. Complete parts must agree, and no usable part may list an item outside them; otherwise the inventory is `contradicted`. This is the completeness of the inventory *by its own parts*. Membership parts are compared by ARN. When the usable parts of one membership inventory name one ARN with different known unique ids, those are different members, and the parts are compared by unique id as well.
+
+A membership inventory is also `contradicted` when a pair of the two directions contradicts it (§4.1).
 
 The `state` at the analysis time is decided in this order:
 
@@ -146,7 +148,7 @@ Only `complete-empty` documents emptiness. Missing, partial, stale, failed or co
 
 **Contradictions** are unresolved: nothing is chosen. The following are recorded as `GroupConflict` entries:
 - disagreeing complete listings, or a usable listing with an item outside the complete one;
-- a user-side listing that names a group while the group's complete listing omits the user, and the converse;
+- a user-side listing that names a group while the group's complete listing omits the user, and the converse: every such pair, by the rule of §4.1;
 - a fresh, successful GetGroupPolicy for an inline policy that a complete inline listing omits (as M1-R2.1);
 - fresh "present" and "not-found" responses for one inline policy;
 - two fresh, different documents for one inline policy, or for one version of one policy incarnation;
@@ -177,6 +179,39 @@ Only `complete-empty` documents emptiness. Missing, partial, stale, failed or co
 
 Inventories of historical owners produce no blockers. They are history, not gaps.
 
+### 4.1 The two membership directions
+
+A membership can be reported by the group (GetGroup) and by the user (ListGroupsForUser). A (group, user) pair is **contradicted** when all of the following hold:
+1. both identities are resolved and current, and both have a current inventory with usable evidence;
+2. a usable part of one inventory lists the other identity. The inventory may itself be partial or contradicted: it still observed the membership;
+3. the other inventory is complete by its own parts, before any comparison between directions;
+4. that inventory does not list the first identity, and none of its unattributed references may denote it. A reference may denote an identity when the ARN is the same and no unique id tells them apart: the reference has none, or the same one, or the identity's own is unknown.
+
+When only the last part of condition 4 fails, the pair is *undetermined*: it is neither a contradiction nor a documented absence, and nothing is recorded about it.
+
+The comparison has two phases. Every contradicted pair is found first, while no inventory changes. Then each pair becomes one conflict, and every inventory that takes part in a pair becomes `contradicted` (state `conflicting`). An inventory that a pair contradicts therefore still counts, by its own parts, for its other pairs. The set of contradictions does not depend on the order of the bundle or on observation ids; ids only name the evidence.
+
+The conflict cites every usable observation that lists the membership and every usable complete part that omits it. The entries and the evidence of the inventories stay as each direction reported them. A contradiction says that the two sources disagree: it does not say which one is right, and it establishes neither the membership nor its absence, nor any permission.
+
+A listing that is stale, unavailable, incomplete, contradicted by its own parts, or about a superseded or unresolved identity establishes no omission.
+
+**Versions before 0.3.0** compared the pairs one at a time and marked an inventory `contradicted` at its first pair. When several users named one group whose complete listing omitted them all (or several groups named one user), only one pair was recorded, the observation ids decided which one, and the other inventories stayed `complete`. Those versions also compared the parts of one inventory by ARN alone, let a complete listing of a superseded incarnation contradict a current one, and could cite only part of the evidence of a membership that was listed both with and without a unique id.
+
+### 4.2 Artefacts of earlier versions
+
+An artefact names the component version that made it, and the configuration digest binds that version. Artefacts of version 0.2.1 keep their bytes and identities. The schemas still read them, because their shape is the same; no component of this build takes them as current input:
+
+| Artefact made with 0.2.1 | This build |
+| --- | --- |
+| Group bundle and configuration files | read as before: they are the input of a new normalisation |
+| Group evidence, access review summary | valid against their schemas; the group adapter reports the evidence as `unsupported` |
+| Group-evidence manifest | valid against its schema; the lineage reports `unsupported/normalization-version` |
+| Group adapter output (contract 0.2.0), and what is anchored on it | `unsupported`, see [M1_GROUP_ADAPTER_MODEL.md](../m4a/M1_GROUP_ADAPTER_MODEL.md) §11 |
+
+A historical artefact is reproduced with the build that made it: commit `80c94dc829fccf5d341abd186688ee428c314e9a` of this repository is the last one with version 0.2.1. A current artefact needs a new normalisation of the same bundle, which has its own identity. Nothing is converted in place, and changing the version label of an old artefact is refused, because normalisation is repeated and compared.
+
+`tools/migration/compare-group-evidence.mjs <historical-root>` runs both builds on the same synthetic bytes (`test/fixtures/iam-group/membership-conflicts`) and reports the contradictions added, the inventories changed, and for each artifact identity whether it changed and why.
+
 ## 5. Access review summary
 
 `access-review --fixture <dir> --config <file> [--output summary|evidence]` reads `group-bundle.json` and the document files, and prints the summary (or the full artefact). It writes nothing and publishes no run. The references it prints are computed exactly as the artefact store would compute them.
@@ -203,6 +238,9 @@ The summary also gives:
 | `test/application/access-review.test.ts` | The CLI on the committed fixture `test/fixtures/iam-group/review-a` against `review-a.expected.json`, written from this document before the first run. Also: determinism, the evidence output, usage and input errors, and the M1 semantic versions unchanged. |
 | `test/evidence/group-evidence-corrections.test.ts` | IAM-G-R1: default-version claims in both orders, with and without a GetPolicy default (assert and deny one version, two asserted versions, consistent assert and deny, only denials, GetPolicy against GetPolicyVersion, stale GetPolicy); mapped-id equality of both orders; a fast-check property against the reconciliation rule. IAM-G-R2: canonically equal documents with different bytes; identical bytes in two files; order independence; accepted with rejected, not retained and document-less observations (mixed, not complete); non-current and failed observations kept; conflicting documents keep their own raw entries; managed version records keep their own raw reference; a fast-check property that `accepted` and `documentsComplete` follow the rule and raw entries are exact. |
 | `test/evidence/group-listing-contradictions.test.ts` | Pre-M4 R-2: listed inline policy against fresh NoSuchEntity, both orders, complete and partial listing; stale NoSuchEntity, acquisition failure, unattributed NoSuchEntity and stale listing (no contradiction); listed policy with a document (unaffected); managed attachment against fresh NoSuchEntity of GetPolicy, stale, failed and recreated policy (no contradiction); a fast-check property over listing and direct evidence kinds. |
+| `test/evidence/group-membership-conflicts.test.ts` | §4.1, deterministic: one group omitted by several users and one user omitted by several groups, for every assignment of observation ids and for the reversed bundle; overlapping pairs in both directions; all evidence cited; unaffected inventories unchanged; own completeness against agreeing, missing, partial, unknown, stale, disagreeing and mixed parts; superseded, unknown and unattributed identities; accounts and entity types kept apart; input immutability. |
+| `test/evidence/group-membership-properties.test.ts` | §4.1, fast-check over bounded worlds (`membership-world.ts`): the contradictions, their evidence and the resulting completeness equal those of a naive oracle written from §4.1; renaming the observation ids and reordering the bundle change nothing else; the group adapter finds the same pairs from its own tables. |
+| `test/evidence/group-adapter-conflicts.test.ts`, `test/evidence/group-adapter-divergence.test.ts`, `test/application/group-conflicts-lineage.test.ts` | The adapter's own comparison, also against a normalizer with the earlier defect, refusal of forged completeness, the artefacts of version 0.2.1, and the contradictions through lineage, ancestry and freshness. |
 | existing suites | M1 ingestion, the M3 T1 demonstration and the M2a/M2b normative suites run unchanged; their results are compared in the evidence record. |
 
 No membership was invented to improve a metric. Every state in the fixture follows from its observations.

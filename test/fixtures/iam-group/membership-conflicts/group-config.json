@@ -1,0 +1,17 @@
+{
+  "analysisAsOf": "2026-12-01T00:00:00Z",
+  "consistencyWindowSeconds": 300,
+  "freshness": {
+    "defaultMaxAgeSeconds": 86400,
+    "perClass": [],
+    "policyVersion": "membership-conflicts"
+  },
+  "inputBoundsProfile": "m1-default",
+  "schema": "stratovigil.group-evidence-config/v0.1",
+  "scope": {
+    "accountIds": [
+      "111111111111"
+    ],
+    "partition": "aws"
+  }
+}

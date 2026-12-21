@@ -27,8 +27,8 @@ function base(other: 'inline' | 'managed'): World {
 }
 
 describe('R-2: component version', () => {
-  it('is 0.2.1 (rule change; output schemas unchanged at v0.2)', () => {
-    expect(GROUP_EVIDENCE_VERSION).toBe('0.2.1');
+  it('is 0.3.0 (rule changes; output schemas unchanged at v0.2)', () => {
+    expect(GROUP_EVIDENCE_VERSION).toBe('0.3.0');
   });
 });
 

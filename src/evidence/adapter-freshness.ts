@@ -60,7 +60,7 @@ interface Rejected {
 
 const rejected = (r: Rejected): StateFreshnessResult<never> => ({
   ok: false,
-  issues: r.issues.map((i) => ({ code: i.code === 'bounds' ? 'bounds' : 'adapter-rejected', pointer: i.pointer, message: `${i.code}: ${i.message}`.slice(0, 1024) })),
+  issues: r.issues.map((i) => ({ code: i.code === 'bounds' ? 'bounds' : i.code === 'unsupported' && i.pointer === '/contractVersion' ? 'unsupported-version' : 'adapter-rejected', pointer: i.pointer, message: `${i.code}: ${i.message}`.slice(0, 1024) })),
 });
 
 function checkedOutput(value: unknown): StateFreshnessResult<Checked> {
