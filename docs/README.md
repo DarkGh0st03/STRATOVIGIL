@@ -81,3 +81,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   recomputable assessment, and key, slot and listing views in which only fresh
   records support a proposition. The state and its conflicts are not changed.
   Not wired into path validation yet.
+- [VARIABLE_ENVIRONMENT_MODEL.md](phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md):
+  abstract variable environments: a log of which facts of each modelled request
+  are determined, chosen, environmental or unknown, with persistent choices,
+  explicit scopes, entity domains whose coverage is checked against the
+  overlay, and validation by replay. Nothing is declared true and no effect is
+  assigned to any operation. Not wired into path validation yet.

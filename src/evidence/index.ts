@@ -102,3 +102,5 @@ export {
   type StateFreshnessResult,
 } from './state-freshness.js';
 export { assessAdapterFreshness, type AdapterFreshness } from './adapter-freshness.js';
+export { applyEnvironmentStep, createVariableEnvironment, isValidatedVariableEnvironment, listRequests, readSubject, readVariableEnvironment, serializeVariableEnvironment, validateVariableEnvironment, viewVariable, type EnvironmentSupport, type VariableEnvironmentResult } from './variable-environment.js';
+export { assessEntityCoverage, groupMembershipDomain } from './entity-domain.js';

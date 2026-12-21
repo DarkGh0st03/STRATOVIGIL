@@ -32,7 +32,10 @@ output.
   slots, no permission derived) with a group-evidence manifest and its lineage
   ([M1_GROUP_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md)),
   and a verifier that replays the write sets of an overlay from a verified seed
-  ([OVERLAY_ANCESTRY_MODEL.md](docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md)).
+  ([OVERLAY_ANCESTRY_MODEL.md](docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md)),
+  and abstract variable environments that record which facts of a modelled
+  request are determined, chosen, environmental or unknown
+  ([VARIABLE_ENVIRONMENT_MODEL.md](docs/phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

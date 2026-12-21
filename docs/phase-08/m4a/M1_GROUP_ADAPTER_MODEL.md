@@ -197,6 +197,8 @@ A complete listing observed at t says that no other incarnation was a member **a
 | has a description of known time, and the listing has a known first observation time | `observation-time-unknown` (when no known description precedes the listing and one has an unknown time) |
 | has a description no later than the first observation of the listing | `observed-after-listing` |
 
+The first observation time of a listing is the earliest time of its parts. It is unknown when a part has no known time, usable or not: the inventory may have been observed before the parts whose time is known. A party described more than once is dated by its earliest description of known time.
+
 An incarnation described before t and current at the analysis time existed at t: an incarnation lives in one interval, and a recreation has another unique id. A reference in a listing is not a description. Two observations close in time are not treated as simultaneous: evidence that describes identities after their listings loses precision, and the reason says so.
 
 The answer names the listing with its first observation time, and for each party its existence, its first description time and whether a description precedes the listing. Consumers that need the absence of a membership at the analysis time use this view.
