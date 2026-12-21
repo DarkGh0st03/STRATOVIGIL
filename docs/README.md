@@ -97,3 +97,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   a variable environment, values from variables in force, an exact write set
   and the post-state. Unidentified and unsupported effects stop with an
   explicit outcome; nothing is inferred.
+- [TRANSITION_ASSESSMENT_MODEL.md](phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md):
+  read-only assessment of a stored transition against an environment whose
+  derivation is verified from the store; every unknown is kept, and the
+  conclusion speaks of a modelled change only.

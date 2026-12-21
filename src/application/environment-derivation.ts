@@ -306,7 +306,7 @@ function sameCanonical(a: unknown, b: unknown): boolean {
 // ---------------------------------------------------------------------------
 // Verification
 
-async function derivationOf(request: EnvironmentDerivationRequest): Promise<EnvironmentDerivation> {
+async function derivationOf(request: EnvironmentDerivationRequest): Promise<VerifiedEnvironment> {
   if (typeof request !== 'object' || (request as unknown) === null) return fail('inconsistent', 'invalid-request', 'the request must be an object');
   const { store } = request;
   const anchor = anchorOf(request.derivation);
@@ -357,7 +357,7 @@ async function derivationOf(request: EnvironmentDerivationRequest): Promise<Envi
   // 6. What remains unresolved.
   const unresolved = valueOf(summarizeVariableEnvironment(env, support), 'environment-invalid', 'environment');
 
-  return {
+  const derivation: EnvironmentDerivation = {
     status: 'verified',
     verifierVersion: ENVIRONMENT_DERIVATION_VERIFIER_VERSION,
     derivation: anchor,
@@ -369,6 +369,7 @@ async function derivationOf(request: EnvironmentDerivationRequest): Promise<Envi
     unresolved,
     authority: 'hypothetical',
   };
+  return { derivation, environment: env, support };
 }
 
 /**
@@ -377,8 +378,28 @@ async function derivationOf(request: EnvironmentDerivationRequest): Promise<Envi
  * request; a failure carries one issue, from the first check that fails.
  */
 export async function verifyEnvironmentDerivation(request: EnvironmentDerivationRequest): Promise<EnvironmentDerivationResult> {
+  const r = await verifyEnvironmentWithSupport(request);
+  return r.ok ? deepFreeze({ ok: true as const, value: r.value.derivation }) : r;
+}
+
+/** A verified derivation with the environment and the support rebuilt from the store, for read-only use in this layer. */
+export interface VerifiedEnvironment {
+  readonly derivation: EnvironmentDerivation;
+  readonly environment: VariableEnvironment;
+  readonly support: EnvironmentSupport;
+}
+
+/**
+ * As `verifyEnvironmentDerivation`, and also returns the validated
+ * environment and the support it was replayed with: the evidence state of the
+ * verified seed, the overlays rebuilt from the stored write sets, and the
+ * assessment computed from the named policy. Nothing of it comes from the
+ * caller.
+ */
+export async function verifyEnvironmentWithSupport(request: EnvironmentDerivationRequest): Promise<{ readonly ok: true; readonly value: VerifiedEnvironment } | { readonly ok: false; readonly status: FailureStatus; readonly issues: readonly EnvironmentDerivationIssue[] }> {
   try {
-    return deepFreeze({ ok: true as const, value: await derivationOf(request) });
+    const v = await derivationOf(request);
+    return { ok: true, value: { derivation: deepFreeze(v.derivation), environment: v.environment, support: Object.freeze({ ...v.support, overlays: Object.freeze([...v.support.overlays]) }) } };
   } catch (caught) {
     if (caught instanceof DerivationFailure) return deepFreeze({ ok: false as const, status: caught.status, issues: [caught.issue] });
     throw caught;

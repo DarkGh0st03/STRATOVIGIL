@@ -41,7 +41,9 @@ output.
   ([ENVIRONMENT_DERIVATION_MODEL.md](docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md)),
   and a checker of supplied abstract transitions over those environments that
   reports unidentified effects as unknown
-  ([ABSTRACT_TRANSITION_MODEL.md](docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md)).
+  ([ABSTRACT_TRANSITION_MODEL.md](docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md)),
+  joined read-only in an assessment of stored transitions
+  ([TRANSITION_ASSESSMENT_MODEL.md](docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors
