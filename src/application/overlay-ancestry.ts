@@ -91,7 +91,7 @@ export const OVERLAY_ANCESTRY_VERIFIER_LIMITS = Object.freeze({
    * base, less than 256 bytes each).
    */
   maxReadBytes: OVERLAY_ANCESTRY_LIMITS.maxManifestBytes + GROUP_ADAPTER_LINEAGE_LIMITS.maxOutputBytes + STATE_OVERLAY_LIMITS.maxSerializedBytes + OVERLAY_ANCESTRY_LIMITS.maxSteps * 256,
-  /** Canonical bytes of the overlays a replay builds, computed before the first step (`replayCost`). */
+  /** Sum of the canonical sizes of the overlays a replay builds, bounded from above before the first step (`replayCost`). Not a bound of time or memory. */
   maxReplayBytes: OVERLAY_REPLAY_LIMITS.maxReplayBytes,
 });
 
@@ -141,7 +141,12 @@ export interface OverlayAncestry {
   readonly seed: { readonly output: CanonicalRef; readonly artifactDigest: string; readonly overlayDigest: string } & SeedLineage;
   readonly base: OverlayBase;
   /** What was applied again: every step of the manifest. */
-  readonly replay: { readonly steps: number; readonly writes: number; readonly cost: number };
+  readonly replay: {
+    readonly steps: number;
+    readonly writes: number;
+    /** Upper bound of the sum of the canonical overlay sizes (`replayCost`). Reads are counted apart, against `maxReadBytes`. */
+    readonly cost: number;
+  };
   /** The supplied overlay; its canonical bytes equal those of the reconstructed one. */
   readonly final: { readonly overlayDigest: string; readonly generation: number; readonly bytes: number };
   /** Document coverage of the seed lineage. Replay does not change it. */
@@ -282,7 +287,7 @@ async function verifiedSeed(store: ArtifactStore, seed: AncestrySeed, base: Over
   return { state, overlay, overlayBytes: serialized.value.byteLength, lineage };
 }
 
-/** The processing cost of a history, refused before its first step when it exceeds the bound. */
+/** The replay cost of a history (`replayCost`), refused before its first step when it exceeds the bound. */
 function boundedCost(seedOverlayBytes: number, sizes: readonly number[]): number {
   const cost = replayCost(seedOverlayBytes, sizes);
   if (cost > L.maxReplayBytes) fail('bounds', 'limit', `replaying ${String(sizes.length)} steps would build up to ${String(cost)} bytes of overlays, more than ${String(L.maxReplayBytes)}; no step was applied`);

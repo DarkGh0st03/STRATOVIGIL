@@ -443,6 +443,19 @@ describe('overlay ancestry: bounds', () => {
       expect(!r.ok && r.issues[0]?.message).toContain(text);
     }
     expect(reads).not.toContain('4'.repeat(64));
+    // A history whose cost is exactly the replay bound goes on to its first write set; one byte more is refused.
+    const seedBytes = serializeStateOverlay(a.m1.overlay);
+    if (!seedBytes.ok) throw new Error('seed');
+    const n = L.maxSteps;
+    const free = L.maxReplayBytes - n * seedBytes.value.byteLength;
+    const each = Math.floor(free / ((n * (n + 1)) / 2));
+    const last = each + (free - (each * n * (n + 1)) / 2);
+    const exact = (extra: number) => (m: OverlayAncestryManifest): void => {
+      steps(n, each)(m);
+      at(m.steps, -1).writeSet = big(last + extra);
+    };
+    expect(failure(await run(await forged(three, exact(0))))).toEqual({ status: 'insufficient-evidence', code: 'write-set-unavailable', step: 0 });
+    expect(failure(await run(await forged(three, exact(1))))).toEqual({ status: 'bounds', code: 'limit', step: null });
     expect(failure(await run({ ...three.ref, size: L.maxManifestBytes + 1 }))).toEqual({ status: 'bounds', code: 'limit', step: null });
   });
 });

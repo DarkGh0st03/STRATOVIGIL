@@ -34,12 +34,15 @@ export const OVERLAY_REPLAY_LIMITS = Object.freeze({
   /** One canonical write set: the bound of a decoded overlay document. */
   maxWriteSetBytes: STATE_OVERLAY_LIMITS.maxSerializedBytes,
   /**
-   * Processing bound of one replay (`replayCost`). Applying a write set
-   * canonicalizes the whole overlay again, so a history costs the sum of its
-   * overlay sizes, not the size of its last one. This bound is stricter than
-   * the overlay contract, which allows 1024 overlays of 8 MiB: it holds a
-   * history of 1024 overlays of 1 MiB on average. A longer or larger valid
-   * history is refused with an explicit `bounds` result, before any step.
+   * Bound on the sum of the canonical sizes of the overlays one replay builds
+   * (`replayCost`). Applying a write set canonicalizes the whole overlay
+   * again, so the work grows with that sum, not with the size of the last
+   * overlay. The sum is not a measure of time, memory or all serialization
+   * work: each overlay is canonicalized more than once, and write sets are
+   * decoded besides. This bound is stricter than the overlay contract, which
+   * allows 1024 overlays of 8 MiB: it holds a history of 1024 overlays of
+   * 1 MiB on average. A longer or larger valid history is refused with an
+   * explicit `bounds` result, before any step.
    */
   maxReplayBytes: 1024 * 1024 * 1024,
 });
@@ -123,10 +126,14 @@ export function readOverlayAncestry(bytes: Uint8Array): ReplayResult<OverlayAnce
 }
 
 /**
- * Upper bound, in canonical bytes, of the overlays a replay builds: before
- * step i the overlay has at most the bytes of the seed and of the write sets
- * already applied, and the step adds at most its own write set. Computed from
- * sizes alone, so the same history always has the same cost.
+ * Upper bound of the sum of the canonical sizes of the overlays a replay
+ * builds. The overlay after step i has at most the bytes of the seed and of
+ * the first i write sets: a layer is its write set without `schema` and
+ * `base` (118 canonical bytes), and what the overlay gains besides (one comma
+ * per layer after the first, the parent digest in place of `null`, the digits
+ * of the generation) is less than that at every step. Computed from sizes
+ * alone, so the same history always has the same cost. It bounds sizes, not
+ * time or memory.
  */
 export function replayCost(seedOverlayBytes: number, writeSetBytes: readonly number[]): number {
   let size = seedOverlayBytes;
@@ -165,7 +172,7 @@ export function replayStep(parent: StateOverlay, step: AncestryStep, bytes: Uint
   if (!applied.ok) return applied;
   const child = applied.value;
   if (child.overlayDigest !== step.child) return no('inconsistent', 'child-mismatch', `the step claims child ${step.child}; the write set gives ${child.overlayDigest}`);
-  // Implied by the digest and by applyWriteSet; stated so that a change of either does not go unnoticed.
+  // applyWriteSet sets these fields from the parent; the claimed digest only says which child was expected. Checked so that a change of applyWriteSet does not go unnoticed.
   if (child.parent !== parent.overlayDigest || child.generation !== parent.generation + 1 || child.base.stateDigest !== parent.base.stateDigest || child.base.observedDigest !== parent.base.observedDigest) {
     return no('inconsistent', 'child-mismatch', 'the reconstructed overlay does not follow from its parent');
   }

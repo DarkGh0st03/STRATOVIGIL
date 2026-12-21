@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { publishOverlayAncestry, verifyOverlayAncestry } from '../../src/application/overlay-ancestry.js';
-import { M1_OVERLAY_ADAPTER_SCHEMA, STATE_OVERLAY_LIMITS, type AncestryStep } from '../../src/domain/index.js';
+import { M1_OVERLAY_ADAPTER_SCHEMA, STATE_OVERLAY_LIMITS, type AncestryStep, type StateOverlay } from '../../src/domain/index.js';
 import { applyWriteSet, applyWriteSetBytes } from '../../src/evidence/index.js';
 import { canonicalBytes } from '../../src/foundation/index.js';
 import { POLICY } from '../evidence/m1-adapter-world.js';
@@ -36,16 +36,27 @@ it('verifies a history of the maximum generation, and refuses a longer one', asy
     };
     const steps: AncestryStep[] = [];
     let overlay = seed;
+    // The estimate behind the replay cost stays above every overlay, by the margin of the layer envelope, up to the last digit of the generation.
+    const size = (o: StateOverlay): number => {
+      const b = canonicalBytes(o);
+      if (!b.ok) throw new Error(b.error);
+      return b.value.byteLength;
+    };
+    let estimate = size(seed);
+    let cost = 0;
     for (let i = 0; i < max; i += 1) {
       const w = doc(overlay.overlayDigest, `g${String(i)}`);
       const r = applyWriteSet(overlay, w);
       if (!r.ok) throw new Error(JSON.stringify(r.issues[0]));
       steps.push({ writeSet: await stored(w), parent: overlay.overlayDigest, child: r.value.overlayDigest });
       overlay = r.value;
+      estimate += steps[i]?.writeSet.size ?? 0;
+      cost += estimate;
+      if ([1, 9, 10, 99, 100, 999, 1000, max].includes(i + 1)) expect([i + 1, estimate - size(overlay)]).toEqual([i + 1, 117 * (i + 1) - 60 - String(i + 1).length]);
     }
     const manifest = { ...zero.value.manifest, steps, final: { overlayDigest: overlay.overlayDigest, generation: max } };
     const verified = await verifyOverlayAncestry({ store: answering(store), ancestry: await stored(manifest), finalOverlay: overlay });
-    expect(verified).toMatchObject({ ok: true, value: { replay: { steps: max, writes: max }, final: { generation: max } } });
+    expect(verified).toMatchObject({ ok: true, value: { replay: { steps: max, writes: max, cost }, final: { generation: max } } });
 
     const more = doc(overlay.overlayDigest, 'one-more');
     const beyond = applyWriteSet(overlay, more);

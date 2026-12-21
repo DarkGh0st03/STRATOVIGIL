@@ -44,7 +44,8 @@ Each write set is a canonical artefact in the unchanged contract
 
 **Identity.** The identity of a manifest is the SHA-256 of its RFC 8785 bytes.
 It covers the whole history. The manifest holds no digest of itself: the
-expected identity is what the caller supplies, from a channel it trusts. Two
+expected identity is what the caller supplies, from a channel it trusts.
+Naming content by digest is neither authentication nor authorization. Two
 histories that differ in one write set, their order or their seed have two
 identities, and both can be valid.
 
@@ -138,20 +139,31 @@ never a shorter history.
 | One overlay | 8 MiB canonical | overlay contract, applied at each step |
 | Artefacts read here | steps + 2 | follows from the step bound |
 | Bytes read here | 44.25 MiB: manifest, larger adapter output, write sets | counted from the references before the first read |
-| Replay | 1 GiB of reconstructed overlays | counted before the first step |
+| Replay | 1 GiB, sum of the canonical sizes of the reconstructed overlays | bounded from above before the first step |
 
 The write sets of a history the overlay contract allows fit in one overlay of
 8 MiB, apart from the schema and base fields that a layer does not keep. The
 read bound allows 256 bytes per step for them, so it excludes no such history.
 
 **Replay cost.** Applying a write set canonicalizes and hashes the whole
-overlay. The cost of a history is therefore the sum of the sizes of its
-overlays, which grows with the square of its length. Before the first step the
-verifier computes an upper bound of that sum from sizes alone: the seed overlay
-plus the write sets applied so far, for each step.
+overlay again, so the work of a replay grows with the sum of the sizes of its
+overlays, and that sum grows with the square of the length of the history.
+Before the first step the verifier computes an upper bound of the sum from
+sizes alone: for each step, the seed overlay plus the write sets applied so
+far. The estimate is conservative by construction. A layer is its write set
+without the `schema` and `base` fields, which take 118 canonical bytes. The
+overlay gains one comma per layer after the first, 62 bytes once when the
+parent digest replaces `null`, and one byte for each new digit of the
+generation. After step `i` the estimate exceeds the size of the overlay by
+`117 i - 60 - d` bytes, where `d` is the number of digits of `i`.
+
+The bound is on that sum and on nothing else. It is not a bound of processor
+time, of memory or of all serialization work: every overlay is canonicalized
+more than once, write sets are decoded, and the supplied final overlay is
+validated apart. How long a replay takes depends on the machine.
 
 This bound is **stricter than the overlay contract**, which allows 1024
-overlays of 8 MiB (8 GiB of processing). 1 GiB admits a history of the maximum
+overlays of 8 MiB (a sum of 8 GiB). 1 GiB admits a history of the maximum
 generation whose overlays average 1 MiB, which includes the maximum number of
 small writes over a small seed. A larger history is valid under the overlay
 contract and is refused here explicitly, before any step.

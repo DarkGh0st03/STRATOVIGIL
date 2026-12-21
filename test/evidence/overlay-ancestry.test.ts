@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { OVERLAY_ANCESTRY_SCHEMA, type AncestryStep, type CanonicalRef, type SlotWrite, type StateOverlay } from '../../src/domain/index.js';
 import { OVERLAY_REPLAY_LIMITS, applyWriteSetBytes, readFinalOverlay, readOverlayAncestry, replayCost, replayStep, type ReplayResult } from '../../src/evidence/index.js';
 import { canonicalBytes, sha256Hex } from '../../src/foundation/index.js';
-import { baseState, named, overlayOn, put, remove, single, writeSetDoc } from './overlay-world.js';
+import { SCOPE, baseState, named, overlayOn, put, remove, single, writeSetDoc } from './overlay-world.js';
 
 const bytesOf = (v: unknown): Uint8Array => {
   const c = canonicalBytes(v);
@@ -159,6 +159,28 @@ describe('replay over an abstract overlay', () => {
 
   it('computes the cost from sizes alone', () => {
     expect([replayCost(10, []), replayCost(10, [1]), replayCost(10, [1, 2, 3])]).toEqual([0, 11, 11 + 13 + 16]);
+  });
+
+  it('estimates every overlay above its size, by the exact margin of the layer envelope', () => {
+    // Maximum-length identifiers, subjects and rationale; texts whose canonical form is longer than their length.
+    const long = 'n'.repeat(128);
+    const texts = ['', '\u0001'.repeat(1024), '\u20ac'.repeat(1024), '\u{1f600}'.repeat(512), '"\\'.repeat(512)];
+    const writer = 'w'.repeat(128);
+    const scope = { ...SCOPE, writers: [writer] };
+    const base = baseState();
+    const seed = overlayOn(base, { scope });
+    const size = (o: StateOverlay): number => bytesOf(o).byteLength;
+    let overlay = seed;
+    let estimate = size(seed);
+    for (let i = 1; i <= 101; i += 1) {
+      const rationale = texts[i % texts.length] ?? '';
+      const slot = i % 3 === 0 ? { ...named('a', 'label', `${long.slice(0, 124)}${String(i)}`), subject: '~'.repeat(256) } : named('a', 'label', 'x');
+      const id = `${'i'.repeat(124)}${String(i)}`;
+      const doc = bytesOf({ ...writeSetDoc(overlay.overlayDigest, id, [i % 2 === 0 ? remove(slot) : put(slot, rationale)], writer), rationale });
+      overlay = value(applyWriteSetBytes(overlay, doc));
+      estimate += doc.byteLength;
+      expect([i, estimate - size(overlay)]).toEqual([i, 117 * i - 60 - String(i).length]);
+    }
   });
 });
 
