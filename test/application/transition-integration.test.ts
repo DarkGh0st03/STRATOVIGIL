@@ -18,6 +18,7 @@ import { assessStoredTransition, type TransitionAssessmentResult } from '../../s
 import { ABSTRACT_TRANSITION_CONTRACT_VERSION, ABSTRACT_TRANSITION_SCHEMA, ENVIRONMENT_DERIVATION_SCHEMA, M1_OVERLAY_ADAPTER_SCHEMA, type CanonicalRef, type SlotRef, type StateOverlay, type VariableEnvironment } from '../../src/domain/index.js';
 import { applyWriteSet, serializeVariableEnvironment } from '../../src/evidence/index.js';
 import { canonicalBytes, sha256Hex } from '../../src/foundation/index.js';
+import type { ArtifactStore } from '../../src/ports/index.js';
 import { A, V, after, created, fact, finite, got, idOf, open, opening, point, req, step, val, type EnvWorld } from '../evidence/environment-world.js';
 import { POLICY } from '../evidence/m1-adapter-world.js';
 import { answering, publishSeeds, put, slot, withStore, writeSet, type Seeds } from './ancestry-world.js';
@@ -39,6 +40,8 @@ interface World {
   readonly env: VariableEnvironment;
   readonly derivation: CanonicalRef;
   readonly w: EnvWorld;
+  /** The stored environment, the write set of the history and the final overlay the manifest names. */
+  readonly refs: { readonly environment: CanonicalRef; readonly writeSet: CanonicalRef; readonly finalOverlay: CanonicalRef };
 }
 
 async function storeIn(ws: string, value: unknown): Promise<CanonicalRef> {
@@ -65,7 +68,7 @@ async function worldIn(dir: string, missing: readonly string[] = []): Promise<Wo
   const envRef = await storeIn(seeds.ws, JSON.parse(new TextDecoder().decode(got(serializeVariableEnvironment(env)))) as unknown);
   const finalRef = await storeIn(seeds.ws, h.value.finalOverlay);
   const derivation = await storeIn(seeds.ws, { schema: ENVIRONMENT_DERIVATION_SCHEMA, environment: { ref: envRef, environmentDigest: env.environmentDigest }, parent: null, overlays: { ancestry: h.value.ref, finalOverlay: finalRef }, policy: null });
-  return { seeds, overlays, env, derivation, w };
+  return { seeds, overlays, env, derivation, w, refs: { environment: envRef, writeSet: raw(doc).ref, finalOverlay: finalRef } };
 }
 
 let world: World;
@@ -188,6 +191,28 @@ describe('nothing is taken on trust', () => {
     let deep: unknown = 1;
     for (let i = 0; i < 20; i++) deep = [deep];
     expect(failed(await assess({ ...t, deep }))).toMatchObject({ status: 'bounds', componentCode: 'bounds' });
+  });
+
+  it('refuses a substituted or missing environment, write set and final overlay, naming the derivation', async () => {
+    const t = ok();
+    const ref = await storeIn(world.seeds.ws, t);
+    const junk = raw({ note: 'substituted' }).bytes;
+    const hiding = (inner: ArtifactStore, sha: string): ArtifactStore => ({ ...answering(inner), read: (r) => (r.sha256 === sha ? Promise.resolve({ ok: false as const, error: { code: 'missing' as const, message: 'not stored' } }) : inner.read(r)) });
+    const run = (store: (s: ArtifactStore) => ArtifactStore) => withStore(world.seeds.ws, (s) => assessStoredTransition({ store: store(s), derivation: world.derivation, transition: ref }));
+    const seen: Record<string, unknown> = {};
+    for (const [name, r] of Object.entries(world.refs)) {
+      seen[`${name} substituted`] = failed(await run((s) => answering(s, new Map([[r.sha256, junk]]))));
+      seen[`${name} missing`] = failed(await run((s) => hiding(s, r.sha256)));
+    }
+    const d = (status: string, code: string, componentCode: string | null = null) => ({ status, component: 'derivation', code, componentCode });
+    expect(seen).toEqual({
+      'environment substituted': d('inconsistent', 'environment-mismatch'),
+      'environment missing': d('insufficient-evidence', 'environment-unavailable'),
+      'writeSet substituted': d('inconsistent', 'overlay-ancestry', 'write-set-mismatch'),
+      'writeSet missing': d('insufficient-evidence', 'overlay-ancestry', 'write-set-unavailable'),
+      'finalOverlay substituted': d('inconsistent', 'overlay-mismatch'),
+      'finalOverlay missing': d('insufficient-evidence', 'overlay-unavailable'),
+    });
   });
 
   it('refuses a request that is not an object, and returns the rebuilt support frozen', async () => {
