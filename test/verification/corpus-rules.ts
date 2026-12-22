@@ -44,6 +44,8 @@ export interface CorpusEntry {
   artefact: string;
   expectedVerdict: string;
   description: string;
+  /** The check of the verifier that has to notice the corruption (classification entries). */
+  check?: string;
 }
 
 export interface CorpusManifest {

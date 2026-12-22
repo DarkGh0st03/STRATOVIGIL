@@ -88,6 +88,8 @@ const entries: readonly Entry[] = [
 rmSync(path.join(here, 'malformed'), { recursive: true, force: true });
 const manifestPath = path.join(here, 'manifest.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Obj & { entries: Obj[] };
+// The classification entries are derived by classification-corpus.test.ts and stay as they are.
+const others = manifest.entries.filter((e) => !String(e['artefact']).startsWith('malformed/'));
 manifest.entries = [];
 for (const [id, base, role, description, make] of entries) {
   const artefact = `malformed/${base}/${role}/${id}.json`;
@@ -95,5 +97,6 @@ for (const [id, base, role, description, make] of entries) {
   writeFileSync(path.join(here, artefact), make());
   manifest.entries.push({ id: `mc4-${id}`, category: 'malformed-structure', artefact, expectedVerdict: 'FAILED', description });
 }
+manifest.entries.push(...others);
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 process.stdout.write(`${String(entries.length)} entries written\n`);

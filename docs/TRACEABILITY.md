@@ -85,6 +85,7 @@ separate commit after it.
 | `evidence/57a3a5f84e4fd16c8972a2476d65317b7c4d7b21/` | final source commit of the independent verification of condition partitions | evidence of that change |
 | `evidence/d5ce0be5ae4f64144ec6551bf3f71c65f0a8abc7/` | final source commit of the classification of one supplied request | evidence of that change |
 | `evidence/23d292b7cfa85e64ecaef821fb07fb2c8745d5e9/` | final source commit of the classification of the requests of a supplied history | evidence of that change |
+| `evidence/c7abf14b7af88022b4413241f52cef0a0e5cb386/` | final source commit of the uncertainty reports of classifications | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

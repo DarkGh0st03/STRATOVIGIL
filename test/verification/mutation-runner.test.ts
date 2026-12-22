@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * MC4 mutation corpus runner (M3.3, category malformed-structure).
+ * MC4 mutation corpus runner for path certificates (M3.3, category
+ * malformed-structure). classification-corpus.test.ts runs the entries for
+ * classifications.
  *
  * Each entry's bytes replace one artefact of a real validate run (T1a or
  * T1d, built here with the production worker); every reference to it is
@@ -51,7 +53,7 @@ interface Located {
 
 function entries(): Located[] {
   return manifest.entries
-    .filter((e) => e.category === 'malformed-structure')
+    .filter((e) => e.artefact.startsWith('malformed/'))
     .map((e) => {
       const [, base, role] = e.artefact.split('/');
       if (base === undefined || role === undefined) throw new Error(`entry ${e.id}: artefact path must be malformed/<base>/<role>/<file>`);

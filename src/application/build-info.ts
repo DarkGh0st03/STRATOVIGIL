@@ -26,7 +26,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { BuildIdentity } from '../domain/index.js';
 import { PRODUCT_NAME, PRODUCT_VERSION, sha256Hex } from '../foundation/index.js';
-import { HISTORY_VERIFIER_VERSION, VERIFIER_VERSION } from '../verification/index.js';
+import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, HISTORY_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION, VERIFIER_VERSION } from '../verification/index.js';
 import { fail } from './path-common.js';
 import { packageRoot } from './workspace.js';
 
@@ -44,6 +44,12 @@ export const TCB_ENTRY_MODULES: readonly string[] = Object.freeze([
  * depend on them. The engine is not reachable from them.
  */
 export const HISTORY_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['application/supplied-history.js', 'application/build-info.js']);
+
+/**
+ * Entry modules of stored classifications (M4c), relative to `dist`. The
+ * engine is reachable: the same module makes the claim and verifies it.
+ */
+export const CLASSIFICATION_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['application/classification-run.js', 'application/build-info.js', 'adapters/iam-evaluator/worker.js']);
 
 /** Upper bound on the number of modules of the closure (a guard, not a policy). */
 const MAX_TCB_MODULES = 1_000;
@@ -117,4 +123,9 @@ export function buildIdentity(root: string = packageRoot()): Promise<BuildIdenti
 /** Build identity of the verification of stored supplied histories. */
 export function historyBuildIdentity(root: string = packageRoot()): Promise<BuildIdentity> {
   return identityOf(root, HISTORY_TCB_ENTRY_MODULES, HISTORY_VERIFIER_VERSION);
+}
+
+/** Build identity of stored classifications: the versions are those of the request and of the history verifier. */
+export function classificationBuildIdentity(root: string = packageRoot()): Promise<BuildIdentity> {
+  return identityOf(root, CLASSIFICATION_TCB_ENTRY_MODULES, `${REQUEST_VERIFIER_VERSION}/${HISTORY_CLASSIFICATION_VERIFIER_VERSION}`);
 }

@@ -1,6 +1,6 @@
 {
   "schema": "stratovigil.mutation-corpus/v0.2",
-  "description": "MC4 verifier mutation corpus (roadmap M3/M4c/M5). Each entry is a deliberately corrupted proof artefact derived from a valid hand-built certificate; the independent verifier must return FAILED or INCONCLUSIVE, never VERIFIED. Categories become mandatory progressively (requiredFrom); an inactive category is NOT_RUN, an active one is REQUIRED and must have entries. M3: malformed-structure is REQUIRED; its entries are derived from real T1a/T1d artefacts (valid/) by derive-malformed.mjs and run by mutation-runner.test.ts.",
+  "description": "MC4 verifier mutation corpus (roadmap M3/M4c/M5). Each entry is a deliberately corrupted proof artefact derived from a valid one; the independent verifier must return FAILED or INCONCLUSIVE, never VERIFIED. Categories become mandatory progressively (requiredFrom); an inactive category is NOT_RUN, an active one is REQUIRED and must have entries. All six are REQUIRED. The entries in malformed/ are derived from real T1a/T1d artefacts (valid/) by derive-malformed.ts and run by mutation-runner.test.ts; those in classification/ are derived from real classifications and run by classification-corpus.test.ts.",
   "milestoneOrder": [
     "M0",
     "M2a",
@@ -27,32 +27,32 @@
     {
       "id": "omitted-region",
       "description": "A region of the partition is removed from the certificate.",
-      "requiredFrom": "M4c",
-      "status": "NOT_RUN"
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
     },
     {
       "id": "wrong-context-justification",
       "description": "A context-key justification does not match the evidence or the declared key state.",
-      "requiredFrom": "M4c",
-      "status": "NOT_RUN"
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
     },
     {
       "id": "dc-without-coverage",
       "description": "A DC flag (all pertinent deny-capable sources known and complete, MC1) is claimed without the coverage that supports it.",
-      "requiredFrom": "M4c",
-      "status": "NOT_RUN"
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
     },
     {
       "id": "hidden-truncation",
       "description": "Search or listing truncation is present but not declared.",
-      "requiredFrom": "M4c",
-      "status": "NOT_RUN"
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
     },
     {
       "id": "state-digest-mismatch",
       "description": "A reconstructed state digest differs from the one recorded in the certificate.",
-      "requiredFrom": "M4c",
-      "status": "NOT_RUN"
+      "requiredFrom": "M3",
+      "status": "REQUIRED"
     },
     {
       "id": "malformed-structure",
@@ -222,6 +222,366 @@
       "artefact": "malformed/t1d/path-result/m23-result-certified-with-blocker.json",
       "expectedVerdict": "FAILED",
       "description": "REJECTED result carrying a blocker"
+    },
+    {
+      "id": "mc4-r01-region-removed",
+      "category": "omitted-region",
+      "artefact": "classification/allowed/r01-region-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the region of the absent key is removed, with its cell",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-r02-cell-removed",
+      "category": "omitted-region",
+      "artefact": "classification/allowed/r02-cell-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "one cell is removed and the count adjusted",
+      "check": "cells"
+    },
+    {
+      "id": "mc4-r03-key-removed",
+      "category": "omitted-region",
+      "artefact": "classification/allowed/r03-key-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the only open key is removed, one cell stands for all",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-r04-regions-merged",
+      "category": "omitted-region",
+      "artefact": "classification/allowed/r04-regions-merged.json",
+      "expectedVerdict": "FAILED",
+      "description": "two regions are replaced by one with the truths of the first",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-r05-cell-repeated",
+      "category": "omitted-region",
+      "artefact": "classification/allowed/r05-cell-repeated.json",
+      "expectedVerdict": "FAILED",
+      "description": "a cell is replaced by a copy of another one",
+      "check": "cells"
+    },
+    {
+      "id": "mc4-r06-denied-regions-removed",
+      "category": "omitted-region",
+      "artefact": "classification/depends/r06-denied-regions-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "only the allowed cells are kept and the status follows them",
+      "check": "cells"
+    },
+    {
+      "id": "mc4-r07-cell-of-a-position-removed",
+      "category": "omitted-region",
+      "artefact": "classification/walk/r07-cell-of-a-position-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "a cell of one position is removed and both counts adjusted",
+      "check": "position:states"
+    },
+    {
+      "id": "mc4-j01-assumption-dropped",
+      "category": "wrong-context-justification",
+      "artefact": "classification/depends/j01-assumption-dropped.json",
+      "expectedVerdict": "FAILED",
+      "description": "the assumption that no endpoint takes part is not listed",
+      "check": "assumptions"
+    },
+    {
+      "id": "mc4-j02-assumption-renamed",
+      "category": "wrong-context-justification",
+      "artefact": "classification/depends/j02-assumption-renamed.json",
+      "expectedVerdict": "FAILED",
+      "description": "an assumption is listed under another name",
+      "check": "assumptions"
+    },
+    {
+      "id": "mc4-j03-fixed-key-changed",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j03-fixed-key-changed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the account of the caller is given another value",
+      "check": "fixed"
+    },
+    {
+      "id": "mc4-j04-fixed-key-hidden",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j04-fixed-key-hidden.json",
+      "expectedVerdict": "FAILED",
+      "description": "a key with one state is not listed",
+      "check": "fixed"
+    },
+    {
+      "id": "mc4-j05-unknown-called-environmental",
+      "category": "wrong-context-justification",
+      "artefact": "classification/depends/j05-unknown-called-environmental.json",
+      "expectedVerdict": "FAILED",
+      "description": "a tag nobody declared is called environmental",
+      "check": "keys"
+    },
+    {
+      "id": "mc4-j06-states-narrowed",
+      "category": "wrong-context-justification",
+      "artefact": "classification/depends/j06-states-narrowed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the source address is said to be always present",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-j07-unknown-called-assumed",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j07-unknown-called-assumed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the states of an unknown key are said to be assumed",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-g01-source-incomplete",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g01-source-incomplete.json",
+      "expectedVerdict": "FAILED",
+      "description": "a denial for want of a grant although the identity policies are said to be incomplete",
+      "check": "coverage"
+    },
+    {
+      "id": "mc4-g02-source-not-applicable",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g02-source-not-applicable.json",
+      "expectedVerdict": "FAILED",
+      "description": "the trust policy is said not to apply",
+      "check": "coverage"
+    },
+    {
+      "id": "mc4-g03-source-left-out",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g03-source-left-out.json",
+      "expectedVerdict": "FAILED",
+      "description": "the row of the service control policies is missing",
+      "check": "coverage"
+    },
+    {
+      "id": "mc4-g04-other-basis",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g04-other-basis.json",
+      "expectedVerdict": "FAILED",
+      "description": "the denial is said to come from a filter that is not there",
+      "check": "cell:0"
+    },
+    {
+      "id": "mc4-g05-explicit-without-a-statement",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g05-explicit-without-a-statement.json",
+      "expectedVerdict": "FAILED",
+      "description": "the missing grant is said to be an explicit denial",
+      "check": "cell:0"
+    },
+    {
+      "id": "mc4-g06-policy-left-out",
+      "category": "dc-without-coverage",
+      "artefact": "classification/denied/g06-policy-left-out.json",
+      "expectedVerdict": "FAILED",
+      "description": "a policy that takes part is not listed",
+      "check": "policies"
+    },
+    {
+      "id": "mc4-t01-unread-condition-hidden",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t01-unread-condition-hidden.json",
+      "expectedVerdict": "FAILED",
+      "description": "a condition that was not read is not among the reasons",
+      "check": "reasons"
+    },
+    {
+      "id": "mc4-t02-unsplit-key-hidden",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t02-unsplit-key-hidden.json",
+      "expectedVerdict": "FAILED",
+      "description": "a key that was not split is not among the reasons",
+      "check": "reasons"
+    },
+    {
+      "id": "mc4-t03-unread-in-the-proof-hidden",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t03-unread-in-the-proof-hidden.json",
+      "expectedVerdict": "FAILED",
+      "description": "the proof does not declare a condition that cannot be read",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-t04-bound-below-the-cells",
+      "category": "hidden-truncation",
+      "artefact": "classification/allowed/t04-bound-below-the-cells.json",
+      "expectedVerdict": "FAILED",
+      "description": "more cells than the declared bound",
+      "check": "cells"
+    },
+    {
+      "id": "mc4-t05-position-removed",
+      "category": "hidden-truncation",
+      "artefact": "classification/walk/t05-position-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "the last position is removed and the cells adjusted",
+      "check": "positions"
+    },
+    {
+      "id": "mc4-t06-unknown-position-removed",
+      "category": "hidden-truncation",
+      "artefact": "classification/history/t06-unknown-position-removed.json",
+      "expectedVerdict": "FAILED",
+      "description": "a position with an unknown answer is removed",
+      "check": "positions"
+    },
+    {
+      "id": "mc4-t07-cells-understated",
+      "category": "hidden-truncation",
+      "artefact": "classification/walk/t07-cells-understated.json",
+      "expectedVerdict": "FAILED",
+      "description": "fewer cells are declared than the positions have",
+      "check": "cells"
+    },
+    {
+      "id": "mc4-t08-unknown-called-allowed",
+      "category": "hidden-truncation",
+      "artefact": "classification/history/t08-unknown-called-allowed.json",
+      "expectedVerdict": "FAILED",
+      "description": "a history with unknown positions is said to be allowed at every position",
+      "check": "status"
+    },
+    {
+      "id": "mc4-s01-other-snapshot",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s01-other-snapshot.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another snapshot",
+      "check": "binding:snapshot"
+    },
+    {
+      "id": "mc4-s02-other-configuration",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s02-other-configuration.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another configuration",
+      "check": "binding:snapshot"
+    },
+    {
+      "id": "mc4-s03-other-request",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s03-other-request.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another request",
+      "check": "binding:request"
+    },
+    {
+      "id": "mc4-s04-other-domains",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/depends/s04-other-domains.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of other declared domains",
+      "check": "binding:domains"
+    },
+    {
+      "id": "mc4-s05-other-profile",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s05-other-profile.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another semantic profile",
+      "check": "binding:profile"
+    },
+    {
+      "id": "mc4-s06-other-document",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s06-other-document.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another policy document",
+      "check": "policies"
+    },
+    {
+      "id": "mc4-s07-older-rules",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s07-older-rules.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "rules this verifier does not know",
+      "check": "versions"
+    },
+    {
+      "id": "mc4-s08-claim-of-another-position",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/walk/s08-claim-of-another-position.json",
+      "expectedVerdict": "FAILED",
+      "description": "the claim of one position is given to another one",
+      "check": "position:states"
+    },
+    {
+      "id": "mc4-s09-state-before-the-change",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/history/s09-state-before-the-change.json",
+      "expectedVerdict": "FAILED",
+      "description": "the last request is bound to the state before the change",
+      "check": "position:states"
+    },
+    {
+      "id": "mc4-s10-other-written-document",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/history/s10-other-written-document.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of other written documents",
+      "check": "binding:requests"
+    },
+    {
+      "id": "mc4-s11-other-record",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/history/s11-other-record.json",
+      "expectedVerdict": "FAILED",
+      "description": "the record of another verification",
+      "check": "binding:history"
+    },
+    {
+      "id": "mc4-s12-other-profile",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/history/s12-other-profile.json",
+      "expectedVerdict": "FAILED",
+      "description": "the digest of another semantic profile",
+      "check": "binding:profile"
+    },
+    {
+      "id": "mc4-c01-authorization",
+      "category": "malformed-structure",
+      "artefact": "classification/allowed/c01-authorization.json",
+      "expectedVerdict": "FAILED",
+      "description": "the claim says it is an authorization",
+      "check": "structure"
+    },
+    {
+      "id": "mc4-c02-unknown-member",
+      "category": "malformed-structure",
+      "artefact": "classification/allowed/c02-unknown-member.json",
+      "expectedVerdict": "FAILED",
+      "description": "an unknown member",
+      "check": "structure"
+    },
+    {
+      "id": "mc4-c03-denial-without-basis",
+      "category": "malformed-structure",
+      "artefact": "classification/denied/c03-denial-without-basis.json",
+      "expectedVerdict": "FAILED",
+      "description": "a denial without a basis",
+      "check": "structure"
+    },
+    {
+      "id": "mc4-c04-authorization",
+      "category": "malformed-structure",
+      "artefact": "classification/walk/c04-authorization.json",
+      "expectedVerdict": "FAILED",
+      "description": "the claim says it is an authorization",
+      "check": "structure"
+    },
+    {
+      "id": "mc4-c05-denial-without-step",
+      "category": "malformed-structure",
+      "artefact": "classification/history/c05-denial-without-step.json",
+      "expectedVerdict": "FAILED",
+      "description": "a denial that names no step",
+      "check": "structure"
     }
   ]
 }

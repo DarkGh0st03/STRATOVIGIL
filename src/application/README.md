@@ -35,3 +35,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Classification of a supplied history:** `history-classification.ts`, `classifySuppliedHistory` and `exposeHistoryClassification` (one supplied request for each step of a stored history whose verification is required again; the outcome is UNKNOWN unless the claim is VERIFIED). See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
 
 **Uncertainty reports:** `uncertainty.ts`, `requestUncertainty` and `historyUncertainty` (every reason of an exposed classification with its class, source and step, and the bounds that were reached). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.
+
+**Stored classifications:** `classification-run.ts`, `publishRequestClassification`, `publishHistoryClassification` and `requireClassification` (a classification stored with every input, the record and the report; it is used only for the consumer's own inputs, profile and build, and after it was verified again). No CLI command. See `docs/phase-08/m4c/STORED_CLASSIFICATION_MODEL.md`.

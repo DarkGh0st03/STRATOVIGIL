@@ -10,10 +10,10 @@ import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { HISTORY_TCB_ENTRY_MODULES, TCB_ENTRY_MODULES, buildIdentity, historyBuildIdentity, trustedModules } from '../../src/application/build-info.js';
+import { CLASSIFICATION_TCB_ENTRY_MODULES, HISTORY_TCB_ENTRY_MODULES, TCB_ENTRY_MODULES, buildIdentity, classificationBuildIdentity, historyBuildIdentity, trustedModules } from '../../src/application/build-info.js';
 import { inspect } from '../../src/application/inspect.js';
 import { verify } from '../../src/application/verify.js';
-import { HISTORY_VERIFIER_VERSION } from '../../src/verification/index.js';
+import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, HISTORY_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION } from '../../src/verification/index.js';
 import { Scratch, fixtureCopy, ingestAndValidate, requireBuild, ROOT, summaryOf, workerFactory } from './m3-world.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
@@ -71,6 +71,20 @@ describe('trusted computing base of stored supplied histories', () => {
     appendFileSync(path.join(dir, 'dist', 'application', 'supplied-history.js'), '\n// changed\n');
     expect(await buildIdentity(dir)).toEqual(path0);
     expect((await historyBuildIdentity(dir)).distributionSha256).not.toBe(history0.distributionSha256);
+  });
+});
+
+describe('trusted computing base of stored classifications', () => {
+  it('has the engine, both verifiers and the evaluator worker, and an identity of its own', async () => {
+    const list = (await trustedModules(ROOT, CLASSIFICATION_TCB_ENTRY_MODULES)) ?? [];
+    for (const m of [...CLASSIFICATION_TCB_ENTRY_MODULES, 'adapters/iam-evaluator/worker.js', 'validation/request-classification.js', 'verification/request-verifier.js', 'verification/history-classification-verifier.js', 'application/uncertainty.js', 'application/supplied-history.js']) expect(list).toContain(m);
+    expect(await trustedModules(ROOT, HISTORY_TCB_ENTRY_MODULES)).not.toContain('application/classification-run.js');
+    const dir = distCopy();
+    const [history0, run0] = [await historyBuildIdentity(dir), await classificationBuildIdentity(dir)];
+    expect(run0.verifierVersion).toBe(`${REQUEST_VERIFIER_VERSION}/${HISTORY_CLASSIFICATION_VERIFIER_VERSION}`);
+    appendFileSync(path.join(dir, 'dist', 'validation', 'request-classification.js'), '\n// changed\n');
+    expect(await historyBuildIdentity(dir)).toEqual(history0);
+    expect((await classificationBuildIdentity(dir)).distributionSha256).not.toBe(run0.distributionSha256);
   });
 });
 

@@ -1,9 +1,10 @@
 # MC4 verifier mutation corpus
 
-Status in M3: **malformed-structure is REQUIRED** and populated; the other
-five categories are NOT_RUN until M4c. The verifier seed (`src/verification/`)
-and the M3 proof format (witness and direct-refutation certificates, path
-results) exist. The corpus says nothing about the M4c categories yet.
+Status: **all six categories are REQUIRED** and populated. The current
+milestone of the manifest is still M3: the five categories of M4c are mandatory
+earlier than they have to be, which the rules allow, and this is no claim that
+M4c is complete. There are two groups of entries: path certificates and path
+results (M3), and classifications of supplied requests and histories (M4c).
 
 ## Purpose
 
@@ -28,9 +29,17 @@ tier. For every entry the verifier must return `FAILED` or `INCONCLUSIVE`;
   produced by `validate` on the frozen T1a and T1d fixtures (canonical bytes).
   `test/verification/derive-malformed.ts` derives every entry from them
   deterministically (`node test/verification/derive-malformed.ts`).
+- `classification/<base>/<id>.json`: real classifications with one corruption,
+  derived in `test/verification/classification-corpus.ts` from
+  `valid/classification-<base>.json`. The bases are four requests (`allowed`,
+  `denied`, `refused`, `depends`), a recorded `history` that is denied, and
+  `walk`, two role assumptions that are both allowed. To write the files again,
+  run `classification-corpus.test.ts` with `STRATOVIGIL_WRITE_CORPUS=1` and
+  review the change.
 
 Each entry has `id`, `category`, `artefact`, `expectedVerdict` and
-`description`. An entry is derived from a valid hand-built certificate by one
+`description`; an entry for a classification also has `check`, the check of the
+verifier that has to notice it. An entry is derived from a valid hand-built certificate by one
 targeted corruption, so that the verdict can be traced to that corruption.
 
 ## Progressive activation (M0-R3)
@@ -47,7 +56,8 @@ targeted corruption, so that the verdict can be traced to that corruption.
   artefact; otherwise validation fails.
 - Coverage cannot be weakened silently. The latest allowed `requiredFrom` per
   category and the milestone order are fixed in `test/verification/corpus-rules.ts`;
-  a manifest may make a category mandatory earlier, never later. Categories
+  a manifest may make a category mandatory earlier, never later, as this one
+  does. Categories
   cannot be dropped, and VERIFIED is never an allowed verdict.
 - `currentMilestone` cannot stay before M3 once `src/verification/` contains
   source code.
@@ -69,5 +79,12 @@ fresh run's and VERIFY. The same runner reports a mismatch for every entry
 when given a defective checker (accept-all, or a checker that falls back to
 the engine's artefact when it cannot read one): the tests fail on a defective
 checker.
+
+`classification-corpus.test.ts` gives every classification entry to the
+verifier with the true inputs. The verdict must be the expected one, the
+outcome `UNKNOWN`, and the named check must not pass. Controls: the committed
+valid claims equal a fresh run's and are VERIFIED, every committed entry equals
+its derivation and differs from all others, and three defective checkers are
+reported for every entry.
 
 The corpus must never contain independent holdout material or real cloud data.

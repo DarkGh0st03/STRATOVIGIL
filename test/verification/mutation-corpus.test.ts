@@ -4,8 +4,10 @@
  *
  * These tests validate the corpus manifest only. Categories become mandatory
  * progressively (M0-R3, rules in ./corpus-rules.ts). Since M3 the verifier
- * exists and malformed-structure is REQUIRED; the runner that feeds each
- * artefact to the verifier and compares the verdict is mutation-runner.test.ts.
+ * exists and malformed-structure is REQUIRED; the other five became mandatory
+ * with the classifications, earlier than their ceiling. The runners that feed
+ * each artefact to a verifier and compare the verdict are
+ * mutation-runner.test.ts and classification-corpus.test.ts.
  */
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -69,6 +71,15 @@ function copy(): CorpusManifest {
   return JSON.parse(JSON.stringify(manifest)) as CorpusManifest;
 }
 
+/** A copy in which every category is mandatory only from the latest approved milestone. */
+function latest(): CorpusManifest {
+  const m = copy();
+  for (const c of m.categories) c.requiredFrom = LATEST_REQUIRED_FROM[c.id] ?? c.requiredFrom;
+  const states = categoryStates(m);
+  for (const c of m.categories) c.status = states[c.id] ?? 'NOT_RUN';
+  return m;
+}
+
 function category(m: CorpusManifest, id: string) {
   const c = m.categories.find((x) => x.id === id);
   if (c === undefined) throw new Error(`no category ${id}`);
@@ -76,7 +87,7 @@ function category(m: CorpusManifest, id: string) {
 }
 
 /** Moves the manifest to a milestone and sets every status consistently. */
-function at(milestone: string, m: CorpusManifest = copy()): CorpusManifest {
+function at(milestone: string, m: CorpusManifest = latest()): CorpusManifest {
   m.currentMilestone = milestone;
   const states = categoryStates(m);
   for (const c of m.categories) c.status = states[c.id] ?? 'NOT_RUN';
@@ -97,13 +108,15 @@ describe('MC4 mutation corpus manifest (committed state)', () => {
     expect(evaluateCorpus(manifest, realContext)).toEqual([]);
   });
 
-  it('shows malformed-structure REQUIRED in M3 with entries, and the M4c categories NOT_RUN', () => {
+  it('shows every category REQUIRED with entries, before the milestone that requires the last five', () => {
     expect(manifest.currentMilestone).toBe('M3');
-    expect(categoryStates(manifest)).toEqual({ ...Object.fromEntries(Object.keys(LATEST_REQUIRED_FROM).map((k) => [k, 'NOT_RUN'])), 'malformed-structure': 'REQUIRED' });
-    expect(category(manifest, 'malformed-structure').status).toBe('REQUIRED');
-    expect(manifest.categories.filter((c) => c.id !== 'malformed-structure').map((c) => c.status)).toEqual(Array(5).fill('NOT_RUN'));
-    expect(manifest.entries.length).toBeGreaterThanOrEqual(20);
-    expect(manifest.entries.every((e) => e.category === 'malformed-structure' && artefactExists(e.artefact))).toBe(true);
+    expect(Object.values(categoryStates(manifest))).toEqual(Array(6).fill('REQUIRED'));
+    expect(manifest.categories.map((c) => c.status)).toEqual(Array(6).fill('REQUIRED'));
+    const of = (id: string): number => manifest.entries.filter((e) => e.category === id).length;
+    expect(of('malformed-structure')).toBeGreaterThanOrEqual(25);
+    for (const c of manifest.categories) expect(of(c.id), c.id).toBeGreaterThanOrEqual(5);
+    // An entry for a path certificate is about its structure; the others name the check that has to notice them.
+    for (const e of manifest.entries) expect(e.artefact.startsWith('malformed/') ? e.category === 'malformed-structure' && e.check === undefined : e.artefact.startsWith('classification/') && e.check !== undefined, e.id).toBe(true);
   });
 });
 
@@ -147,7 +160,7 @@ describe('progressive activation rules (M0-R3)', () => {
   });
 
   it('allows making a category mandatory earlier', () => {
-    const m = copy();
+    const m = latest();
     category(m, 'omitted-region').requiredFrom = 'M4a';
     expect(evaluateCorpus(m, realContext)).toEqual([]);
   });
@@ -158,7 +171,7 @@ describe('progressive activation rules (M0-R3)', () => {
     expect(evaluateCorpus(active, always)).toContain(
       'malformed-structure: status NOT_RUN but the category is REQUIRED at M3',
     );
-    const inactive = copy();
+    const inactive = latest();
     category(inactive, 'hidden-truncation').status = 'REQUIRED';
     expect(evaluateCorpus(inactive, realContext)).toContain(
       'hidden-truncation: status REQUIRED but the category is NOT_RUN at M3',
