@@ -1,0 +1,66 @@
+# Transition histories
+
+A **transition history** is a supplied, ordered list of steps over one
+variable environment, starting from one user with its long-term credentials.
+A step is an operation claim
+([OPERATIONAL_TRANSITION_MODEL.md](OPERATIONAL_TRANSITION_MODEL.md)) or a role
+assumption. The checker checks the structure of a history. It never builds,
+extends, orders or searches one, and it has no notion of a goal.
+
+## 1. What is checked
+
+`checkTransitionHistory(history, { environment, support, m1 })` and
+`readTransitionHistory(bytes, context)` in `src/validation/transition-history.ts`.
+
+1. **Form, version, bounds.** At most 64 steps, 50 session tags and 50
+   transitive tag keys a role assumption; a session name of 2 to 64 and a
+   source identity of 2 to 256 characters of `[\w+=,.@-]`, the source identity
+   not beginning with `aws:`. Step ids are unique.
+2. **Environment.** The history names the environment its claims are checked
+   in; it must be a validated environment with that digest.
+3. **Principal and session.** The initial principal is a user of the M1
+   adapter output; a role acts only in a session. Every step names the
+   principal and session it acts as, which must be the current ones. A role
+   assumption makes a new session of its target current.
+4. **Bindings.** The first operation starts from the overlay the history
+   names; every later operation starts from the post-state of the operation
+   before it. A dropped, reordered or substituted step breaks a binding or is
+   refused by the claim checker. Requests follow: the environment opens a
+   request over the overlay of the request before it or over a child of it.
+5. **Variables.** Every operation is checked at its own request: a
+   per-request value of one request is not in force at another, a value shared
+   by a cited rule is, and a value of an open domain is never determined.
+
+## 2. Persistent constraints of sessions
+
+From the STS `AssumeRole` page and the IAM page on source identity, read on
+2026-12-22:
+
+| Constraint | Model |
+| --- | --- |
+| Source identity | Set once, inherited by chained sessions. A chained assumption with another value is `constraint-violated`. Values differing only by case are `unknown`: the pages do not say how they compare. |
+| Transitive session tags | Their keys are inherited by chained sessions. A chained assumption passing a session tag with an inherited key, whatever its case, is `constraint-violated`. |
+| Session policies | Whether they persist into chained sessions is not documented: a chained assumption from a session with session policies is `unknown`. |
+
+A first assumption from long-term credentials inherits nothing.
+
+## 3. Outcomes
+
+| Outcome | When |
+| --- | --- |
+| `consistent` | Every step is checked: bindings hold, every operation is modelled, every principal is established and no constraint is violated |
+| `constraint-violated` | A role assumption breaks a persistent constraint; the steps after it are listed as unchecked |
+| `unknown` | An operation is unknown or unsupported, a principal is not established, or a constraint cannot be decided; the steps after the first stop are listed as unchecked |
+
+Each outcome lists the steps checked, with the overlays of every operation
+and the principal after every role assumption, and the digest of the history.
+`consistent` lists the preconditions no step discharges and is always
+`hypothetical`: it never says that the history is authorized, possible or
+executed.
+
+## 4. Not done
+
+- No authorization of any step: trust policies, session tags in conditions
+  and permissions are not evaluated.
+- No search, extension or completion of histories, and no goal.
+- No role tags, session duration, MFA or external id.

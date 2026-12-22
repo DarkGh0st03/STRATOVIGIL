@@ -105,3 +105,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   operation catalog 0.1.0 (twelve documented IAM operations on M1 policy
   slots) and the checker of supplied operation claims; unsupported operations,
   unestablished targets and unidentified effects stay unknown or unsupported.
+- [TRANSITION_HISTORY_MODEL.md](phase-08/m4a/TRANSITION_HISTORY_MODEL.md):
+  checker of supplied transition histories of operation claims and role
+  assumptions: bindings, principal and session, source identity and
+  transitive tags as persistent constraints; undocumented cases stay unknown.

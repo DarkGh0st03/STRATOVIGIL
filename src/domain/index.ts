@@ -21,3 +21,4 @@ export * from './variable-environment.js';
 export * from './environment-derivation.js';
 export * from './abstract-transition.js';
 export * from './operational-transition.js';
+export * from './transition-history.js';

@@ -46,7 +46,10 @@ output.
   ([TRANSITION_ASSESSMENT_MODEL.md](docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md)),
   and a checker of supplied operation claims against a versioned catalog of
   documented IAM operation effects
-  ([OPERATIONAL_TRANSITION_MODEL.md](docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md)).
+  ([OPERATIONAL_TRANSITION_MODEL.md](docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md)),
+  and a checker of supplied transition histories: bindings between steps,
+  principal and session, and persistent session constraints
+  ([TRANSITION_HISTORY_MODEL.md](docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

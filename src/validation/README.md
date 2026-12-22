@@ -6,6 +6,8 @@
 
 **Operation claims (`operational-transition.ts`, version 0.1.0):** `checkOperationClaim` and `readOperationClaim` check a supplied claim that one operation of the operation catalog, on a target bound by its M1 identity id, is a supplied abstract transition: the identified effects must be exactly the documented effect, and the abstract checker verifies the rest. Outcomes `modelled` (hypothetical), `unknown` and `unsupported`, with undischarged preconditions listed. No search, ordering or execution of operations. See `docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md`.
 
+**Transition histories (`transition-history.ts`, version 0.1.0):** `checkTransitionHistory` and `readTransitionHistory` check the structure of a supplied history of operation claims and role assumptions: bindings between steps, the acting principal and session, and the persistent constraints of sessions (source identity, transitive tag keys; session policies unknown). Outcomes `consistent` (hypothetical), `constraint-violated` and `unknown`. No search, extension or authorization. See `docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md`.
+
 **Responsibility:** Semantic path validation engine: request context builder, effective policy resolver, partitions, bounded composer, classifier, proof artefact builder (5.3). Must never be imported by verification, reporting or scoring.
 
 **Planned in:** M2b–M4d.
