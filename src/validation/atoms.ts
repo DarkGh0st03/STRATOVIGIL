@@ -24,13 +24,14 @@
  * - a key with a character outside ASCII (version 0.4.0): keys are not case
  *   sensitive, and the pages do not say how other letters compare;
  * - dates in epoch form (the unit is not stated) and values not of the type
- *   of the operator.
+ *   of the operator, among them a date that names no day of the calendar or is
+ *   finer than a millisecond (version 0.5.0).
  *
  * Statement order, operator order and key order are kept as written. See
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
 
-export const ATOM_EXTRACTION_VERSION = '0.4.0';
+export const ATOM_EXTRACTION_VERSION = '0.5.0';
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
@@ -137,9 +138,17 @@ const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1');
  */
 export const normalizeKey = (key: string): string => key.replace(/[A-Z]/gu, (c) => c.toLowerCase());
 
-/** The epoch milliseconds of an ISO 8601 date value, or null. A date without a time is midnight UTC. */
+/**
+ * The epoch milliseconds of an ISO 8601 date value, or null. A date without a
+ * time is midnight UTC. A day the month does not have, the hour 24 and a
+ * value finer than a millisecond are not values (from version 0.5.0): the
+ * platform would read another instant, and a comparison would move with it.
+ */
 export function parseIsoDate(v: string): number | null {
   if (!ISO_DATE.test(v)) return null;
+  const [year, month, day] = [v.slice(0, 4), v.slice(5, 7), v.slice(8, 10)].map(Number) as [number, number, number];
+  // Day 0 of the next month is the last day of this one; the leap years of a century repeat every 400 years.
+  if (day > new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate() || v.slice(11, 13) === '24' || /\.\d{3}\d*[1-9]/u.test(v)) return null;
   const t = Date.parse(v.length === 10 ? `${v}T00:00:00Z` : v);
   return Number.isNaN(t) ? null : t;
 }

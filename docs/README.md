@@ -134,3 +134,5 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [STORED_HISTORY_MODEL.md](phase-08/m4c/STORED_HISTORY_MODEL.md): stored
   supplied histories, bound to their context, with the record of their
   independent verification.
+- [INDEPENDENT_PARTITION_MODEL.md](phase-08/m4c/INDEPENDENT_PARTITION_MODEL.md):
+  how the verifier rebuilds the regions of condition keys without engine code.

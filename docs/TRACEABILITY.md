@@ -81,6 +81,7 @@ separate commit after it.
 | `evidence/4edc2d896769cf9bb2adcf0ec138ec0dd34239f1/` | final source commit of wildcard and set conditions, residuals, environment partitions and condition runs | evidence of that change |
 | `evidence/dcc8686ffb4d432223e40b4cbe7462e3fc60a985/` | final source commit of the review corrections for group applicability, histories and residuals | evidence of that change |
 | `evidence/aa461ee16d2613f5383116e25837c55d859601a7/` | final source commit of the refusal of comparisons the pinned evaluator decides otherwise than IAM | evidence of that change |
+| `evidence/e916c19ffc38b06e3dd3abf9c93fce4b2734ebd8/` | final source commit of stored supplied histories and their verification records | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

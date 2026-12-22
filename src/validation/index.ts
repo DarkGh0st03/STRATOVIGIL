@@ -29,3 +29,4 @@ export { MAX_ELEMENT_CELLS, MAX_SET_SIZE, setRegionOf, type SetRegion, type SetV
 export { RESIDUAL_VERSION, residualsOf, type Applicability, type ConditionState, type MissingInformation, type ResidualCondition, type ResidualKey, type ResidualResult, type StatementResidual } from './residual.js';
 export { ENVIRONMENT_PARTITION_VERSION, partitionEnvironment, reuseEnvironmentPartition, type ContextReading, type EnvironmentPartition, type EnvironmentPartitionInput, type EnvironmentPartitionIssue, type EnvironmentPartitionIssueCode, type EnvironmentPartitionResult, type KeyMapping, type PartitionBinding, type UnknownContextReason } from './environment-partition.js';
 export { CONDITION_RESULT_BINDING_SCHEMA, bindConditionResult, checkConditionBinding, type BindingComponent, type BoundParts, type ConditionBindingCheck } from './condition-binding.js';
+export { proveConditionRegions, type RegionProofInput, type RegionProofResult } from './region-proof.js';

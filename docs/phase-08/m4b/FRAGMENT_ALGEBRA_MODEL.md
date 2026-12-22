@@ -62,7 +62,7 @@ produces no atom:
 | `absent-key-undocumented` | `NotIpAddress` without `IfExists` or a set operator: its result on an absent key is not documented |
 | `key-form` | from extraction 0.4.0: a key with a character outside printable ASCII; keys are compared without case, and the pages do not say how other letters compare |
 | `epoch-date` | a date given as a number |
-| `value-type` | a value that is not of the family, or too many values |
+| `value-type` | a value that is not of the family, or too many values; from extraction 0.5.0 also a date that names no day of the calendar (`2026-02-30`), the hour 24, or a value finer than a millisecond, which the platform would read as another instant |
 | `malformed` | a statement, condition block or value that is not of the policy grammar |
 
 Bounds: at most 256 statements, 1024 atoms and 256 values per atom by default.

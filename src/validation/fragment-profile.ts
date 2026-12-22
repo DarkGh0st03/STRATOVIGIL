@@ -38,7 +38,7 @@ export const FRAGMENT_ASSUMPTIONS: readonly string[] = Object.freeze([
   'absent-key: false, except negated operators (true) and IfExists (true)',
   'null: true means absent, false means present',
   'bool: values true and false only',
-  'date: ISO 8601 only, compared in epoch milliseconds; epoch values unsupported',
+  'date: ISO 8601 only, compared in epoch milliseconds; epoch values, days not of the calendar and values finer than a millisecond unsupported',
   'ip: CIDR v4 and v6; an address without a prefix is one host',
   'numeric: decimals of at most 31 integer and 30 fractional digits, exact',
   'patterns: StringLike glob, * any sequence (empty included), ? one character, no escape, case sensitive; without wildcards an exact match',

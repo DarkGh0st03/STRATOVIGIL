@@ -27,3 +27,4 @@ export * from './transition-history-record.js';
 export * from './fragment-profile.js';
 export * from './condition-run.js';
 export * from './supplied-history.js';
+export * from './condition-region-proof.js';

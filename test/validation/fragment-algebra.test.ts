@@ -157,6 +157,9 @@ describe('atoms', () => {
     expect(reasons({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })).toEqual(['absent-key-undocumented']);
     expect(reasons({ DateLessThan: { k: '1767225600' } })).toEqual(['epoch-date']);
     expect(reasons({ NumericEquals: { k: 'ten' }, Bool: { k: 'yes' }, IpAddress: { k: '10.0.0.0/33' }, DateEquals: { k: '2026-13-45' } })).toEqual(['value-type', 'value-type', 'value-type', 'value-type']);
+    // From extraction 0.5.0: a day the month does not have, the hour 24 and a value finer than a millisecond.
+    for (const bad of ['2026-02-29', '2026-02-30T00:00:00Z', '1900-02-29', '2100-02-29', '2026-04-31', '2026-01-01T24:00:00Z', '2026-01-01T00:00:00.0001Z']) expect(reasons({ DateEquals: { k: bad } }), bad).toEqual(['value-type']);
+    for (const good of ['2024-02-29', '2000-02-29', '2026-12-31T23:59:59.999Z', '2026-01-01T00:00:00.120000Z']) expect(cond({ DateEquals: { k: good } }).unsupported, good).toEqual([]);
     expect(reasons({ Null: { k: ['true', 'false'] } })).toEqual(['value-type']);
     expect(reasons({ StringEquals: { k: [] } })).toEqual(['malformed']);
     expect(reasons({ StringEquals: { k: [{ a: 1 }] } })).toEqual(['malformed']);

@@ -16,6 +16,8 @@
 
 **Condition residuals (M4b):** `residual.ts` (`residualsOf`: what the condition block of a statement leaves open; missing information is never a conclusion), `environment-partition.ts` (`partitionEnvironment`: the context a validated environment declares at one request, also after a step of a supplied consistent history, bound to every input) and `condition-binding.ts` (a result bound to its semantic profile). No authorization is concluded. See `docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md`.
 
+**Region proofs (M4c):** `region-proof.ts` (`proveConditionRegions`) writes the partitions of condition keys in the form `src/verification/region-verifier.ts` rebuilds by itself, with everything that was not read or split. See `docs/phase-08/m4c/INDEPENDENT_PARTITION_MODEL.md`.
+
 **Planned in:** M2b–M4d.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
