@@ -25,3 +25,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **M4a environment derivation:** `environment-derivation.ts` defines the manifest `stratovigil.variable-environment-derivation/v0.1` (the environment, its parent, the overlay ancestry and final overlay, the freshness policy) and its bounds (`ENVIRONMENT_DERIVATION_LIMITS`). See `docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md`.
 
 **M4a abstract transitions:** `abstract-transition.ts` defines `stratovigil.abstract-transition/v0.1` (pre-state, effects `set`, `remove` and `unidentified`, the write set and the post-state), its issues and bounds (`ABSTRACT_TRANSITION_LIMITS`). See `docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md`.
+
+**M4b semantic profile (contract v0.1):** `fragment-profile.ts` defines the profile document `stratovigil.fragment-profile/v0.1` of condition atoms, fragments and partitions (versions, budgets, interval domains, numeric scale, assumptions). The profile and its digest are computed in `validation/fragment-profile.ts`; no existing manifest or digest changes. See `docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md`.

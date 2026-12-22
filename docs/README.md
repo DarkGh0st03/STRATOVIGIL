@@ -117,3 +117,10 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   engine record of a checked history, its independent reconstruction by the
   verifier (no engine code imported), and exposure only of a consistent record
   that is VERIFIED.
+
+## Condition fragments (M4b, first part)
+
+- [FRAGMENT_ALGEBRA_MODEL.md](phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md):
+  M4b first part, one request only: condition atoms, the fragment algebra,
+  partitions of request keys with tripartite completeness, budgets and the
+  semantic profile digest. No policy is evaluated and no request decided.

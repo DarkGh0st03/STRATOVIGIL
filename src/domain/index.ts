@@ -23,3 +23,4 @@ export * from './abstract-transition.js';
 export * from './operational-transition.js';
 export * from './transition-history.js';
 export * from './transition-history-record.js';
+export * from './fragment-profile.js';

@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Atoms of policy conditions (M4b).
+ *
+ * An atom is one condition operator applied to one context key with its list
+ * of values, in one statement. Extraction is syntactic and deterministic: it
+ * reads the `Condition` element of every statement of a policy document and
+ * never evaluates anything. A construct outside the supported fragment is
+ * listed as `unsupported` with its reason and pointer, never dropped and
+ * never approximated:
+ *
+ * - set operators (`ForAllValues:`, `ForAnyValue:`): multivalued keys are
+ *   not modelled in this version;
+ * - `IgnoreCase` operators, `Binary*` and unknown operators;
+ * - patterns: `StringLike`, `StringNotLike` and every `Arn*` operator whose
+ *   value holds `*` or `?` (the Arn operators all accept wildcards and match
+ *   per colon-delimited component);
+ * - policy variables (`${...}`) in a value, which depend on the request;
+ * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
+ *   for negated string and ARN operators only;
+ * - dates in epoch form (the unit is not stated) and values not of the type
+ *   of the operator.
+ *
+ * Statement order, operator order and key order are kept as written. See
+ * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
+ */
+
+export const ATOM_EXTRACTION_VERSION = '0.1.0';
+
+export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
+
+/** One supported atom. Values are normalized to the family: strings, decimal strings, epoch milliseconds, `true`/`false`, CIDR blocks. */
+export interface Atom {
+  readonly pointer: string;
+  readonly statement: number;
+  readonly effect: 'Allow' | 'Deny';
+  /** The operator as written, and its base without `IfExists`. */
+  readonly operator: string;
+  readonly base: string;
+  readonly family: AtomFamily;
+  /** True for operators that match what is not listed (`StringNotEquals`, `NotIpAddress`, ...). */
+  readonly negated: boolean;
+  readonly ifExists: boolean;
+  /** The context key as written, and lowercased: condition keys are not case sensitive. */
+  readonly key: string;
+  readonly keyNormalized: string;
+  readonly values: readonly string[];
+}
+
+export type UnsupportedReason =
+  | 'set-operator'
+  | 'ignore-case'
+  | 'binary'
+  | 'unknown-operator'
+  | 'pattern'
+  | 'policy-variable'
+  | 'absent-key-undocumented'
+  | 'epoch-date'
+  | 'value-type'
+  | 'malformed';
+
+export interface UnsupportedConstruct {
+  readonly pointer: string;
+  readonly statement: number | null;
+  readonly operator: string | null;
+  readonly key: string | null;
+  readonly reason: UnsupportedReason;
+}
+
+export interface AtomExtraction {
+  readonly version: typeof ATOM_EXTRACTION_VERSION;
+  readonly atoms: readonly Atom[];
+  readonly unsupported: readonly UnsupportedConstruct[];
+  /** True when a bound stopped the extraction: the lists are then a prefix of the document's. */
+  readonly truncated: boolean;
+}
+
+export interface AtomLimits {
+  readonly maxStatements: number;
+  readonly maxAtoms: number;
+  readonly maxValuesPerAtom: number;
+}
+
+export const DEFAULT_ATOM_LIMITS: AtomLimits = Object.freeze({ maxStatements: 256, maxAtoms: 1024, maxValuesPerAtom: 256 });
+
+const FAMILY: Readonly<Record<string, { readonly family: AtomFamily; readonly negated: boolean; readonly pattern?: boolean }>> = Object.freeze({
+  StringEquals: { family: 'string', negated: false },
+  StringNotEquals: { family: 'string', negated: true },
+  StringLike: { family: 'string', negated: false, pattern: true },
+  StringNotLike: { family: 'string', negated: true, pattern: true },
+  ArnEquals: { family: 'string', negated: false, pattern: true },
+  ArnLike: { family: 'string', negated: false, pattern: true },
+  ArnNotEquals: { family: 'string', negated: true, pattern: true },
+  ArnNotLike: { family: 'string', negated: true, pattern: true },
+  NumericEquals: { family: 'numeric', negated: false },
+  NumericNotEquals: { family: 'numeric', negated: true },
+  NumericLessThan: { family: 'numeric', negated: false },
+  NumericLessThanEquals: { family: 'numeric', negated: false },
+  NumericGreaterThan: { family: 'numeric', negated: false },
+  NumericGreaterThanEquals: { family: 'numeric', negated: false },
+  DateEquals: { family: 'date', negated: false },
+  DateNotEquals: { family: 'date', negated: true },
+  DateLessThan: { family: 'date', negated: false },
+  DateLessThanEquals: { family: 'date', negated: false },
+  DateGreaterThan: { family: 'date', negated: false },
+  DateGreaterThanEquals: { family: 'date', negated: false },
+  Bool: { family: 'bool', negated: false },
+  IpAddress: { family: 'ip', negated: false },
+  NotIpAddress: { family: 'ip', negated: true },
+  Null: { family: 'null', negated: false },
+});
+
+const DECIMAL = /^-?(0|[1-9][0-9]{0,30})(\.[0-9]{1,30})?$/u;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/u;
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(\/(\d{1,2}))?$/u;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1');
+
+/** The epoch milliseconds of an ISO 8601 date value, or null. A date without a time is midnight UTC. */
+export function parseIsoDate(v: string): number | null {
+  if (!ISO_DATE.test(v)) return null;
+  const t = Date.parse(v.length === 10 ? `${v}T00:00:00Z` : v);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** Whether a value is a CIDR block (or an address, read as a single-address block) of IPv4 or IPv6. */
+export function isCidr(v: string): boolean {
+  const m = IPV4.exec(v);
+  if (m !== null) return m.slice(1, 5).every((x) => Number(x) <= 255) && (m[6] === undefined || Number(m[6]) <= 32);
+  const [addr = '', prefix, ...rest] = v.split('/');
+  if (rest.length > 0 || (prefix !== undefined && !/^\d{1,3}$/u.test(prefix)) || (prefix !== undefined && Number(prefix) > 128)) return false;
+  return parseIpv6(addr) !== null;
+}
+
+/** The 128-bit value of an IPv6 address in text form, or null (no embedded IPv4, no zone). */
+export function parseIpv6(a: string): bigint | null {
+  if (!/^[0-9A-Fa-f:]+$/u.test(a) || a.length > 39) return null;
+  const halves = a.split('::');
+  if (halves.length > 2) return null;
+  const parse = (s: string): string[] | null => (s === '' ? [] : s.split(':').every((g) => /^[0-9A-Fa-f]{1,4}$/u.test(g)) ? s.split(':') : null);
+  const head = parse(halves[0] ?? '');
+  const tail = halves.length === 2 ? parse(halves[1] ?? '') : [];
+  if (head === null || tail === null) return null;
+  const missing = 8 - head.length - tail.length;
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return null;
+  const groups = [...head, ...Array.from({ length: halves.length === 2 ? missing : 0 }, () => '0'), ...tail];
+  return groups.reduce((acc, g) => (acc << 16n) | BigInt(`0x${g}`), 0n);
+}
+
+/** The normalized value of `v` for `family`, or the reason it is not supported. */
+function normalize(family: AtomFamily, v: string): { readonly value: string } | { readonly reason: UnsupportedReason } {
+  if (v.includes('${')) return { reason: 'policy-variable' };
+  switch (family) {
+    case 'string':
+      return { value: v };
+    case 'numeric':
+      return DECIMAL.test(v) ? { value: v } : { reason: 'value-type' };
+    case 'date': {
+      if (/^\d+$/u.test(v)) return { reason: 'epoch-date' };
+      const t = parseIsoDate(v);
+      return t === null ? { reason: 'value-type' } : { value: String(t) };
+    }
+    case 'bool':
+    case 'null':
+      return v === 'true' || v === 'false' ? { value: v } : { reason: 'value-type' };
+    case 'ip':
+      return isCidr(v) ? { value: v.toLowerCase() } : { reason: 'value-type' };
+  }
+}
+
+/**
+ * Extracts the atoms of a parsed policy document. Never throws on a value of
+ * the wrong shape: it is listed as `malformed`.
+ */
+export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_LIMITS): AtomExtraction {
+  const atoms: Atom[] = [];
+  const unsupported: UnsupportedConstruct[] = [];
+  let truncated = false;
+  const done = (): AtomExtraction => Object.freeze({ version: ATOM_EXTRACTION_VERSION, atoms: Object.freeze(atoms.map((a) => Object.freeze({ ...a, values: Object.freeze([...a.values]) }))), unsupported: Object.freeze(unsupported.map((u) => Object.freeze(u))), truncated });
+  if (!isObject(policy)) {
+    unsupported.push({ pointer: '', statement: null, operator: null, key: null, reason: 'malformed' });
+    return done();
+  }
+  const raw = policy['Statement'];
+  const statements = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+  const pointerOf = (i: number): string => (Array.isArray(raw) ? `/Statement/${String(i)}` : '/Statement');
+  for (const [i, st] of statements.entries()) {
+    if (i >= limits.maxStatements) {
+      truncated = true;
+      break;
+    }
+    const at = pointerOf(i);
+    if (!isObject(st)) {
+      unsupported.push({ pointer: at, statement: i, operator: null, key: null, reason: 'malformed' });
+      continue;
+    }
+    const effect = st['Effect'];
+    const condition = st['Condition'];
+    if (condition === undefined) continue;
+    if ((effect !== 'Allow' && effect !== 'Deny') || !isObject(condition)) {
+      unsupported.push({ pointer: `${at}/Condition`, statement: i, operator: null, key: null, reason: 'malformed' });
+      continue;
+    }
+    for (const [operator, block] of Object.entries(condition)) {
+      const op = `${at}/Condition/${esc(operator)}`;
+      const reject = (reason: UnsupportedReason, key: string | null = null, pointer = op): void => {
+        unsupported.push({ pointer, statement: i, operator, key, reason });
+      };
+      if (/^(ForAllValues|ForAnyValue):/u.test(operator)) {
+        reject('set-operator');
+        continue;
+      }
+      const ifExists = operator.endsWith('IfExists') && operator !== 'IfExists';
+      const base = ifExists ? operator.slice(0, -'IfExists'.length) : operator;
+      if (/IgnoreCase$/u.test(base)) {
+        reject('ignore-case');
+        continue;
+      }
+      if (base.startsWith('Binary')) {
+        reject('binary');
+        continue;
+      }
+      const spec = Object.hasOwn(FAMILY, base) ? FAMILY[base] : undefined;
+      if (spec === undefined || (ifExists && base === 'Null')) {
+        reject('unknown-operator');
+        continue;
+      }
+      if (!isObject(block)) {
+        reject('malformed');
+        continue;
+      }
+      for (const [key, rawValues] of Object.entries(block)) {
+        const kp = `${op}/${esc(key)}`;
+        if (atoms.length >= limits.maxAtoms) {
+          truncated = true;
+          return done();
+        }
+        const list = Array.isArray(rawValues) ? rawValues : [rawValues];
+        if (list.length === 0 || list.length > limits.maxValuesPerAtom || !list.every((v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) {
+          reject(list.length > limits.maxValuesPerAtom ? 'value-type' : 'malformed', key, kp);
+          continue;
+        }
+        const texts = list.map((v) => String(v));
+        if (base === 'NotIpAddress' && !ifExists) {
+          reject('absent-key-undocumented', key, kp);
+          continue;
+        }
+        if (spec.pattern === true && texts.some((v) => v.includes('*') || v.includes('?'))) {
+          reject('pattern', key, kp);
+          continue;
+        }
+        const normalized = texts.map((v) => normalize(spec.family, v));
+        const bad = normalized.find((n): n is { readonly reason: UnsupportedReason } => 'reason' in n);
+        if (bad !== undefined) {
+          reject(bad.reason, key, kp);
+          continue;
+        }
+        if (spec.family === 'null' && texts.length !== 1) {
+          reject('value-type', key, kp);
+          continue;
+        }
+        atoms.push({ pointer: kp, statement: i, effect, operator, base, family: spec.family, negated: spec.negated, ifExists, key, keyNormalized: key.toLowerCase(), values: normalized.map((n) => ('value' in n ? n.value : '')) });
+      }
+    }
+  }
+  return done();
+}

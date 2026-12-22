@@ -12,6 +12,8 @@
 
 **Responsibility:** Semantic path validation engine: request context builder, effective policy resolver, partitions, bounded composer, classifier, proof artefact builder (5.3). Must never be imported by verification, reporting or scoring.
 
+**Condition fragments (M4b, first part):** `atoms.ts` (`extractAtoms`, version 0.1.0: one-variable condition atoms, every construct outside the fragment named with its reason, bounded), `fragment-algebra.ts` (exact value sets per family, with complement, intersection, union, emptiness, inclusion and witnesses), `partitions.ts` (`partitionRequest`: disjoint covering regions of each key of one request, with provenance, D/A/V/U classes and `complete`/`incomplete`/`unsupported`) and `fragment-profile.ts` (the semantic profile and its digest; separate from every existing manifest). Nothing here evaluates a policy or decides a request. See `docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md`.
+
 **Planned in:** M2b–M4d.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
