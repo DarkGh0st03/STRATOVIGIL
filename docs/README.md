@@ -118,9 +118,13 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   verifier (no engine code imported), and exposure only of a consistent record
   that is VERIFIED.
 
-## Condition fragments (M4b, first part)
+## Condition fragments (M4b)
 
 - [FRAGMENT_ALGEBRA_MODEL.md](phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md):
-  M4b first part, one request only: condition atoms, the fragment algebra,
+  M4b, one request only: condition atoms, the fragment algebra with wildcard patterns,
   partitions of request keys with tripartite completeness, budgets and the
   semantic profile digest. No policy is evaluated and no request decided.
+- [CONDITION_RESIDUAL_MODEL.md](phase-08/m4b/CONDITION_RESIDUAL_MODEL.md):
+  what the conditions of a statement leave open, missing information, the
+  context a verified environment declares and its post-states, and the binding
+  of results to environment and profile.

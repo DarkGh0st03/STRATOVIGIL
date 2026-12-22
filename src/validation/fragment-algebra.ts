@@ -6,7 +6,9 @@
  * condition: whether the key may be absent, and the set of its values when it
  * is present. Values are exact:
  *
- * - **strings**: a finite set, or the complement of a finite set;
+ * - **strings**: a finite set, the complement of a finite set, or (from
+ *   version 0.2.0) the exact automaton of a set described by wildcard
+ *   patterns (`string-automata.ts`);
  * - **numbers, dates, booleans, IP addresses**: a union of disjoint closed
  *   intervals of integers within the domain of the family. A decimal is
  *   scaled by 10^30 (at most 30 decimals), a date is epoch milliseconds, a
@@ -21,8 +23,9 @@
  * `IfExists` is satisfied by an absent key; `Null` tests presence).
  */
 import { parseIpv6, parseIsoDate, type Atom } from './atoms.js';
+import { accepts, complementAutomaton, constantAutomaton, finiteAutomaton, globAutomaton, hasWildcard, isEmptyAutomaton, isUniversalAutomaton, productAutomaton, shortestAccepted, type Dfa } from './string-automata.js';
 
-export const FRAGMENT_ALGEBRA_VERSION = '0.1.0';
+export const FRAGMENT_ALGEBRA_VERSION = '0.2.0';
 
 export type IntervalFamily = 'numeric' | 'date' | 'bool' | 'ip';
 export type Interval = readonly [bigint, bigint];
@@ -32,6 +35,7 @@ export type ValueSet =
   | { readonly kind: 'none' }
   | { readonly kind: 'finite'; readonly values: readonly string[] }
   | { readonly kind: 'cofinite'; readonly excluded: readonly string[] }
+  | { readonly kind: 'automaton'; readonly automaton: Dfa }
   | { readonly kind: 'intervals'; readonly family: IntervalFamily; readonly parts: readonly Interval[] };
 
 export interface Fragment {
@@ -84,7 +88,7 @@ function intervals(family: IntervalFamily, parts: readonly Interval[]): ValueSet
 }
 
 function familyOf(s: ValueSet): 'string' | IntervalFamily | null {
-  return s.kind === 'finite' || s.kind === 'cofinite' ? 'string' : s.kind === 'intervals' ? s.family : null;
+  return s.kind === 'finite' || s.kind === 'cofinite' || s.kind === 'automaton' ? 'string' : s.kind === 'intervals' ? s.family : null;
 }
 
 function partsOf(s: ValueSet, family: IntervalFamily): readonly Interval[] {
@@ -108,6 +112,8 @@ export function complementSet(s: ValueSet): ValueSet {
       return s.values.length === 0 ? ALL : { kind: 'cofinite', excluded: s.values };
     case 'cofinite':
       return s.excluded.length === 0 ? NONE : { kind: 'finite', values: s.excluded };
+    case 'automaton':
+      return automatonSet(complementAutomaton(s.automaton));
     case 'intervals': {
       const [lo, hi] = DOMAIN[s.family];
       const out: Interval[] = [];
@@ -128,9 +134,9 @@ export function intersectSets(a: ValueSet, b: ValueSet): ValueSet {
   if (a.kind === 'all') return b;
   if (b.kind === 'all') return a;
   if (family === 'string') {
-    if (a.kind === 'finite' && b.kind === 'finite') return finiteOf(a.values.filter((v) => b.values.includes(v)));
-    if (a.kind === 'finite' && b.kind === 'cofinite') return finiteOf(a.values.filter((v) => !b.excluded.includes(v)));
-    if (a.kind === 'cofinite' && b.kind === 'finite') return finiteOf(b.values.filter((v) => !a.excluded.includes(v)));
+    if (a.kind === 'finite') return finiteOf(a.values.filter((v) => containsValue(b, v)));
+    if (b.kind === 'finite') return finiteOf(b.values.filter((v) => containsValue(a, v)));
+    if (a.kind === 'automaton' || b.kind === 'automaton') return automatonSet(productAutomaton(automatonOf(a), automatonOf(b), (x, y) => x && y));
     if (a.kind === 'cofinite' && b.kind === 'cofinite') return { kind: 'cofinite', excluded: sortedUnique([...a.excluded, ...b.excluded]) };
   }
   const f = family as IntervalFamily;
@@ -147,6 +153,61 @@ export const unionSets = (a: ValueSet, b: ValueSet): ValueSet => complementSet(i
 
 function finiteOf(values: readonly string[]): ValueSet {
   return values.length === 0 ? NONE : { kind: 'finite', values: sortedUnique(values) };
+}
+
+/** The automaton of a string set. */
+function automatonOf(s: ValueSet): Dfa {
+  switch (s.kind) {
+    case 'all':
+      return constantAutomaton(true);
+    case 'none':
+      return constantAutomaton(false);
+    case 'finite':
+      return finiteAutomaton(s.values);
+    case 'cofinite':
+      return finiteAutomaton(s.excluded, true);
+    case 'automaton':
+      return s.automaton;
+    case 'intervals':
+      throw new FamilyMismatch(`string and ${s.family}`);
+  }
+}
+
+/** A string set of an automaton: `none` and `all` when it accepts nothing or everything. */
+function automatonSet(a: Dfa): ValueSet {
+  if (isEmptyAutomaton(a)) return NONE;
+  if (isUniversalAutomaton(a)) return ALL;
+  return { kind: 'automaton', automaton: a };
+}
+
+/** Whether a string set holds a string. */
+function containsValue(s: ValueSet, v: string): boolean {
+  switch (s.kind) {
+    case 'all':
+      return true;
+    case 'none':
+      return false;
+    case 'finite':
+      return s.values.includes(v);
+    case 'cofinite':
+      return !s.excluded.includes(v);
+    case 'automaton':
+      return accepts(s.automaton, v);
+    case 'intervals':
+      return false;
+  }
+}
+
+/**
+ * The set of strings matched by the values of a pattern operator: values
+ * without a wildcard are exact strings; with one, a glob (`StringLike`) or a
+ * glob per ARN component (`Arn*`: a wildcard never matches `:`).
+ */
+function patternSet(values: readonly string[], arn: boolean): ValueSet {
+  const exact = values.filter((v) => !hasWildcard(v));
+  let set = finiteOf(exact);
+  for (const v of values.filter(hasWildcard)) set = unionSets(set, automatonSet(globAutomaton(v, arn)));
+  return set;
 }
 
 export const isEmptySet = (s: ValueSet): boolean => s.kind === 'none';
@@ -214,6 +275,9 @@ export function pointOf(family: IntervalFamily, v: string): bigint | null {
   }
 }
 
+/** Whether a set holds a value of its family. */
+export const setContains = (s: ValueSet, value: string): boolean => contains({ absent: false, present: s }, { kind: 'value', value });
+
 /** Whether a fragment holds a request state. A value that is not of the family of an interval set is not held. */
 export function contains(f: Fragment, r: RequestValue): boolean {
   if (r.kind === 'absent') return f.absent;
@@ -227,6 +291,8 @@ export function contains(f: Fragment, r: RequestValue): boolean {
       return s.values.includes(r.value);
     case 'cofinite':
       return !s.excluded.includes(r.value);
+    case 'automaton':
+      return accepts(s.automaton, r.value);
     case 'intervals': {
       const p = pointOf(s.family, r.value);
       return p !== null && s.parts.some(([a, b]) => a <= p && p <= b);
@@ -253,11 +319,15 @@ function comparison(base: string, family: IntervalFamily, value: string): Interv
   return [[p, p]];
 }
 
-/** The fragment of an atom: the request states of its key that satisfy it. */
+/** The values that satisfy the operator of an atom one by one, whatever its set operator. */
+export const elementSet = (atom: Atom): ValueSet => fragmentOf({ ...atom, quantifier: null }).present;
+
+/** The fragment of an atom: the request states of its key that satisfy it. An atom with a set operator tests sets, not single states, and has none. */
 export function fragmentOf(atom: Atom): Fragment {
+  if (atom.quantifier !== null) throw new FamilyMismatch('an atom with a set operator has no fragment of single states');
   if (atom.family === 'null') return atom.values[0] === 'true' ? { absent: true, present: NONE } : { absent: false, present: ALL };
   let matched: ValueSet;
-  if (atom.family === 'string') matched = finiteOf(atom.values);
+  if (atom.family === 'string') matched = /Like$|^Arn/u.test(atom.base) && atom.values.some(hasWildcard) ? patternSet(atom.values, atom.base.startsWith('Arn')) : finiteOf(atom.values);
   else {
     const family = atom.family;
     matched = intervals(family, atom.values.flatMap((v) => comparison(atom.base, family, v)));
@@ -304,6 +374,8 @@ export function witness(f: Fragment, family: 'string' | IntervalFamily = 'string
       while (s.excluded.includes(`w${String(n)}`)) n++;
       return { kind: 'value', value: `w${String(n)}` };
     }
+    case 'automaton':
+      return { kind: 'value', value: shortestAccepted(s.automaton) ?? '' };
     case 'intervals': {
       // The point of the first interval closest to zero.
       const [lo, hi] = s.parts[0] ?? [0n, 0n];

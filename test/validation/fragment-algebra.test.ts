@@ -142,14 +142,17 @@ describe('atoms', () => {
       expect(e.atoms).toEqual([]);
       return e.unsupported.map((u) => u.reason);
     };
-    expect(reasons({ 'ForAnyValue:StringEquals': { 'aws:TagKeys': ['a'] } })).toEqual(['set-operator']);
-    expect(reasons({ 'ForAllValues:StringLike': { 'aws:TagKeys': ['a*'] } })).toEqual(['set-operator']);
+    // Set operators are atoms with a quantifier from extraction 0.3.0; with IfExists they are not documented.
+    expect(cond({ 'ForAnyValue:StringEquals': { 'aws:TagKeys': ['a'] }, 'ForAllValues:StringLike': { 'aws:TagKeys': ['a*'] } }).atoms.map((x) => [x.base, x.quantifier])).toEqual([['StringEquals', 'any'], ['StringLike', 'all']]);
+    expect(reasons({ 'ForAnyValue:StringEqualsIfExists': { 'aws:TagKeys': ['a'] } })).toEqual(['set-operator-ifexists']);
     expect(reasons({ StringEqualsIgnoreCase: { k: 'a' } })).toEqual(['ignore-case']);
     expect(reasons({ StringNotEqualsIgnoreCaseIfExists: { k: 'a' } })).toEqual(['ignore-case']);
     expect(reasons({ BinaryEquals: { k: 'QUJD' } })).toEqual(['binary']);
     expect(reasons({ StringMatches: { k: 'a' } })).toEqual(['unknown-operator']);
     expect(reasons({ NullIfExists: { k: 'true' } })).toEqual(['unknown-operator']);
-    expect(reasons({ StringLike: { k: 'a*' }, ArnEquals: { k: 'arn:aws:iam::*:role/x' }, ArnNotLike: { k: 'arn:aws:s3:::b?' } })).toEqual(['pattern', 'pattern', 'pattern']);
+    // Wildcard patterns are atoms from extraction 0.2.0; an ARN pattern of other than six components is not.
+    expect(cond({ StringLike: { k: 'a*' }, ArnEquals: { k: 'arn:aws:iam::*:role/x' }, ArnNotLike: { k: 'arn:aws:s3:::b?' } }).atoms.map((x) => x.base)).toEqual(['StringLike', 'ArnEquals', 'ArnNotLike']);
+    expect(reasons({ ArnLike: { k: 'arn:aws:iam::*' }, ArnNotEquals: { k: ['arn:aws:iam::1:role/x', 'arn:aws:logs:r:1:log-group:*'] }, ArnEquals: { k: '*' } })).toEqual(['arn-components', 'arn-components', 'arn-components']);
     expect(reasons({ StringEquals: { k: '${aws:username}' } })).toEqual(['policy-variable']);
     expect(reasons({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })).toEqual(['absent-key-undocumented']);
     expect(reasons({ DateLessThan: { k: '1767225600' } })).toEqual(['epoch-date']);

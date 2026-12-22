@@ -64,4 +64,30 @@ describe('the fragment of an atom and the pinned evaluator', () => {
     expect(compared).toBe(192);
     expect(differences).toEqual([]);
   }, 120_000);
+
+  it('agree on wildcard patterns of string and ARN operators, absence included', async () => {
+    const strings = ['', 'a', 'ab', 'aXb', 'b', 'a/b', 'A', 'a*b'];
+    const arns = ['arn:aws:iam::111111111111:role/x', 'arn:aws:iam::111111111111:role/x/y', 'arn:aws:iam::222222222222:role/x', 'arn:aws:s3:::b1', 'arn:aws:s3:::b'];
+    const table: [string, string[][], string[], string[]][] = [
+      ['aws:PrincipalTag/team', [['a*'], ['a?b'], ['*b', 'A'], ['*'], ['?'], ['a**b']], ['StringLike', 'StringNotLike', 'StringLikeIfExists'], strings],
+      ['aws:PrincipalArn', [['arn:aws:iam::*:role/x'], ['arn:*:s3:::b?', 'arn:aws:iam::1*:role/*']], ['ArnLike', 'ArnEquals', 'ArnNotLike', 'ArnNotEquals'], arns],
+    ];
+    const differences: string[] = [];
+    let compared = 0;
+    for (const [key, valueSets, operators, states] of table)
+      for (const values of valueSets)
+        for (const operator of operators) {
+          const condition = { [operator]: { [key]: values } };
+          const atom = extractAtoms({ Statement: { Effect: 'Allow', Condition: condition } }).atoms[0];
+          if (atom === undefined) throw new Error(`no atom for ${operator}`);
+          const fragment = fragmentOf(atom);
+          for (const s of [null, ...states]) {
+            const observed = await allowed(condition, s === null ? {} : { [key]: s });
+            compared++;
+            if ((observed === 'Allowed') !== contains(fragment, s === null ? { kind: 'absent' } : { kind: 'value', value: s })) differences.push(`${operator} ${values.join()} at ${s ?? 'absent'}: evaluator ${observed}`);
+          }
+        }
+    expect(compared).toBe(210);
+    expect(differences).toEqual([]);
+  }, 120_000);
 });

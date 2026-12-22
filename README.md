@@ -56,12 +56,16 @@ output.
   recorded by the engine and reconstructed by an independent verifier, with a
   history exposed as modelled only when the verification succeeds
   ([HISTORY_VERIFICATION_MODEL.md](docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md)).
-- **Condition fragments (M4b, first part, one request):** one-variable
+- **Condition fragments (M4b, one request at a time):** one-variable
   condition atoms extracted from policies with every unsupported construct
-  named, an exact algebra of their value sets checked against brute force and
-  the pinned evaluator, partitions of the keys of one request into disjoint
+  named, an exact algebra of their value sets, wildcard patterns and set
+  operators included, checked against brute force and the pinned evaluator, partitions of the keys of one request into disjoint
   covering regions with provenance, declared budgets, and a semantic profile
   digest ([FRAGMENT_ALGEBRA_MODEL.md](docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md)).
+  Residuals of condition blocks, in which missing information is never a
+  conclusion, over contexts read from a verified environment and bound to it
+  ([CONDITION_RESIDUAL_MODEL.md](docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md)).
+  A library only: no command uses it, and it decides no request.
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

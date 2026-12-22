@@ -131,7 +131,7 @@ describe('the semantic profile', () => {
     const malformed: unknown[] = [
       null,
       { ...p, extra: 1 },
-      { ...p, schema: 'stratovigil.fragment-profile/v0.2' },
+      { ...p, schema: 'stratovigil.fragment-profile' },
       { ...p, limits: { ...p.limits, atoms: { ...p.limits.atoms, maxAtoms: 0 } } },
       { ...p, limits: { ...p.limits, atoms: { ...p.limits.atoms, maxAtoms: 1.5 } } },
       { ...p, domains: { ...p.domains, ip: ['0', 'x'] } },

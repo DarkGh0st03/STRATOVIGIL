@@ -76,6 +76,8 @@ separate commit after it.
 | `evidence/fcedde180183a985cbc614d4d4a0182b39e77094/` | final source commit of the group policy applicability assessment | evidence of that change |
 | `evidence/0b92b9428b9392092217b342b1f2044dea619656/` | final source commit of the engine record and the independent verifier of transition histories | evidence of that change |
 | `evidence/fb99a0e45598248925f481301d13e627486a952d/` | final source commit of condition atoms, the fragment algebra and partitions over one request | evidence of that change |
+| `evidence/d29a4e2d9f267efb390adfbc1db9ebde37c32c1a/` | final source commit of the tests of a recreated identity and of a group policy absent at the analysis time | evidence of that change |
+| `evidence/6ce6b7c3e344cea35ee95d3ab899c4f1f4ec05ed/` | final source commit of the binding of the evidence state and starting overlay of a history | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

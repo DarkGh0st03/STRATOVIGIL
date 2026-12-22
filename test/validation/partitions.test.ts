@@ -11,7 +11,7 @@ import { DEFAULT_PARTITION_LIMITS, contains, extractAtoms, fragmentOf, partition
 
 const policy = (condition: Record<string, unknown>, effect = 'Allow') => extractAtoms({ Statement: [{ Effect: effect, Action: '*', Resource: '*', Condition: condition }] });
 const complete = (p: KeyPartition) => {
-  if (p.status !== 'complete') throw new Error(p.status);
+  if (p.status !== 'complete' || p.valued !== 'single') throw new Error(p.status);
   return p;
 };
 
@@ -54,7 +54,7 @@ describe('one request', () => {
   });
 
   it('is unsupported for constructs outside the fragment and for mixed families, never a missing region', () => {
-    const r = partitionRequest([policy({ StringLike: { k: 'a*' }, StringEquals: { j: 'x' } })], {});
+    const r = partitionRequest([policy({ StringLike: { k: '${aws:username}*' }, StringEquals: { j: 'x' } })], {});
     expect(r.completeness).toBe('unsupported');
     expect(r.keys.map((k) => [k.key, k.status])).toEqual([['j', 'complete'], ['k', 'unsupported']]);
     const mixed = partitionRequest([policy({ StringEquals: { k: 'a' }, NumericEquals: { k: '1' } })], {});

@@ -9,12 +9,15 @@
  * listed as `unsupported` with its reason and pointer, never dropped and
  * never approximated:
  *
- * - set operators (`ForAllValues:`, `ForAnyValue:`): multivalued keys are
- *   not modelled in this version;
+ * - a set operator with `IfExists`, which the pages do not describe
+ *   (`ForAllValues:` and `ForAnyValue:` alone are atoms with a quantifier
+ *   from version 0.3.0; before, every set operator was unsupported);
  * - `IgnoreCase` operators, `Binary*` and unknown operators;
- * - patterns: `StringLike`, `StringNotLike` and every `Arn*` operator whose
- *   value holds `*` or `?` (the Arn operators all accept wildcards and match
- *   per colon-delimited component);
+ * - an ARN pattern (a value of an `Arn*` operator holding `*` or `?`) that
+ *   does not have six colon-delimited components: the pages state matching
+ *   per component of six and nothing about other ARNs. Wildcard patterns of
+ *   `StringLike`, `StringNotLike` and the `Arn*` operators are atoms from
+ *   version 0.2.0 (in 0.1.0 they were listed as `pattern`);
  * - policy variables (`${...}`) in a value, which depend on the request;
  * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
  *   for negated string and ARN operators only;
@@ -25,7 +28,7 @@
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
 
-export const ATOM_EXTRACTION_VERSION = '0.1.0';
+export const ATOM_EXTRACTION_VERSION = '0.3.0';
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
@@ -41,6 +44,8 @@ export interface Atom {
   /** True for operators that match what is not listed (`StringNotEquals`, `NotIpAddress`, ...). */
   readonly negated: boolean;
   readonly ifExists: boolean;
+  /** The set operator: some value (`ForAnyValue`), every value (`ForAllValues`), or none. */
+  readonly quantifier: 'any' | 'all' | null;
   /** The context key as written, and lowercased: condition keys are not case sensitive. */
   readonly key: string;
   readonly keyNormalized: string;
@@ -48,11 +53,15 @@ export interface Atom {
 }
 
 export type UnsupportedReason =
+  /** Before version 0.3.0 only: any set operator. */
   | 'set-operator'
+  | 'set-operator-ifexists'
   | 'ignore-case'
   | 'binary'
   | 'unknown-operator'
+  /** Version 0.1.0 only: a wildcard pattern. */
   | 'pattern'
+  | 'arn-components'
   | 'policy-variable'
   | 'absent-key-undocumented'
   | 'epoch-date'
@@ -207,12 +216,10 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
       const reject = (reason: UnsupportedReason, key: string | null = null, pointer = op): void => {
         unsupported.push({ pointer, statement: i, operator, key, reason });
       };
-      if (/^(ForAllValues|ForAnyValue):/u.test(operator)) {
-        reject('set-operator');
-        continue;
-      }
-      const ifExists = operator.endsWith('IfExists') && operator !== 'IfExists';
-      const base = ifExists ? operator.slice(0, -'IfExists'.length) : operator;
+      const quantifier = operator.startsWith('ForAnyValue:') ? 'any' : operator.startsWith('ForAllValues:') ? 'all' : null;
+      const plain = quantifier === null ? operator : operator.slice(operator.indexOf(':') + 1);
+      const ifExists = plain.endsWith('IfExists') && plain !== 'IfExists';
+      const base = ifExists ? plain.slice(0, -'IfExists'.length) : plain;
       if (/IgnoreCase$/u.test(base)) {
         reject('ignore-case');
         continue;
@@ -222,7 +229,7 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
         continue;
       }
       const spec = Object.hasOwn(FAMILY, base) ? FAMILY[base] : undefined;
-      if (spec === undefined || (ifExists && base === 'Null')) {
+      if (spec === undefined || ((ifExists || quantifier !== null) && base === 'Null')) {
         reject('unknown-operator');
         continue;
       }
@@ -242,12 +249,17 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
           continue;
         }
         const texts = list.map((v) => String(v));
-        if (base === 'NotIpAddress' && !ifExists) {
+        if (quantifier !== null && ifExists) {
+          reject('set-operator-ifexists', key, kp);
+          continue;
+        }
+        // With a set operator, absence is decided by the quantifier.
+        if (base === 'NotIpAddress' && !ifExists && quantifier === null) {
           reject('absent-key-undocumented', key, kp);
           continue;
         }
-        if (spec.pattern === true && texts.some((v) => v.includes('*') || v.includes('?'))) {
-          reject('pattern', key, kp);
+        if (spec.pattern === true && base.startsWith('Arn') && texts.some((v) => (v.includes('*') || v.includes('?')) && v.split(':').length !== 6)) {
+          reject('arn-components', key, kp);
           continue;
         }
         const normalized = texts.map((v) => normalize(spec.family, v));
@@ -260,7 +272,7 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
           reject('value-type', key, kp);
           continue;
         }
-        atoms.push({ pointer: kp, statement: i, effect, operator, base, family: spec.family, negated: spec.negated, ifExists, key, keyNormalized: key.toLowerCase(), values: normalized.map((n) => ('value' in n ? n.value : '')) });
+        atoms.push({ pointer: kp, statement: i, effect, operator, base, family: spec.family, negated: spec.negated, ifExists, quantifier, key, keyNormalized: key.toLowerCase(), values: normalized.map((n) => ('value' in n ? n.value : '')) });
       }
     }
   }

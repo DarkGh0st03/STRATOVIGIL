@@ -1,12 +1,13 @@
-# Condition atoms, fragment algebra and request partitions (M4b, first part)
+# Condition atoms, fragment algebra and request partitions (M4b)
 
-This document describes the first part of milestone M4b: the extraction of
+This document describes, for milestone M4b: the extraction of
 one-variable condition atoms from IAM policies, an exact algebra of the value
 sets those atoms describe, and the partition of the context keys of one
 request into regions. It covers one request only. Nothing here evaluates a
 policy, decides a request, explores a path or uses transitions.
 
 Modules: `src/validation/atoms.ts`, `src/validation/fragment-algebra.ts`,
+`src/validation/string-automata.ts`, `src/validation/multivalued.ts`,
 `src/validation/partitions.ts`, `src/validation/fragment-profile.ts`; the
 profile document contract is in `src/domain/fragment-profile.ts`.
 
@@ -26,6 +27,19 @@ policy elements: condition operators, `...IfExists`, `Null`, set operators):
 | Dates | ISO 8601; epoch values are not supported, because their unit is not stated |
 | IP addresses | CIDR v4 or v6; an address without a prefix is a single host |
 | Several values for one key | any value matches; for a negated operator, none matches |
+| `StringLike`, `StringNotLike` | `*` matches any sequence of characters, the empty one included, and `?` one character, anywhere in the string; case sensitive |
+| `Arn*` operators | the six colon-delimited components are matched separately, each with `*` and `?`; a wildcard never matches `:`; `ArnEquals` behaves as `ArnLike` |
+
+| `ForAnyValue:` | some value of the request satisfies the operator; false when the key is absent or empty |
+| `ForAllValues:` | every value of the request satisfies the operator; true when the key is absent or empty |
+| Set operator over a negated operator | a value satisfies it when it matches none of the listed values |
+
+The pages call `*` a multi-character and `?` a single-character match
+wildcard. They do not say that `*` matches the empty sequence, that `?`
+matches exactly one character, or how a literal `*` is written. The glob
+reading above, without an escape, is an assumption of the profile. They also
+say nothing of an ARN with more or fewer than six components (a colon inside
+the resource part): that case is `unsupported`, never decided.
 
 ## Atoms
 
@@ -37,13 +51,15 @@ produces no atom:
 
 | Reason | Construct |
 | --- | --- |
-| `set-operator` | `ForAllValues:` and `ForAnyValue:` |
+| `set-operator-ifexists` | `ForAllValues:` or `ForAnyValue:` with `IfExists`, a combination the pages do not describe |
+| `set-operator` | extraction before 0.3.0 only: any set operator; from 0.3.0 they are atoms with a quantifier |
 | `ignore-case` | `StringEqualsIgnoreCase`, `StringNotEqualsIgnoreCase` |
 | `binary` | `BinaryEquals` |
 | `unknown-operator` | any other operator, `NullIfExists` |
-| `pattern` | a `*` or `?` in a `Like` or `Arn` operator (without wildcards they are exact matches) |
+| `arn-components` | a wildcard pattern of an `Arn` operator that does not have six colon-delimited components |
+| `pattern` | extraction 0.1.0 only: any wildcard pattern; from 0.2.0 patterns are atoms |
 | `policy-variable` | a `${...}` value |
-| `absent-key-undocumented` | `NotIpAddress` without `IfExists`: its result on an absent key is not documented |
+| `absent-key-undocumented` | `NotIpAddress` without `IfExists` or a set operator: its result on an absent key is not documented |
 | `epoch-date` | a date given as a number |
 | `value-type` | a value that is not of the family, or too many values |
 | `malformed` | a statement, condition block or value that is not of the policy grammar |
@@ -55,11 +71,18 @@ A statement or atom past a bound is not read and the result says `truncated`.
 
 A fragment is a pair: whether the absent state is included, and the set of
 present values. Present sets are `all`, `none`, finite or cofinite sets of
-strings, or unions of closed integer intervals for numbers (scaled by 10^30,
+strings, automata of sets of strings described by patterns, or unions of closed integer intervals for numbers (scaled by 10^30,
 exact), dates (milliseconds), booleans (0 and 1) and IP addresses (IPv4, then
 IPv6). Complement, intersection, union, emptiness, inclusion, equivalence,
 membership and a witness of every non-empty fragment are exact. Combining
 two different interval families, or strings with intervals, is refused.
+
+An automaton is complete, deterministic and minimal, over the characters the
+patterns name and one symbol for every other character, with its states
+numbered canonically: two patterns of one language over the same named
+characters give the same automaton. A set without wildcards keeps the finite
+or cofinite form of version 0.1.0, and its results are unchanged. No
+construction is approximated: past 4096 states it stops.
 
 ## Partitions of one request
 
@@ -79,12 +102,31 @@ Every region carries its provenance (the truth value of every atom of the
 key) and a witness state. The regions of a key are disjoint and cover the
 states the key may take. Nothing is chosen.
 
+### Multivalued keys
+
+Only the caller can say that a key is multivalued. Its states are then three
+different things: **absent**, **present and empty**, and **a non-empty set of
+values**; unknown is a classification (`U`), and unsupported a status. The
+context gives a known set (`D`), or the values elements may have and whether
+the key may be absent or empty (`A`, `V`), or nothing (`U`).
+
+The values are first split into cells on which every operator of the key has
+one truth value. The truth of a set operator depends only on the cells a set
+touches, so the regions are absence, the empty set, and the combinations of
+touched cells, joined when their truth values are the same. This is exact: no
+set is sampled. Every region has a witness.
+
+Reported as `unsupported`, because the pages do not decide them or advise
+against them: `Null` on a key that may be the empty set (`null-empty-set`), a
+set operator on a key not declared multivalued, and an operator without a set
+operator on a multivalued key (both `valuedness`).
+
 Completeness is stated per key and for the request:
 
 | Status | When |
 | --- | --- |
-| `unsupported` | a construct on the key is outside the fragment, the atoms of the key mix families, a known value is not of the family, or a construct names no key |
-| `incomplete` | a budget stops the enumeration (atoms per key, regions per key, keys), or the extraction was truncated |
+| `unsupported` | a construct on the key is outside the fragment, the atoms of the key mix families, a known value is not of the family, an ARN pattern tests a key that may take a value of other than six components, or a construct names no key |
+| `incomplete` | a budget stops the enumeration (atoms per key, regions per key, keys, automaton states: 4096 for one construction, 8192 kept while one key is split; 10 cells of values of a multivalued key; 256 values of a known set), or the extraction was truncated |
 | `complete` | otherwise |
 
 An incomplete or unsupported key lists no regions; it is never read as a key
@@ -93,12 +135,13 @@ without regions.
 ## Bounds and the semantic profile
 
 A bounded result is the unbounded result, or it says that it is not complete.
-`fragmentProfile(limits)` names the versions of the three components, every
+`fragmentProfile(limits)` names the versions of the components, every
 budget, the domains of the interval families, the numeric scale and the
 readings above; `fragmentProfileDigest` is the RFC 8785 SHA-256 of the
 profile, so a change of any of them changes the digest.
 `checkFragmentProfile(profile, expectedDigest)` recomputes the digest and
-reports a profile that does not parse or does not match as `invalid`. The
+reports a profile that does not parse or does not match as `invalid`, and one
+of a later schema as `unsupported-version`. The
 profile is separate from every existing manifest and configuration; no
 existing digest changes.
 
@@ -112,12 +155,20 @@ existing digest changes.
   only condition is an atom exactly when the state is in the fragment of that
   atom, on a fixed table of 192 cases. The evaluator is not an oracle: an
   agreement is evidence of a common reading, not a proof.
+- The wildcard algebra is compared with a recursive matcher that shares
+  nothing with the automata: membership of every string of a small universe,
+  every operation, and emptiness, inclusion and equivalence through
+  witnesses. The pinned evaluator agrees on 210 further cases with wildcard
+  patterns of string and ARN operators, absence included.
+- Set operators are compared with an oracle over absence, the empty set and
+  every subset of a small universe, for pairs and triples of atoms. The
+  pinned evaluator agrees on 340 cases of set operators, the empty set
+  included.
 - Partitions are compared with brute force: every state the key may take lies
   in exactly one region, with the provenance computed atom by atom.
 
 ## Not done
 
-Wildcard patterns, set operators, `IgnoreCase`, policy variables, multivalued
-keys, partitions after a transition, attribution of residual conditions to
-classes, binding of the profile into run manifests, and any decision about a
-request.
+`IgnoreCase`, policy variables, binding of the profile into run manifests, and
+any decision about a request. Residuals and the partitions of a declared
+environment are in [CONDITION_RESIDUAL_MODEL.md](CONDITION_RESIDUAL_MODEL.md).
