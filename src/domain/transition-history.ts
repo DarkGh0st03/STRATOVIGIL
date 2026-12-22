@@ -74,7 +74,7 @@ export const TRANSITION_HISTORY_ISSUE_CODES = [
   'malformed',
   'bounds',
   'unsupported-version',
-  /** The environment is not the claimed one. */
+  /** The environment is not the claimed one, the M1 adapter output is not over its evidence state, or the history does not start at an overlay it names. */
   'pre-mismatch',
   'duplicate-step',
   /** A step acts as another principal or session than the current one. */

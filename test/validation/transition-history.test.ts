@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { TRANSITION_HISTORY_LIMITS } from '../../src/domain/index.js';
 import { canonicalBytes } from '../../src/foundation/index.js';
 import { checkTransitionHistory, readTransitionHistory, type HistoryOutcome, type HistoryResult } from '../../src/validation/index.js';
-import { ANON, APP, BOB, GHOST, M1, OLD, claimDoc } from './operation-world.js';
+import { ANON, APP, BOB, GHOST, M1, M1_OTHER_STATE, OLD, claimDoc } from './operation-world.js';
 import { idOf } from '../evidence/environment-world.js';
 import { CTX, HENV, HW, LONG_TERM, O, S1, SENV, SF, assumeStep, historyDoc, opClaim, opStep, straight } from './history-world.js';
 
@@ -99,6 +99,17 @@ describe('bindings between steps', () => {
     const twice = clone(s[2] as Record<string, unknown>);
     twice['stepId'] = 'o1';
     expect(codes(check(withSteps(h, [s[0], s[1], twice, s[3]])))).toEqual(['duplicate-step']);
+  });
+
+  it('refuse a starting overlay the environment does not name, and an M1 output of another evidence state', () => {
+    const start = (overlayDigest: string, steps: unknown[] = [assumeStep('s1', LONG_TERM(BOB))]) => ({ ...historyDoc(steps), pre: { environmentDigest: HENV.environmentDigest, overlayDigest } });
+    expect(codes(check(start('b'.repeat(64))))).toEqual(['pre-mismatch']);
+    // O[3] is a validated overlay of the support, but no request of the environment is over it.
+    expect(codes(check(start((O[3] as { overlayDigest: string }).overlayDigest)))).toEqual(['pre-mismatch']);
+    for (const point of [HENV.root.overlay, ...HENV.steps.map((x) => x.overlay)]) expect(ok(check(start(point.overlayDigest)))).toMatchObject({ outcome: 'consistent', final: { overlayDigest: point.overlayDigest } });
+    // Identities read from the M1 output of another evidence state: refused before any step, with or without operations.
+    expect(codes(check(start(HENV.root.overlay.overlayDigest), { ...CTX, m1: M1_OTHER_STATE }))).toEqual(['pre-mismatch']);
+    expect(codes(check(straight(), { ...CTX, m1: M1_OTHER_STATE }))).toEqual(['pre-mismatch']);
   });
 });
 

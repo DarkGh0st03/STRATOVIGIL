@@ -29,13 +29,19 @@ returns a canonical record (`stratovigil.transition-history-record/v0.1`):
 `verifyTransitionHistoryRecord({ record, history, context })` imports no engine
 code. It shares, as trusted code, the domain contracts, the canonicalization
 and digest primitives, the operation catalog and the abstract transition
-checker with its slot views; a defect there affects both sides and is bound by
-the build identity. Everything else is written again on the verifier side: the
+checker with its slot views, and it relies on the validation of the
+environment and of the M1 adapter output by their own modules (the
+derivation of the environment is not rebuilt; only its digest is compared). A
+defect in that shared code affects both sides in the same way and is not
+caught by the verifier: it is bound by the build identity and, for the
+catalog, by the catalog version in the record. Everything else is written again on the verifier side: the
 walk over the steps, the acting principal and session, the reading of every
 operation claim (version, parameters and their domains, target identity, the
 one documented effect against the identified effects, the slot in the
 pre-state, the written value), the overlay chain, inherited source identities
-and transitive tag keys, and the session-policy uncertainty.
+and transitive tag keys, the session-policy uncertainty, and (from verifier
+0.2.0) the binding of the evidence state and the starting overlay to the
+environment.
 
 | Check | Fails when |
 | --- | --- |
@@ -43,7 +49,7 @@ and transitive tag keys, and the session-policy uncertainty.
 | `record:digest` | the recomputed record digest differs |
 | `evidence:validated` | the environment or the M1 adapter output was not validated by its module (INCONCLUSIVE) |
 | `binding:environment`, `binding:evidence-state` | the record names another environment or evidence state |
-| `binding:versions` | the record names versions the verifier does not reconstruct |
+| `binding:versions` | the record names versions the verifier does not reconstruct; INCONCLUSIVE when it names the earlier engine (history checker 0.1.0), which the verifier no longer reconstructs |
 | `history:structure` | the history does not parse (INCONCLUSIVE) |
 | `binding:history` | the recomputed history digest differs |
 | `conclusion` | the reconstructed conclusion differs from the record in any field |
@@ -79,9 +85,35 @@ yet cover every refusal code and uncertainty reason the verifier rebuilds
 an effect or parameters other than the documented ones, an unresolved initial
 principal, an operation on a target that is not current or has no unique id),
 nor a failure together with missing evidence. Those cases were added; a test
-checks that the set of codes they produce is the expected one. No synthetic
-target is `superseded` (no recreated identity in the shared test world): that
-existence is covered only through the same rule as the others.
+checks that the set of codes they produce is the expected one. The shared
+test world has a role recreated under the same name: an operation on, or an
+assumption of, its superseded incarnation is unknown on both sides, the
+current incarnation binds, and a record that treats the superseded one as
+current FAILS.
+
+## Starting point (checker and verifier 0.2.0)
+
+An audit of what the verifier shares with the engine found that both
+checked the evidence state of the M1 adapter output and the starting overlay
+of a history only through its operations. A history of role assumptions
+alone could start at an overlay the environment does not name, which became
+the final overlay of a `consistent` conclusion, or read its identities from
+the M1 output of another evidence state; the record of either was VERIFIED.
+The rule was missing on both sides, so this was a gap of the specification,
+not of shared code.
+
+From history checker 0.2.0 and verifier 0.2.0 both sides refuse such a
+history (`pre-mismatch`); the verifier rebuilds the rule on its own. The
+tests were written against the verifier first: the honest refusal is
+VERIFIED, a record that keeps the earlier conclusion FAILS, a history may
+start at any overlay the environment names, and a record of the earlier
+engine is INCONCLUSIVE rather than FAILED. Records made by the earlier engine
+keep their meaning under the versions they name; they are not rebuilt.
+
+An M1 adapter output that its module did not validate is still refused by
+the engine only at the first operation; a history of role assumptions alone
+is then recorded by the engine, but the verifier is INCONCLUSIVE and nothing
+is exposed.
 
 ## Not done
 

@@ -6,8 +6,11 @@
  * assumptions over one variable environment, from one principal. This module
  * checks its structure and never builds, extends, orders or searches one.
  *
- * - **Bindings.** The first operation starts from the overlay the history
- *   names; every later operation starts from the post-state of the operation
+ * - **Bindings.** The history starts at an overlay the environment names
+ *   (its root overlay or the overlay of one of its requests), and its
+ *   identities are read from an M1 adapter output over the evidence state of
+ *   the environment, with or without operations (checker 0.2.0). The first
+ *   operation starts from the overlay the history names; every later operation starts from the post-state of the operation
  *   before it. A substituted, reordered or dropped step breaks a binding.
  *   Requests follow: the environment opens a request over the overlay of the
  *   request before it or over a child of it, so an operation bound to a later
@@ -48,7 +51,7 @@ import { canonicalDigest, decodeJson, type JsonLimits } from '../foundation/inde
 import { OPERATION_CATALOG_VERSION, type OperationSource, type UndischargedPrecondition } from '../transitions/index.js';
 import { checkOperationClaim, type OperationContext, type OperationUnknownReason } from './operational-transition.js';
 
-export const TRANSITION_HISTORY_CHECKER_VERSION = '0.1.0';
+export const TRANSITION_HISTORY_CHECKER_VERSION = '0.2.0';
 
 const L = TRANSITION_HISTORY_LIMITS;
 
@@ -178,6 +181,9 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   // 2. The environment and the initial principal.
   if (h.pre.environmentDigest !== context.environment.environmentDigest) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the environment is not the claimed one'));
   if (!isValidatedVariableEnvironment(context.environment)) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the environment was not built or validated by its module'));
+  const { root } = context.environment;
+  if (context.m1.state.stateDigest !== root.base.stateDigest) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the M1 adapter output is not over the evidence state of the environment'));
+  if (h.pre.overlayDigest !== root.overlay.overlayDigest && !context.environment.steps.some((x) => x.overlay.overlayDigest === h.pre.overlayDigest)) return refuse(issue('pre-mismatch', '/pre/overlayDigest', 'the history does not start at an overlay of the environment'));
   const initial = principalProblem(context, h.initial.identityId, ['user']);
   if (initial === undefined) return refuse(issue('target-invalid', '/initial/identityId', 'the initial principal is not a user of the M1 adapter output'));
 

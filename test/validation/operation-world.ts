@@ -86,6 +86,22 @@ export const GHOST = ownerOf('role/ghost');
 export const TWIN_OLD = ownerOf('role/twin#AROATWINFIRSTTWIN001');
 export const TWIN = ownerOf('role/twin#AROATWINSECONDTWIN02');
 
+/**
+ * A validated M1 output of another evidence state: the same `bob` and `app`,
+ * nothing else. Its identities match the environment's, its state does not.
+ */
+export const M1_OTHER_STATE: M1OverlayAdapterOutput = adapted(
+  world(
+    [
+      roleObs(),
+      obs({ subject: { kind: 'principal', principalType: 'user', arn: `arn:aws:iam::${A1}:user/bob` }, content: { uniqueId: 'AIDAEXAMPLEEXAMPLE01', name: 'bob', path: '/' } }),
+      emptyListing(user('bob', 'AIDAEXAMPLEEXAMPLE01')),
+      emptyListing(roleOwner('app')),
+    ],
+    {},
+  ),
+);
+
 export const assessment = assess(M1.state, { defaultMaxAgeSeconds: 365 * 86_400 });
 /** The environment world over the M1 seed overlay. */
 export const W: EnvWorld = { state: M1.state, o0: M1.overlay, o1: M1.overlay, assessment, support: { state: M1.state, overlays: [M1.overlay], assessment } };

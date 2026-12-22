@@ -8,7 +8,8 @@
  * it with the record field by field. It imports no engine code (`validation`,
  * `graph`): the walk over the steps, the reading of every operation claim
  * against the catalog, the identity of targets and principals, the overlay
- * chain and the constraints of sessions are written here again. It shares,
+ * chain, the binding of the evidence state and the starting overlay to the
+ * environment, and the constraints of sessions are written here again. It shares,
  * as trusted code, the domain contracts, foundation (canonicalization,
  * digests, bounded JSON), the operation catalog (`transitions`) and the
  * abstract transition checker and slot views (`evidence`); a defect there
@@ -17,7 +18,9 @@
  * - VERIFIED: every check passes and the reconstructed conclusion equals the
  *   record.
  * - FAILED: a digest recomputed from a supplied artifact, a version, or the
- *   reconstructed conclusion differs from the record.
+ *   reconstructed conclusion differs from the record. A record of the
+ *   earlier engine (history checker 0.1.0) is INCONCLUSIVE instead: a
+ *   version not reconstructed, not a wrong conclusion.
  * - INCONCLUSIVE: an artifact cannot be read under the bounds, or the
  *   environment or the M1 adapter output was not validated by its module.
  *
@@ -47,10 +50,17 @@ import { checkAbstractTransition, encodeM1SlotKey, encodeM1Subject, isValidatedM
 import { canonicalBytes, canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, UNSUPPORTED_OPERATIONS, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf, undischargedPreconditions, type OperationEntry, type UndischargedPrecondition } from '../transitions/index.js';
 
-export const HISTORY_VERIFIER_VERSION = '0.1.0';
+export const HISTORY_VERIFIER_VERSION = '0.2.0';
 
 /** The versions of the engine whose conclusions this verifier reconstructs. */
-const RECONSTRUCTS = Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker: '0.1.0' });
+const RECONSTRUCTS = Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker: '0.2.0' });
+/**
+ * The earlier engine: its history checker did not bind the evidence state of
+ * the M1 output and the starting overlay of a history to the environment.
+ * Its records are not reconstructed here: a version this verifier does not
+ * reconstruct, not a wrong conclusion.
+ */
+const EARLIER = Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker: '0.1.0' });
 
 export interface HistoryVerificationContext {
   readonly environment: VariableEnvironment;
@@ -227,6 +237,11 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
   const refuse = (...c: string[]): HistoryConclusion => ({ outcome: 'refused', codes: sorted(c) });
   if (codes.length > 0) return refuse(...codes);
   if (h.pre.environmentDigest !== ctx.environment.environmentDigest) return refuse('pre-mismatch');
+  // The identities are read from the evidence state of the environment, and the history starts at an overlay it names.
+  const env = ctx.environment;
+  if (ctx.m1.state.stateDigest !== env.root.base.stateDigest) return refuse('pre-mismatch');
+  const points = new Set([env.root.overlay.overlayDigest, ...env.steps.map((s) => s.overlay.overlayDigest)]);
+  if (!points.has(h.pre.overlayDigest)) return refuse('pre-mismatch');
   const start = principalState(ctx.m1, h.initial.identityId, ['user']);
   if (start === undefined) return refuse('target-invalid');
 
@@ -327,8 +342,10 @@ export function verifyTransitionHistoryRecord(input: { readonly record: unknown;
   add('evidence:validated', evidenceOk ? 'pass' : 'inconclusive', 'the environment and the M1 adapter output were validated by their modules');
   add('binding:environment', record.environmentDigest === ctx.environment.environmentDigest ? 'pass' : 'fail', 'the record is bound to the supplied environment');
   add('binding:evidence-state', record.m1StateDigest === ctx.m1.state.stateDigest ? 'pass' : 'fail', 'the record is bound to the evidence state of the supplied M1 adapter output');
-  const versions = canon(record.versions) === canon(RECONSTRUCTS);
-  add('binding:versions', versions ? 'pass' : 'fail', `the record names the versions this verifier reconstructs (${canon(RECONSTRUCTS) ?? ''})`);
+  const named = canon(record.versions);
+  const versions = named === canon(RECONSTRUCTS);
+  if (!versions && named === canon(EARLIER)) add('binding:versions', 'inconclusive', `the record names the earlier engine (${named ?? ''}), which this verifier does not reconstruct (${canon(RECONSTRUCTS) ?? ''})`);
+  else add('binding:versions', versions ? 'pass' : 'fail', `the record names the versions this verifier reconstructs (${canon(RECONSTRUCTS) ?? ''})`);
 
   // The history.
   const hist = TransitionHistory.safeParse(input.history);

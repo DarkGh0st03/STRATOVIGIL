@@ -13,8 +13,9 @@ import { TRANSITION_HISTORY_RECORD_LIMITS, type TransitionHistoryRecord } from '
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { recordTransitionHistory } from '../../src/validation/index.js';
 import { HISTORY_VERIFIER_VERSION, verifyTransitionHistoryRecord, verifyTransitionHistoryRecordBytes, type HistoryVerification } from '../../src/verification/index.js';
-import { ANON, APP, BOB, GHOST, M1, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented } from '../validation/operation-world.js';
-import { CTX, HENV, LONG_TERM, S1, assumeStep, historyDoc, opClaim, opStep, straight } from '../validation/history-world.js';
+import { ANON, APP, BOB, GHOST, M1, M1_OTHER_STATE, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented } from '../validation/operation-world.js';
+import { created } from '../evidence/environment-world.js';
+import { CTX, HENV, HW, LONG_TERM, O, S1, assumeStep, historyDoc, opClaim, opStep, straight } from '../validation/history-world.js';
 
 type Mutable = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -146,7 +147,7 @@ describe('an edited record FAILS', () => {
     expect(status(reseal(honest, (r) => { set(r, ['m1StateDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['historyDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['versions', 'catalog'], '0.2.0'); }), straight())).toBe('FAILED');
-    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.2.0'); }), straight())).toBe('FAILED');
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.3.0'); }), straight())).toBe('FAILED');
   });
 
   it('when uncertainty is omitted: an unknown or violated history recorded as consistent', () => {
@@ -228,6 +229,73 @@ describe('a recreated identity: the current incarnation binds, the superseded on
     // The honest record of the current incarnation, offered for a history that names the superseded one, and back.
     expect(status(recordTransitionHistory(putOn(TWIN), CTX), putOn(TWIN_OLD))).toBe('FAILED');
     expect(status(recordTransitionHistory(putOn(TWIN_OLD), CTX), putOn(TWIN))).toBe('FAILED');
+  });
+});
+
+describe('the evidence state and the starting overlay of a history are those of its environment', () => {
+  const assumeOnly = (overlayDigest: string): Record<string, unknown> => {
+    const h = historyDoc([assumeStep('s1', LONG_TERM(BOB))]);
+    return { ...h, pre: { ...(h['pre'] as object), overlayDigest } };
+  };
+  /** The conclusion a checker without these rules gave: the assumption, from the claimed overlay. */
+  const asBefore = (record: TransitionHistoryRecord, overlayDigest: string): Mutable =>
+    reseal(record, (r) => {
+      const principal = { identityId: APP, session: 's1', sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+      set(r, ['conclusion'], { outcome: 'consistent', historyId: 'h-1', steps: [{ stepId: 's1', kind: 'assume-role', principal, chained: false }], final: { principal, overlayDigest }, undischarged: ['authorization', 'call-succeeds'], authority: 'hypothetical' });
+    });
+
+  it('a starting overlay outside the environment is refused, and a record that accepts it FAILS', () => {
+    const h = assumeOnly('b'.repeat(64));
+    const honest = recordTransitionHistory(h, CTX);
+    expect(honest.conclusion).toEqual({ outcome: 'refused', codes: ['pre-mismatch'] });
+    expect(status(honest, h)).toBe('VERIFIED');
+    expect(status(asBefore(honest, 'b'.repeat(64)), h)).toBe('FAILED');
+    // An overlay the support holds but the environment does not name is outside it too.
+    const beyond = assumeOnly((O[3] as { overlayDigest: string }).overlayDigest);
+    expect(recordTransitionHistory(beyond, CTX).conclusion).toEqual({ outcome: 'refused', codes: ['pre-mismatch'] });
+    expect(status(recordTransitionHistory(beyond, CTX), beyond)).toBe('VERIFIED');
+  });
+
+  it('any overlay the environment names is a starting point', () => {
+    for (const point of [HENV.root.overlay, ...HENV.steps.map((s) => s.overlay)]) {
+      const h = assumeOnly(point.overlayDigest);
+      const r = recordTransitionHistory(h, CTX);
+      expect(r.conclusion).toMatchObject({ outcome: 'consistent', final: { overlayDigest: point.overlayDigest } });
+      expect(status(r, h)).toBe('VERIFIED');
+    }
+    // An environment without requests names its root overlay only.
+    const bare = created(HW);
+    const ctx = { ...CTX, environment: bare };
+    const at = (overlayDigest: string) => ({ ...historyDoc([assumeStep('s1', LONG_TERM(BOB))], BOB, {}, bare), pre: { environmentDigest: bare.environmentDigest, overlayDigest } });
+    const root = recordTransitionHistory(at(bare.root.overlay.overlayDigest), ctx);
+    expect(root.conclusion).toMatchObject({ outcome: 'consistent', final: { overlayDigest: bare.root.overlay.overlayDigest } });
+    expect(status(root, at(bare.root.overlay.overlayDigest), ctx)).toBe('VERIFIED');
+    const later = recordTransitionHistory(at((O[1] as { overlayDigest: string }).overlayDigest), ctx);
+    expect(later.conclusion).toEqual({ outcome: 'refused', codes: ['pre-mismatch'] });
+    expect(status(later, at((O[1] as { overlayDigest: string }).overlayDigest), ctx)).toBe('VERIFIED');
+  });
+
+  it('an M1 output of another evidence state is refused, and a record that accepts it FAILS', () => {
+    expect(M1_OTHER_STATE.state.stateDigest).not.toBe(HENV.root.base.stateDigest);
+    const ctx = { ...CTX, m1: M1_OTHER_STATE };
+    const h = historyDoc([assumeStep('s1', LONG_TERM(BOB))]);
+    const honest = recordTransitionHistory(h, ctx);
+    expect(honest.conclusion).toEqual({ outcome: 'refused', codes: ['pre-mismatch'] });
+    expect(honest.m1StateDigest).toBe(M1_OTHER_STATE.state.stateDigest);
+    expect(status(honest, h, ctx)).toBe('VERIFIED');
+    expect(status(asBefore(honest, HENV.root.overlay.overlayDigest), h, ctx)).toBe('FAILED');
+    // The same history over the M1 output of the environment's state is consistent.
+    expect(recordTransitionHistory(h, CTX).conclusion.outcome).toBe('consistent');
+  });
+
+  it('a record of the earlier checker is INCONCLUSIVE, an unknown checker FAILS', () => {
+    const honest = recordTransitionHistory(straight(), CTX);
+    expect(honest.versions.checker).toBe('0.2.0');
+    const earlier = verify(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.1.0'); }), straight());
+    expect(earlier.status).toBe('INCONCLUSIVE');
+    expect(earlier.checks.find((c) => c.id === 'binding:versions')?.status).toBe('inconclusive');
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.1.0'); set(r, ['versions', 'interpreter'], '0.0.9'); }), straight())).toBe('FAILED');
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '9.0.0'); }), straight())).toBe('FAILED');
   });
 });
 

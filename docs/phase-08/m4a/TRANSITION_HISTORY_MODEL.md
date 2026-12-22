@@ -17,7 +17,15 @@ extends, orders or searches one, and it has no notion of a goal.
    source identity of 2 to 256 characters of `[\w+=,.@-]`, the source identity
    not beginning with `aws:`. Step ids are unique.
 2. **Environment.** The history names the environment its claims are checked
-   in; it must be a validated environment with that digest.
+   in; it must be a validated environment with that digest. From checker
+   0.2.0, the M1 adapter output must be over the evidence state of that
+   environment, and the history must start at an overlay the environment
+   names (its root overlay or the overlay of one of its requests), whether or
+   not the history has operations; otherwise it is refused (`pre-mismatch`).
+   Checker 0.1.0 checked both only through the operations of a history, so a
+   history of role assumptions alone could name any starting overlay, which
+   became its final overlay, and could read identities from the M1 output of
+   another evidence state.
 3. **Principal and session.** The initial principal is a user of the M1
    adapter output; a role acts only in a session. Every step names the
    principal and session it acts as, which must be the current ones. A role
