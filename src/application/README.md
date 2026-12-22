@@ -25,3 +25,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Verified adapter freshness:** `adapter-freshness.ts`, `assessVerifiedAdapterFreshness` (read-only: the freshness assessment of an adapter output whose lineage the existing verifiers confirm against a supplied anchor). No CLI command. See `docs/phase-08/m4a/STATE_FRESHNESS_MODEL.md`.
 
 **Verified transition histories (v0.1.0):** `history-verification.ts`, `assessVerifiedHistory` (records a supplied history with the engine and verifies the record independently; exposed as `modelled` only for a consistent record that is VERIFIED, otherwise `not-established`). No CLI command. See `docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md`.
+
+**Conditions after a verified history:** `verified-post-state.ts`, `partitionVerifiedPostState` (partitions and residuals at the post-state of a supplied history, only when the independent verifier confirms its `consistent` record; the result is bound to that record). No CLI command. See `docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md`.
