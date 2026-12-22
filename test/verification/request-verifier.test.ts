@@ -331,7 +331,7 @@ describe('the fragment of the verifier', () => {
 
 describe('concrete requests agree with the outcome', () => {
   // Every state of three small keys, written out; values the conditions name, near misses and absence.
-  const universe = { 'aws:SourceIp': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:MultiFactorAuthPresent': [null, 'true', 'false'] } as const;
+  const universe = { 'aws:SourceIp': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:MultiFactorAuthPresent': [null, 'true', 'false'] } as const;
   type Key = keyof typeof universe;
   const condition = fc.oneof(
     fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:SourceIp'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
@@ -346,8 +346,14 @@ describe('concrete requests agree with the outcome', () => {
     return { Effect: s.effect, Action: s.other ? 'sts:TagSession' : 'sts:AssumeRole', Resource: s.effect === 'Deny' ? '*' : TARGET, ...(s.conditions.length === 0 ? {} : { Condition }) };
   };
 
-  const always = (effect: 'Allow' | 'Deny') => [{ effect, conditions: [], other: false }];
-  const EXAMPLES: [ReturnType<typeof always>, null][] = [[always('Allow'), null], [always('Deny'), null]];
+  type Example = [{ effect: string; conditions: [string, Key, string][]; other: boolean }[], { effect: string; conditions: [string, Key, string][]; other: boolean } | null];
+  const always = (effect: 'Allow' | 'Deny'): Example => [[{ effect, conditions: [], other: false }], null];
+  // Allowed for an IPv4 address outside 0.0.0.0/1 and for nothing else.
+  const upperHalf: Example = [
+    [{ effect: 'Deny', conditions: [['IpAddress', 'aws:SourceIp', '::/0']], other: false }, { effect: 'Allow', conditions: [], other: false }],
+    { effect: 'Deny', conditions: [['IpAddressIfExists', 'aws:SourceIp', '0.0.0.0/1']], other: false },
+  ];
+  const EXAMPLES: Example[] = [always('Allow'), always('Deny'), upperHalf];
 
   // Four parts, so that each has the time limit of one test.
   it.each([1, 2, 3, 4])('for random policies in an organisation: every state of the universe (part %i of 4)', async () => {
@@ -372,7 +378,7 @@ describe('concrete requests agree with the outcome', () => {
         // Both decisions of a dependent request occur in the universe: its values reach every region of these conditions.
         expect([...decisions].sort(), JSON.stringify([identity, scp, claim.engineStatus])).toEqual(expected);
       }),
-      // The two examples are run first, so that both outcomes occur whatever is drawn.
+      // The examples are run first, so that more than one outcome occurs whatever is drawn.
       { numRuns: 15 + EXAMPLES.length, examples: EXAMPLES },
     );
     expect(seen.size).toBeGreaterThan(1);
