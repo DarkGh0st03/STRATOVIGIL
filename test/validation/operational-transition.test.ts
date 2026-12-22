@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { OPERATION_CLAIM_LIMITS, type M1OverlayAdapterOutput, type SlotRef } from '../../src/domain/index.js';
 import { listSlots, viewSlot, viewSlotClass } from '../../src/evidence/index.js';
 import { canonicalBytes } from '../../src/foundation/index.js';
-import { OPERATION_CATALOG, OPERATION_CATALOG_VERSION, OPERATION_SOURCES, UNSUPPORTED_OPERATIONS } from '../../src/transitions/index.js';
+import { OPERATION_CATALOG, OPERATION_CATALOG_VERSION, OPERATION_SOURCES, UNSUPPORTED_OPERATIONS, inParameterDomain } from '../../src/transitions/index.js';
 import { checkOperationClaim, readOperationClaim, type OperationResult } from '../../src/validation/index.js';
 import { ANON, APP, BOB, BOUNDARY_ARN, DOC, ENV, F, GHOST, M1, OLD, POLICY_ARN, SPECS, W, claimDoc, documented, removeOf, setOf, slotOf, transitionDoc, varOf, type Spec } from './operation-world.js';
 
@@ -101,6 +101,8 @@ describe('a documented claim', () => {
     // Delete of a present inline policy: documented; of an absent one: not.
     expect(undocumented('iam:DeleteRolePolicy')).toEqual(['present', false]);
     expect(undocumented('iam:DeleteUserPolicy')).toEqual(['known-absent', true]);
+    const gone = outcome(check(documented({ ...spec('iam:DeleteRolePolicy'), parameters: { PolicyName: 'gone' } })));
+    expect(gone.outcome === 'modelled' && [gone.prior, gone.undischarged.includes('prior-state-undocumented')]).toEqual(['known-absent', true]);
     // Attach and detach under an incomplete listing: the attachment is observed present.
     expect(undocumented('iam:AttachRolePolicy')).toEqual(['present', true]);
     expect(undocumented('iam:DetachRolePolicy')).toEqual(['present', false]);
@@ -226,6 +228,13 @@ describe('parameters', () => {
     const b = documented(spec('iam:PutRolePermissionsBoundary'));
     expect(codes(check(with_(b, { parameters: { PermissionsBoundary: 'Boundary' } })))).toEqual(['parameter-invalid']);
     expect(codes(check(with_(b, { parameters: {} })))).toEqual(['parameter-invalid']);
+  });
+
+  it('have domains with exact bounds', () => {
+    expect([127, 128, 129].map((n) => inParameterDomain('iam-name', 'n'.repeat(n)))).toEqual([true, true, false]);
+    expect(['', 'a b', 'a/b', 'a+=,.@-_'].map((v) => inParameterDomain('iam-name', v))).toEqual([false, false, false, true]);
+    expect([15, 16, 2044, 2045].map((n) => inParameterDomain('policy-arn', `arn:${'p'.repeat(n)}`))).toEqual([false, true, true, false]);
+    expect(inParameterDomain('policy-arn', `urn:${'p'.repeat(20)}`)).toBe(false);
   });
 
   it('beyond the bound are a bounds issue, and a parameter name must be a name', () => {
