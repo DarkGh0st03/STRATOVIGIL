@@ -346,6 +346,9 @@ describe('concrete requests agree with the outcome', () => {
     return { Effect: s.effect, Action: s.other ? 'sts:TagSession' : 'sts:AssumeRole', Resource: s.effect === 'Deny' ? '*' : TARGET, ...(s.conditions.length === 0 ? {} : { Condition }) };
   };
 
+  const always = (effect: 'Allow' | 'Deny') => [{ effect, conditions: [], other: false }];
+  const EXAMPLES: [ReturnType<typeof always>, null][] = [[always('Allow'), null], [always('Deny'), null]];
+
   // Four parts, so that each has the time limit of one test.
   it.each([1, 2, 3, 4])('for random policies in an organisation: every state of the universe (part %i of 4)', async () => {
     const seen = new Set<ExposedOutcome>();
@@ -369,7 +372,8 @@ describe('concrete requests agree with the outcome', () => {
         // Both decisions of a dependent request occur in the universe: its values reach every region of these conditions.
         expect([...decisions].sort(), JSON.stringify([identity, scp, claim.engineStatus])).toEqual(expected);
       }),
-      { numRuns: 15 },
+      // The two examples are run first, so that both outcomes occur whatever is drawn.
+      { numRuns: 15 + EXAMPLES.length, examples: EXAMPLES },
     );
     expect(seen.size).toBeGreaterThan(1);
   });
