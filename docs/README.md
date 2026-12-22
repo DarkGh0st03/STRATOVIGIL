@@ -147,3 +147,5 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [STORED_CLASSIFICATION_MODEL.md](phase-08/m4c/STORED_CLASSIFICATION_MODEL.md):
   classifications stored with everything they rest on, and verified again
   before use.
+- [CONDITIONAL_STATEMENT_MODEL.md](phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md):
+  what a reader is told of an outcome that depends on one key of the context.

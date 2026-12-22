@@ -87,6 +87,7 @@ separate commit after it.
 | `evidence/23d292b7cfa85e64ecaef821fb07fb2c8745d5e9/` | final source commit of the classification of the requests of a supplied history | evidence of that change |
 | `evidence/c7abf14b7af88022b4413241f52cef0a0e5cb386/` | final source commit of the uncertainty reports of classifications | evidence of that change |
 | `evidence/2f0f25051341588bfdb786bf51b37a7ba0c56491/` | first source commit of stored classifications and the corpus of altered claims | evidence of that change; one reproduction differed because a test failed intermittently, corrected in the next commit |
+| `evidence/2ffc08dfc9d6aeb65fb4accf6bf44a701746b390/` | final source commit of stored classifications and the corpus of altered claims | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

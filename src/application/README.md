@@ -37,3 +37,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Uncertainty reports:** `uncertainty.ts`, `requestUncertainty` and `historyUncertainty` (every reason of an exposed classification with its class, source and step, and the bounds that were reached). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.
 
 **Stored classifications:** `classification-run.ts`, `publishRequestClassification`, `publishHistoryClassification` and `requireClassification` (a classification stored with every input, the record and the report; it is used only for the consumer's own inputs, profile and build, and after it was verified again). No CLI command. See `docs/phase-08/m4c/STORED_CLASSIFICATION_MODEL.md`.
+
+**Conditional statements:** `conditional-statement.ts`, `conditionalStatement` (the key and the assumptions of a verified CONDITIONAL outcome of one request, without any value). See `docs/phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md`.
