@@ -217,6 +217,15 @@ describe('parameters', () => {
     const a = documented(spec('iam:AttachRolePolicy'));
     expect(codes(check(with_(a, { parameters: { PolicyArn: 'arn:aws:iam::1:p' } })))).toEqual(['parameter-invalid']);
     expect(codes(check(with_(a, { parameters: { PolicyArn: 'urn:aws:iam::111111111111:policy/Reader' } })))).toEqual(['parameter-invalid']);
+    // An ARN is 20 to 2048 characters: 19 is outside; 20 and 2048 are inside (the value then differs from the variable).
+    expect(codes(check(with_(a, { parameters: { PolicyArn: `arn:${'p'.repeat(15)}` } })))).toEqual(['parameter-invalid']);
+    // Beyond 2048 characters a parameter is outside the claim contract itself.
+    expect(codes(check(with_(a, { parameters: { PolicyArn: `arn:${'p'.repeat(2045)}` } })))).toEqual(['malformed']);
+    expect(codes(check(with_(a, { parameters: { PolicyArn: `arn:${'p'.repeat(16)}` } })))).toEqual(['effect-mismatch']);
+    expect(codes(check(with_(a, { parameters: { PolicyArn: `arn:${'p'.repeat(2044)}` } })))).toEqual(['effect-mismatch']);
+    const b = documented(spec('iam:PutRolePermissionsBoundary'));
+    expect(codes(check(with_(b, { parameters: { PermissionsBoundary: 'Boundary' } })))).toEqual(['parameter-invalid']);
+    expect(codes(check(with_(b, { parameters: {} })))).toEqual(['parameter-invalid']);
   });
 
   it('beyond the bound are a bounds issue, and a parameter name must be a name', () => {

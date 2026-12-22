@@ -121,11 +121,12 @@ export const UNSUPPORTED_OPERATIONS: Readonly<Record<string, string>> = Object.f
 });
 
 const NAME = /^[\w+=,.@-]{1,128}$/u;
+/** An ARN of 20 to 2048 printable characters (the documented length of PolicyArn and PermissionsBoundary). */
 const ARN = /^arn:[\x21-\x7e]{16,2044}$/u;
 
 /** Whether a parameter value is in its documented domain. */
 export function inParameterDomain(domain: ParameterDomain, value: string): boolean {
-  return domain === 'iam-name' ? NAME.test(value) : ARN.test(value) && value.length >= 20 && value.length <= 2048;
+  return domain === 'iam-name' ? NAME.test(value) : ARN.test(value);
 }
 
 /** The parameters an entry requires: identifying parameters, then the value parameter if it is not one of them. */
