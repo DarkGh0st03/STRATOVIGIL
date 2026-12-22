@@ -23,9 +23,10 @@ import {
   type StateOverlay,
   type VariableEnvironment,
 } from '../../src/domain/index.js';
+import { semanticConfigDigest } from '../../src/application/semantic-config.js';
 import { applyWriteSet, encodeM1SlotKey, encodeM1Subject } from '../../src/evidence/index.js';
 import { OPERATION_CATALOG_VERSION } from '../../src/transitions/index.js';
-import { A1, T0, obs, roleOwner, roleSubject } from '../evidence/helpers.js';
+import { A1, SOURCES, T0, config, obs, roleOwner, roleSubject } from '../evidence/helpers.js';
 import { D, U, created, after, fact, idOf, opening, point, req, val, type EnvWorld } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
 import { POLICY, adapted, docSlot, inlineListing, listingContent, roleObs, world } from '../evidence/m1-adapter-world.js';
@@ -43,35 +44,36 @@ const attachmentListing = obs({ subject: { kind: 'slot-listing', owner: roleOwne
 const boundaryListing = obs({ subject: { kind: 'slot-listing', owner: roleOwner('app'), slotClass: 'permissions-boundary' }, content: { pagination: { pagesFetched: 1, truncated: false }, filters: [], partialResults: false, items: [{ by: 'singleton' }] } });
 const boundarySlot = obs({ subject: { kind: 'policy-slot', owner: roleOwner('app'), slotClass: 'permissions-boundary', slotKey: { by: 'singleton' } }, content: { documentFile: null, attachedPolicy: { by: 'policy-arn', policyArn: BOUNDARY_ARN } } });
 
-export function m1World(): M1OverlayAdapterOutput {
-  return adapted(
-    world(
-      [
-        roleObs(),
-        obs({ subject: { kind: 'principal', principalType: 'user', arn: `arn:aws:iam::${A1}:user/bob` }, content: { uniqueId: 'AIDAEXAMPLEEXAMPLE01', name: 'bob', path: '/' } }),
-        roleObs('old', 'AROAOLDOLDOLDOLDOLD1', '2020-01-01T00:00:00Z'),
-        obs({ subject: { kind: 'principal', principalType: 'role', arn: `arn:aws:iam::${A1}:role/anon` }, content: { uniqueId: 'unknown', name: 'anon', path: '/' } }),
-        obs({ subject: inlineListing(), content: listingContent(['keep']) }),
-        docSlot('d1', 'keep', 'keep.json'),
-        attachmentListing,
-        boundaryListing,
-        boundarySlot,
-        emptyListing(user('bob')),
-        emptyListing(roleOwner('old')),
-        emptyListing(roleOwner('anon')),
-        emptyListing(roleOwner('ghost')),
-        roleObs('twin', 'AROATWINFIRSTTWIN001', '2026-11-20T00:00:00Z'),
-        roleAbsent('twin', '2026-11-25T00:00:00Z'),
-        roleObs('twin', 'AROATWINSECONDTWIN02', T0),
-        emptyListing(roleOwner('twin', A1, 'AROATWINFIRSTTWIN001')),
-        emptyListing(roleOwner('twin', A1, 'AROATWINSECONDTWIN02')),
-      ],
-      { 'keep.json': POLICY },
-    ),
-  );
-}
+/** The synthetic evidence below: bundle bytes, documents and the M1 snapshot of them. */
+export const M1_EVIDENCE = world(
+  [
+    roleObs(),
+    obs({ subject: { kind: 'principal', principalType: 'user', arn: `arn:aws:iam::${A1}:user/bob` }, content: { uniqueId: 'AIDAEXAMPLEEXAMPLE01', name: 'bob', path: '/' } }),
+    roleObs('old', 'AROAOLDOLDOLDOLDOLD1', '2020-01-01T00:00:00Z'),
+    obs({ subject: { kind: 'principal', principalType: 'role', arn: `arn:aws:iam::${A1}:role/anon` }, content: { uniqueId: 'unknown', name: 'anon', path: '/' } }),
+    obs({ subject: inlineListing(), content: listingContent(['keep']) }),
+    docSlot('d1', 'keep', 'keep.json'),
+    attachmentListing,
+    boundaryListing,
+    boundarySlot,
+    emptyListing(user('bob')),
+    emptyListing(roleOwner('old')),
+    emptyListing(roleOwner('anon')),
+    emptyListing(roleOwner('ghost')),
+    roleObs('twin', 'AROATWINFIRSTTWIN001', '2026-11-20T00:00:00Z'),
+    roleAbsent('twin', '2026-11-25T00:00:00Z'),
+    roleObs('twin', 'AROATWINSECONDTWIN02', T0),
+    emptyListing(roleOwner('twin', A1, 'AROATWINFIRSTTWIN001')),
+    emptyListing(roleOwner('twin', A1, 'AROATWINSECONDTWIN02')),
+  ],
+  { 'keep.json': POLICY },
+  config(),
+  SOURCES,
+  // The digest `ingest` records, so that a stored run gives this very snapshot.
+  semanticConfigDigest(config()),
+);
 
-export const M1 = m1World();
+export const M1: M1OverlayAdapterOutput = adapted(M1_EVIDENCE);
 export const ownerOf = (needle: string): string => {
   const s = M1.subjects.find((x) => x.owner.includes(needle));
   if (s === undefined) throw new Error(`no subject ${needle}`);

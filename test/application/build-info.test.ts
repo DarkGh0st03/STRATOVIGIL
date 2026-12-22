@@ -10,9 +10,10 @@ import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { TCB_ENTRY_MODULES, buildIdentity, trustedModules } from '../../src/application/build-info.js';
+import { HISTORY_TCB_ENTRY_MODULES, TCB_ENTRY_MODULES, buildIdentity, historyBuildIdentity, trustedModules } from '../../src/application/build-info.js';
 import { inspect } from '../../src/application/inspect.js';
 import { verify } from '../../src/application/verify.js';
+import { HISTORY_VERIFIER_VERSION } from '../../src/verification/index.js';
 import { Scratch, fixtureCopy, ingestAndValidate, requireBuild, ROOT, summaryOf, workerFactory } from './m3-world.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
@@ -51,6 +52,25 @@ describe('trusted computing base of the verification pipeline', () => {
     rmSync(path.join(dir, 'dist', 'evidence'), { recursive: true, force: true });
     expect(await trustedModules(dir)).toBeNull();
     await expect(buildIdentity(dir)).rejects.toThrow();
+  });
+});
+
+describe('trusted computing base of stored supplied histories', () => {
+  it('is the import closure of its module, without the engine, and does not enter the path pipeline', async () => {
+    const list = (await trustedModules(ROOT, HISTORY_TCB_ENTRY_MODULES)) ?? [];
+    for (const m of [...HISTORY_TCB_ENTRY_MODULES, 'application/environment-derivation.js', 'application/overlay-ancestry.js', 'verification/history-verifier.js', 'evidence/abstract-transition.js', 'transitions/operations.js']) expect(list).toContain(m);
+    expect(list.filter((m) => m.startsWith('validation/'))).toEqual([]);
+    expect(await trustedModules(ROOT)).not.toContain('application/supplied-history.js');
+  });
+
+  it('has an identity of its own, changed by its module only', async () => {
+    const dir = distCopy();
+    const [path0, history0] = [await buildIdentity(dir), await historyBuildIdentity(dir)];
+    expect(history0.verifierVersion).toBe(HISTORY_VERIFIER_VERSION);
+    expect(history0.distributionSha256).not.toBe(path0.distributionSha256);
+    appendFileSync(path.join(dir, 'dist', 'application', 'supplied-history.js'), '\n// changed\n');
+    expect(await buildIdentity(dir)).toEqual(path0);
+    expect((await historyBuildIdentity(dir)).distributionSha256).not.toBe(history0.distributionSha256);
   });
 });
 

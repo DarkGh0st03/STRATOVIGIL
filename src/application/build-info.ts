@@ -26,7 +26,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { BuildIdentity } from '../domain/index.js';
 import { PRODUCT_NAME, PRODUCT_VERSION, sha256Hex } from '../foundation/index.js';
-import { VERIFIER_VERSION } from '../verification/index.js';
+import { HISTORY_VERIFIER_VERSION, VERIFIER_VERSION } from '../verification/index.js';
 import { fail } from './path-common.js';
 import { packageRoot } from './workspace.js';
 
@@ -37,6 +37,13 @@ export const TCB_ENTRY_MODULES: readonly string[] = Object.freeze([
   'application/build-info.js',
   'adapters/iam-evaluator/worker.js',
 ]);
+
+/**
+ * Entry modules of the verification of stored supplied histories (M4c),
+ * relative to `dist`. Kept apart: the identity of the path pipeline does not
+ * depend on them. The engine is not reachable from them.
+ */
+export const HISTORY_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['application/supplied-history.js', 'application/build-info.js']);
 
 /** Upper bound on the number of modules of the closure (a guard, not a policy). */
 const MAX_TCB_MODULES = 1_000;
@@ -51,14 +58,14 @@ function relativeSpecifiers(source: string): string[] {
 
 /**
  * The compiled modules of the trusted computing base, as paths relative to
- * `dist` (POSIX separators, sorted): the closure of TCB_ENTRY_MODULES under
+ * `dist` (POSIX separators, sorted): the closure of the entry modules under
  * relative imports. Null when an entry or an imported module is missing or
  * the closure leaves `dist`.
  */
-export async function trustedModules(root: string = packageRoot()): Promise<string[] | null> {
+export async function trustedModules(root: string = packageRoot(), entries: readonly string[] = TCB_ENTRY_MODULES): Promise<string[] | null> {
   const dist = path.join(root, 'dist');
   const seen = new Set<string>();
-  const queue = [...TCB_ENTRY_MODULES];
+  const queue = [...entries];
   while (queue.length > 0) {
     const rel = queue.pop();
     if (rel === undefined || seen.has(rel)) continue;
@@ -79,7 +86,7 @@ export async function trustedModules(root: string = packageRoot()): Promise<stri
   return [...seen].sort();
 }
 
-export async function buildIdentity(root: string = packageRoot()): Promise<BuildIdentity> {
+async function identityOf(root: string, entries: readonly string[], verifierVersion: string): Promise<BuildIdentity> {
   let lock: Buffer;
   try {
     lock = await readFile(path.join(root, 'package-lock.json'));
@@ -89,15 +96,25 @@ export async function buildIdentity(root: string = packageRoot()): Promise<Build
   const parsed = JSON.parse(lock.toString('utf8')) as { packages?: Record<string, { integrity?: unknown }> };
   const integrity = parsed.packages?.['node_modules/@actsecurity/iam-simulate']?.integrity;
   if (typeof integrity !== 'string') return fail('store-error', 'build-identity', { code: 'no-evaluator-integrity', message: 'evaluator package integrity not in the lockfile' });
-  const modules = await trustedModules(root);
+  const modules = await trustedModules(root, entries);
   if (modules === null) return fail('store-error', 'build-identity', { code: 'no-build', message: 'compiled trusted modules missing or outside dist: run `npm run build`' });
   const lines: string[] = [];
   for (const rel of modules) lines.push(`dist/${rel}\u0000${sha256Hex(await readFile(path.join(root, 'dist', ...rel.split('/'))))}\n`);
   return {
     product: `${PRODUCT_NAME}@${PRODUCT_VERSION}`,
-    verifierVersion: VERIFIER_VERSION,
+    verifierVersion,
     lockfileSha256: sha256Hex(lock),
     evaluatorIntegrity: integrity,
     distributionSha256: sha256Hex(new TextEncoder().encode(lines.join(''))),
   };
+}
+
+/** Build identity of the path pipeline (`verify`, `inspect`). */
+export function buildIdentity(root: string = packageRoot()): Promise<BuildIdentity> {
+  return identityOf(root, TCB_ENTRY_MODULES, VERIFIER_VERSION);
+}
+
+/** Build identity of the verification of stored supplied histories. */
+export function historyBuildIdentity(root: string = packageRoot()): Promise<BuildIdentity> {
+  return identityOf(root, HISTORY_TCB_ENTRY_MODULES, HISTORY_VERIFIER_VERSION);
 }

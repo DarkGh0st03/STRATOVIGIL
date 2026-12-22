@@ -19,11 +19,15 @@ const boundary = slotOf(APP, 'permissions-boundary', { by: 'singleton' });
 /** The writes of the three operations, in order: put an inline policy, detach POLICY_ARN, delete the boundary. */
 const WRITES = [[{ op: 'put', slot: inline, value: DOC }], [{ op: 'remove', slot: attachment }], [{ op: 'remove', slot: boundary }]] as const;
 
+/** The write set document of each operation, in order. */
+export const WRITE_SETS: unknown[] = [];
 function overlays(): StateOverlay[] {
   const out: StateOverlay[] = [M1.overlay];
   WRITES.forEach((w, i) => {
     const prev = out[i] as StateOverlay;
-    const r = applyWriteSet(prev, writeSetDoc(prev.overlayDigest, `ws-t-${String(i + 1)}`, [...w], M1_ADAPTER_WRITER));
+    const doc = writeSetDoc(prev.overlayDigest, `ws-t-${String(i + 1)}`, [...w], M1_ADAPTER_WRITER);
+    WRITE_SETS.push(doc);
+    const r = applyWriteSet(prev, doc);
     if (!r.ok) throw new Error(JSON.stringify(r.issues));
     out.push(r.value);
   });

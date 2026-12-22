@@ -131,3 +131,6 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   what the conditions of a statement leave open, missing information, the
   context a verified environment declares and its post-states, and the binding
   of results to environment and profile.
+- [STORED_HISTORY_MODEL.md](phase-08/m4c/STORED_HISTORY_MODEL.md): stored
+  supplied histories, bound to their context, with the record of their
+  independent verification.

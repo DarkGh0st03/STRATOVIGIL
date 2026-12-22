@@ -26,14 +26,14 @@ export interface World {
 const enc = (c: string | Uint8Array): Uint8Array => (typeof c === 'string' ? new TextEncoder().encode(c) : c);
 
 /** A world from observations: bundle bytes, their reference and the M1 snapshot of them. */
-export function world(observations: Record<string, unknown>[], files: Record<string, string | Uint8Array> = {}, cfg: IngestConfig = config(), sources: unknown[] = SOURCES): World {
+export function world(observations: Record<string, unknown>[], files: Record<string, string | Uint8Array> = {}, cfg: IngestConfig = config(), sources: unknown[] = SOURCES, semanticConfigDigest = 'c'.repeat(64)): World {
   const bundleBytes = new TextEncoder().encode(JSON.stringify({ ...bundle(observations), sources }));
   const bundleRaw: RawRef = { kind: 'raw', sha256: sha256Hex(bundleBytes), size: bundleBytes.byteLength };
   const decoded = decodeJson(bundleBytes, BUNDLE_LIMITS);
   if (!decoded.ok) throw new Error(decoded.error.message);
   const validated = validateBundle(decoded.value);
   if (!validated.ok) throw new Error(`invalid bundle: ${JSON.stringify(validated.issues.slice(0, 3))}`);
-  const snapshot = normalize({ validated: validated.value, bundleRaw, config: cfg, semanticConfigDigest: 'c'.repeat(64), documents: dispositions(files) });
+  const snapshot = normalize({ validated: validated.value, bundleRaw, config: cfg, semanticConfigDigest, documents: dispositions(files) });
   return { snapshot, bundleBytes, config: cfg, documents: new Map(Object.entries(files).map(([f, c]) => [f, enc(c)] as const)) };
 }
 
