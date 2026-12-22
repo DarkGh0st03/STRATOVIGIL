@@ -13,7 +13,7 @@ import { TRANSITION_HISTORY_RECORD_LIMITS, type TransitionHistoryRecord } from '
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { recordTransitionHistory } from '../../src/validation/index.js';
 import { HISTORY_VERIFIER_VERSION, verifyTransitionHistoryRecord, verifyTransitionHistoryRecordBytes, type HistoryVerification } from '../../src/verification/index.js';
-import { ANON, APP, BOB, GHOST, OLD, SPECS, claimDoc, documented } from '../validation/operation-world.js';
+import { ANON, APP, BOB, GHOST, M1, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented } from '../validation/operation-world.js';
 import { CTX, HENV, LONG_TERM, S1, assumeStep, historyDoc, opClaim, opStep, straight } from '../validation/history-world.js';
 
 type Mutable = Record<string, unknown>;
@@ -73,6 +73,10 @@ const HISTORIES: Readonly<Record<string, () => Record<string, unknown>>> = {
   'unknown: operation on a target not current': () => putOn(OLD),
   'unknown: operation on a target without unique id': () => putOn(ANON),
   'unknown: initial principal not resolved': () => historyDoc([assumeStep('s1', LONG_TERM(GHOST))], GHOST),
+  'unknown: operation on a superseded incarnation': () => putOn(TWIN_OLD),
+  'unknown: superseded incarnation assumed': () => historyDoc([assumeStep('s1', LONG_TERM(BOB), { target: TWIN_OLD })]),
+  'consistent: operation on the current incarnation of a recreated role': () => putOn(TWIN),
+  'consistent: current incarnation of a recreated role assumed': () => historyDoc([assumeStep('s1', LONG_TERM(BOB), { target: TWIN })]),
 };
 
 describe('the honest record of a history', () => {
@@ -193,6 +197,37 @@ describe('an edited record FAILS', () => {
       }),
       { numRuns: 120 },
     );
+  });
+});
+
+describe('a recreated identity: the current incarnation binds, the superseded one does not', () => {
+  it('the world has both incarnations under one name, with their existence', () => {
+    const existence = (owner: string) => M1.subjects.find((x) => x.owner === owner)?.existence;
+    expect([existence(TWIN_OLD), existence(TWIN)]).toEqual(['superseded', 'current']);
+    expect(TWIN_OLD.split('#')[0]).toBe(TWIN.split('#')[0]);
+  });
+
+  it('the engine stops at the superseded incarnation, and the verifier reconstructs why', () => {
+    const op = recordTransitionHistory(putOn(TWIN_OLD), CTX).conclusion;
+    const assumed = recordTransitionHistory(historyDoc([assumeStep('s1', LONG_TERM(BOB), { target: TWIN_OLD })]), CTX).conclusion;
+    expect(op).toMatchObject({ outcome: 'unknown', reasons: [{ stepId: 'o1', reason: 'operation-unknown', detail: ['identity-not-current'] }] });
+    expect(assumed).toMatchObject({ outcome: 'unknown', reasons: [{ stepId: 's1', reason: 'principal-not-established', detail: ['not-current'] }] });
+    expect(recordTransitionHistory(putOn(TWIN), CTX).conclusion.outcome).toBe('consistent');
+  });
+
+  it('a record that treats the superseded incarnation as current FAILS', () => {
+    const current = recordTransitionHistory(putOn(TWIN), CTX);
+    for (const h of [putOn(TWIN_OLD), historyDoc([assumeStep('s1', LONG_TERM(BOB), { target: TWIN_OLD })])]) {
+      const own = recordTransitionHistory(h, CTX);
+      expect(status(reseal(own, (r) => { set(r, ['conclusion'], clone(current.conclusion)); }), h)).toBe('FAILED');
+      expect(status(reseal(own, (r) => { set(r, ['conclusion', 'reasons', 0, 'detail'], []); }), h)).toBe('FAILED');
+    }
+  });
+
+  it('a reference to one incarnation does not stand for the other', () => {
+    // The honest record of the current incarnation, offered for a history that names the superseded one, and back.
+    expect(status(recordTransitionHistory(putOn(TWIN), CTX), putOn(TWIN_OLD))).toBe('FAILED');
+    expect(status(recordTransitionHistory(putOn(TWIN_OLD), CTX), putOn(TWIN))).toBe('FAILED');
   });
 });
 

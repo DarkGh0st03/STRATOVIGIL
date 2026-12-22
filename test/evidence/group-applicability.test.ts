@@ -7,7 +7,8 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { assessAdapterFreshness, assessGroupPolicyApplicability, bindGroupMembershipEvidence, type UserGroupApplicability } from '../../src/evidence/index.js';
+import { GROUP_SUBJECT_KIND } from '../../src/domain/index.js';
+import { assessAdapterFreshness, assessGroupPolicyApplicability, bindGroupMembershipEvidence, encodeGroupSlotKey, encodeM1Subject, viewSlotAsOf, type UserGroupApplicability } from '../../src/evidence/index.js';
 import { adapted } from './adapted-world.js';
 import { policyDoc } from './freshness-world.js';
 import { G, P, STALE, U, World, gid, uid } from './group-world.js';
@@ -278,7 +279,76 @@ describe('contradictions of other users', () => {
   });
 });
 
+describe('a policy known absent at the analysis time is not a policy of the group', () => {
+  // ops lists the inline policy `read` at 12:00; a later read of `read` (18:00) finds nothing; henry is listed as a member at 19:00.
+  function laterAbsence(): World {
+    const w = new World();
+    w.group(G('ops'), gid(1), { at: T.first });
+    w.user(U('henry'), uid(3), { at: T.first });
+    w.members(G('ops'), [OPS_MEMBER], { groupId: gid(1), at: '2026-11-30T19:00:00Z' });
+    w.userGroups(U('henry'), [IN_OPS], { userId: uid(3), at: '2026-11-30T19:00:00Z' });
+    w.inlineListing(G('ops'), ['read'], { groupId: gid(1), at: T.listing });
+    w.inlinePolicy(G('ops'), 'read', null, { groupId: gid(1), at: T.after, outcome: 'not-found' });
+    w.managedListing(G('ops'), [], { groupId: gid(1), at: '2026-11-30T19:00:00Z' });
+    return w;
+  }
+  function run(maxAgeSeconds: number) {
+    const { output, evidence } = adapted(laterAbsence());
+    const b = bindGroupMembershipEvidence(output, evidence);
+    if (!b.ok) throw new Error(JSON.stringify(b.issues));
+    const f = assessAdapterFreshness(output, policyDoc({ asOf: AS_OF, defaultMaxAgeSeconds: maxAgeSeconds }));
+    if (!f.ok) throw new Error(JSON.stringify(f.issues));
+    const slot = { subjectKind: GROUP_SUBJECT_KIND, subject: encodeM1Subject(OPS), slotClass: 'group-inline-policy', slotKey: { by: 'name', name: encodeGroupSlotKey({ by: 'name', name: 'read' }) } };
+    const view = viewSlotAsOf(output.overlay, output.state, f.value.assessment, slot);
+    if (!view.ok) throw new Error(JSON.stringify(view.issues));
+    const r = assessGroupPolicyApplicability(output, b.value, f.value.assessment, { user: HENRY });
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    return { slot: view.value.current.status, r: r.value };
+  }
+
+  it('when only the later absence is fresh, the policy is known absent and not listed; the inventory stays open', () => {
+    // Eight hours: the listing (12 h old) is stale, the not-found read (6 h old) and the memberships (5 h old) are fresh.
+    const { slot, r } = run(8 * 3600);
+    expect(slot).toBe('known-absent');
+    expect(finding(r, OPS)).toEqual(['member', null]);
+    expect(groupOf(r, OPS).policies).toEqual([]);
+    expect(r.applicable).toEqual([]);
+    expect(r.incomplete).toEqual([{ kind: 'policy-inventory-open', group: OPS, slotClass: 'group-inline-policy', reason: 'listing-incomplete' }]);
+    expect(r.applicableSet).toBe('incomplete');
+  });
+
+  it('when the listing is fresh too, presence and absence conflict: the policy is listed, indeterminate', () => {
+    const { slot, r } = run(86_400);
+    expect(slot).toBe('conflicting');
+    expect(groupOf(r, OPS).policies).toEqual([{ slotClass: 'group-inline-policy', slotKey: { by: 'name', name: 'read' }, status: 'conflicting', applicability: 'indeterminate' }]);
+    expect(r.applicableSet).toBe('incomplete');
+  });
+});
+
 describe('properties', () => {
+  it('a membership one view observes and the other knows absent is never read as a member or a non-member, whatever the freshness policy', () => {
+    // Each direction lists or omits the membership, at its own time; the freshness policy of the caller may differ from the ingestion window.
+    const listing = fc.constantFrom<'listed' | 'omitted' | 'none'>('listed', 'omitted', 'none');
+    const time = fc.constantFrom(T.listing, T.after, STALE, '2026-11-30T23:00:00Z');
+    const maxAge = fc.constantFrom(2 * 3600, 8 * 3600, 86_400, 7 * 86_400);
+    fc.assert(
+      fc.property(listing, listing, time, time, fc.constantFrom(T.first, T.after), maxAge, (ops, mine, opsAt, mineAt, describedAt, age) => {
+        const w = new World();
+        w.group(G('ops'), gid(1), { at: T.first });
+        w.user(U('henry'), uid(3), { at: describedAt });
+        if (ops !== 'none') w.members(G('ops'), ops === 'listed' ? [OPS_MEMBER] : [], { groupId: gid(1), at: opsAt });
+        if (mine !== 'none') w.userGroups(U('henry'), mine === 'listed' ? [IN_OPS] : [], { userId: uid(3), at: mineAt });
+        w.managedListing(G('ops'), [], { groupId: gid(1), at: T.listing });
+        const r = assess(w, HENRY, age / 86_400);
+        const g = groupOf(r, OPS).membership;
+        const s = [g.views.groupSide.status, g.views.userSide.status];
+        expect(s).not.toContain('conflicting');
+        if (s.includes('present') && s.includes('known-absent')) expect([g.finding, g.reason]).toEqual(['indeterminate', 'membership-contradicted']);
+      }),
+      { numRuns: 120 },
+    );
+  });
+
   it('a policy applies only to a member, and a non-member only under complete fresh evidence of an absence', () => {
     const member = fc.constantFrom<'listed' | 'absent' | 'none'>('listed', 'absent', 'none');
     fc.assert(

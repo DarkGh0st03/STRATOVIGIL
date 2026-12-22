@@ -3,7 +3,9 @@
  * A synthetic M1 world for operation claims (M4a): one current role with a
  * unique id (`app`), one current user (`bob`), a role whose existence is not
  * current (`old`), a role without a unique id (`anon`) and an owner M1 could
- * not resolve (`ghost`). `app` has an inline policy `keep` under a complete
+ * not resolve (`ghost`), and a role recreated under the same name (`twin`): an
+ * earlier incarnation, deletion evidence, then the current incarnation, so
+ * the earlier one is `superseded`. `app` has an inline policy `keep` under a complete
  * listing, a managed attachment of POLICY_ARN under an incomplete listing and
  * a boundary. An environment over the seed overlay declares the values the
  * claims write. Synthetic evidence only; nothing is executed.
@@ -23,7 +25,7 @@ import {
 } from '../../src/domain/index.js';
 import { applyWriteSet, encodeM1SlotKey, encodeM1Subject } from '../../src/evidence/index.js';
 import { OPERATION_CATALOG_VERSION } from '../../src/transitions/index.js';
-import { A1, obs, roleOwner } from '../evidence/helpers.js';
+import { A1, T0, obs, roleOwner, roleSubject } from '../evidence/helpers.js';
 import { D, U, created, after, fact, idOf, opening, point, req, val, type EnvWorld } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
 import { POLICY, adapted, docSlot, inlineListing, listingContent, roleObs, world } from '../evidence/m1-adapter-world.js';
@@ -33,6 +35,8 @@ export const POLICY_ARN = 'arn:aws:iam::111111111111:policy/Reader';
 export const BOUNDARY_ARN = 'arn:aws:iam::111111111111:policy/Boundary';
 export const DOC = 'document-accepted:sha256:' + 'd'.repeat(64);
 
+/** Deletion evidence for a role name: a read of the role that found nothing. */
+const roleAbsent = (name: string, at: string): Record<string, unknown> => obs({ subject: roleSubject(name), outcome: 'not-found', code: 'NoSuchEntity', at });
 const user = (name: string, uniqueId = 'unknown') => ({ kind: 'principal', principalType: 'user', arn: `arn:aws:iam::${A1}:user/${name}`, uniqueId });
 const emptyListing = (owner: Record<string, unknown>) => obs({ subject: inlineListing(owner), content: listingContent([]) });
 const attachmentListing = obs({ subject: { kind: 'slot-listing', owner: roleOwner('app'), slotClass: 'identity-managed-attachment' }, content: { pagination: { pagesFetched: 1, truncated: 'unknown' }, filters: [], partialResults: false, items: [{ by: 'policy-arn', policyArn: POLICY_ARN }] } });
@@ -56,6 +60,11 @@ export function m1World(): M1OverlayAdapterOutput {
         emptyListing(roleOwner('old')),
         emptyListing(roleOwner('anon')),
         emptyListing(roleOwner('ghost')),
+        roleObs('twin', 'AROATWINFIRSTTWIN001', '2026-11-20T00:00:00Z'),
+        roleAbsent('twin', '2026-11-25T00:00:00Z'),
+        roleObs('twin', 'AROATWINSECONDTWIN02', T0),
+        emptyListing(roleOwner('twin', A1, 'AROATWINFIRSTTWIN001')),
+        emptyListing(roleOwner('twin', A1, 'AROATWINSECONDTWIN02')),
       ],
       { 'keep.json': POLICY },
     ),
@@ -73,6 +82,9 @@ export const BOB = ownerOf('user/bob#');
 export const OLD = ownerOf('role/old#');
 export const ANON = ownerOf('role/anon#');
 export const GHOST = ownerOf('role/ghost');
+/** The superseded and the current incarnation of the recreated role. */
+export const TWIN_OLD = ownerOf('role/twin#AROATWINFIRSTTWIN001');
+export const TWIN = ownerOf('role/twin#AROATWINSECONDTWIN02');
 
 export const assessment = assess(M1.state, { defaultMaxAgeSeconds: 365 * 86_400 });
 /** The environment world over the M1 seed overlay. */
