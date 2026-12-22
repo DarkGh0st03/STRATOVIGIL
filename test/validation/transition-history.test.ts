@@ -200,6 +200,10 @@ describe('persistent constraints of sessions', () => {
     }
     // Without a chained assumption, a session policy leaves the history consistent.
     expect(ok(check(historyDoc([assumeStep('s1', LONG_TERM(BOB), { sessionPolicy: true })]))).outcome).toBe('consistent');
+    // One chained assumption is enough, and the steps after it are still checked.
+    const one = ok(check(historyDoc([assumeStep('s1', LONG_TERM(BOB), { sessionPolicy: true }), assumeStep('s2', S1), opStep('o1', { identityId: APP, session: 's2' }, opClaim(1))])));
+    expect(one.outcome).toBe('unknown');
+    if (one.outcome === 'unknown') expect([one.reasons.map((r) => r.stepId), one.steps.map((x) => x.stepId), one.unchecked]).toEqual([['s2'], ['s1', 's2', 'o1'], []]);
   });
 
   it('report the first violated constraint and list the steps left unchecked', () => {
@@ -279,6 +283,8 @@ describe('form and bounds', () => {
   it('refuse support that is not the environment of the claims', () => {
     const other = { ...CTX, m1: { ...M1 } };
     expect(codes(check(straight(), other))).toEqual(['claim-invalid']);
+    // An environment with the right digest that its module did not validate is refused before any step.
+    expect(codes(check(straight(), { ...CTX, environment: { ...HENV } }))).toEqual(['pre-mismatch']);
     expect(HENV.environmentDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 });
