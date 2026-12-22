@@ -69,7 +69,14 @@ async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution)
   return { ok: true, documents };
 }
 
-export async function evaluateRequest(input: EvaluateRequestInput): Promise<EvaluationOutcome> {
+/** A request resolved with its documents and context, ready for the evaluator, or concluded before it. */
+export type PreparedRequest =
+  | { readonly kind: 'rejected'; readonly issues: readonly string[] }
+  | { readonly kind: 'concluded'; readonly resolved: ResolvedRequest; readonly conclusion: RequestConclusion }
+  | { readonly kind: 'ready'; readonly spec: RequestSpec; readonly resolved: ResolvedRequest; readonly documents: ReadonlyMap<string, unknown> };
+
+/** Everything before the evaluator call: specification, policies, documents and context. */
+export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluator'>): Promise<PreparedRequest> {
   const parsed = RequestSpec.safeParse(input.spec);
   if (!parsed.success) return { kind: 'rejected', issues: parsed.error.issues.slice(0, 16).map((i) => `${i.path.join('/')}: ${i.message}`) };
   const spec = parsed.data;
@@ -82,13 +89,21 @@ export async function evaluateRequest(input: EvaluateRequestInput): Promise<Eval
     if (loaded.code.startsWith('policy-document-')) {
       // P6 for declared documents: same treatment as a rejected snapshot document.
       const withError: ResolvedRequest = { ...resolved, inputErrors: [{ code: loaded.code, message: loaded.message.slice(0, 1024), evidence: [] }] };
-      return { kind: 'concluded', resolved: withError, conclusion: concludeRequest({ resolved: withError, run: null, documents }), call: null };
+      return { kind: 'concluded', resolved: withError, conclusion: concludeRequest({ resolved: withError, run: null, documents }) };
     }
-    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: loaded.code, message: loaded.message } }), call: null };
+    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: loaded.code, message: loaded.message } }) };
   }
   if (resolved.inputErrors.length > 0 || resolved.facts === null || resolved.registry.entryId === null) {
-    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents }), call: null };
+    return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents }) };
   }
+  return { kind: 'ready', spec, resolved, documents };
+}
+
+export async function evaluateRequest(input: EvaluateRequestInput): Promise<EvaluationOutcome> {
+  const prepared = await prepareRequest(input);
+  if (prepared.kind === 'rejected') return prepared;
+  if (prepared.kind === 'concluded') return { ...prepared, call: null };
+  const { resolved, documents } = prepared;
   const call = buildEvaluatorCall(resolved, documents);
   if (!call.ok) return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: call.code, message: call.message } }), call: null };
   const run = await input.evaluator.evaluate(call.call);

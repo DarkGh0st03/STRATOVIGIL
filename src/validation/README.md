@@ -18,6 +18,8 @@
 
 **Region proofs (M4c):** `region-proof.ts` (`proveConditionRegions`) writes the partitions of condition keys in the form `src/verification/region-verifier.ts` rebuilds by itself, with everything that was not read or split. See `docs/phase-08/m4c/INDEPENDENT_PARTITION_MODEL.md`.
 
+**Request classification (M4c):** `request-classification.ts` (`classifyRequest`) evaluates one supplied request on a witness of every combination of the regions of its condition keys, within a declared bound, and records every reason for an unknown. Its status is a claim until verified. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
+
 **Planned in:** M2b–M4d.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

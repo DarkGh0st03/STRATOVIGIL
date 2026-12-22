@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Independent verification of the classification of one supplied request
+ * (M4c; MC4, MC8a). Fragment: `sts:AssumeRole` on a role, asked by a role or a
+ * role session; every other request is INCONCLUSIVE.
+ *
+ * From the request, the snapshot, the declared domains and the stored
+ * documents, without the resolver, the context builder, the partition
+ * builder or the classifier of the engine, the verifier
+ *
+ * - establishes the participating policies (`reconstruct.ts`): all of them, or
+ *   it stops;
+ * - establishes the possible states of every key a condition names, and
+ *   verifies the regions over them (`region-verifier.ts`);
+ * - requires the cells to be exactly the combinations of the regions;
+ * - decides by its own reading, for every cell, the conditions of every
+ *   statement, and asks the pinned evaluator about the policies that are left:
+ *   the statements whose conditions hold, without them. The evaluator decides
+ *   actions, resources, principals and how the policies combine, and never a
+ *   condition, so the decision is the same on the whole cell and does not
+ *   rest on how the evaluator compares values;
+ * - derives the decision of every cell and the status by its own rules, and
+ *   compares them with the claim, with the table of sources, with the reason
+ *   of every denial and with what a conclusion says it leaves open.
+ *
+ * FAILED: something rebuilt differs. INCONCLUSIVE: something could not be
+ * rebuilt. The outcome a consumer may see is derived here, and only a
+ * VERIFIED classification has one other than UNKNOWN. Shared with the engine:
+ * domain contracts, foundation, the source registry and key rules, the
+ * evidence consumer functions, and the evaluator with its adapter.
+ */
+import {
+  EVALUATION_CONTRACT_VERSION,
+  EVALUATOR_CALL_SCHEMA,
+  EVALUATOR_MANAGED_RCP,
+  REQUEST_CLASSIFICATION_LIMITS,
+  DeclaredKeyDomain,
+  RequestClassification,
+  RequestSpec,
+  type Attribution,
+  type CanonicalRef,
+  type ClassificationCell,
+  type ClassificationStatus,
+  type EvaluatorCall,
+  type EvaluatorRun,
+  type ExposedOutcome,
+  type HistoryVerificationStatus,
+  type PossibleStates,
+  type ScopedIdentity,
+  type Snapshot,
+} from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
+import type { Evaluator } from '../ports/index.js';
+import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
+import { foldKey, readConditions, type ConditionTest } from './condition-reading.js';
+import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
+import { EvidenceView } from './evidence-view.js';
+import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
+import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
+
+export const REQUEST_VERIFIER_VERSION = '0.1.0';
+/** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
+const RULES = { classifier: '0.1.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.3.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const ENTRY = 'sts-assume-role';
+const ACTION = 'sts:AssumeRole';
+/** An action no request of the fragment asks for, valid in every class of policy. */
+const OTHER_ACTION = 'sts:GetCallerIdentity';
+
+export interface RequestCheck {
+  readonly id: string;
+  readonly status: 'pass' | 'fail' | 'inconclusive';
+  readonly detail: string;
+}
+export interface RequestVerification {
+  readonly status: HistoryVerificationStatus;
+  readonly verifierVersion: typeof REQUEST_VERIFIER_VERSION;
+  readonly checks: readonly RequestCheck[];
+  /** UNKNOWN unless the status is VERIFIED. */
+  readonly outcome: ExposedOutcome;
+  /** The key a CONDITIONAL outcome depends on. */
+  readonly dependsOn: string | null;
+  readonly evaluatorCalls: number;
+}
+export interface RequestVerificationInput {
+  readonly classification: unknown;
+  readonly spec: unknown;
+  readonly domains: readonly unknown[];
+  readonly snapshot: Snapshot;
+  /** The digest of the semantic profile the verification is for. */
+  readonly profileDigest: string;
+  readonly read: (ref: CanonicalRef) => Promise<Uint8Array | null>;
+  readonly evaluator: Evaluator;
+}
+
+type Get<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
+const no = (reason: string): { readonly ok: false; readonly reason: string } => ({ ok: false, reason });
+
+class Checks {
+  readonly list: RequestCheck[] = [];
+  add(id: string, status: RequestCheck['status'], detail: string): void {
+    this.list.push(Object.freeze({ id, status, detail: detail.slice(0, 512) }));
+  }
+  equal(id: string, same: boolean, detail: string): void {
+    this.add(id, same ? 'pass' : 'fail', detail);
+  }
+  get status(): HistoryVerificationStatus {
+    if (this.list.some((c) => c.status === 'fail')) return 'FAILED';
+    return this.list.some((c) => c.status === 'inconclusive') ? 'INCONCLUSIVE' : 'VERIFIED';
+  }
+  clean(): boolean {
+    return this.status === 'VERIFIED';
+  }
+}
+
+interface Actors {
+  /** The role that asks, or the role of the session that asks. */
+  readonly caller: ScopedIdentity;
+  readonly callerArn: string;
+  readonly session: boolean;
+  readonly target: ScopedIdentity;
+}
+
+const ROLE_ARN = /^arn:[a-z-]+:iam::[0-9]{12}:role\/(?:[!-~]*\/)?[A-Za-z0-9+=,.@_-]+$/u;
+const SESSION_ARN = /^arn:[a-z-]+:sts::[0-9]{12}:assumed-role\/([A-Za-z0-9+=,.@_-]+)\/[A-Za-z0-9+=,.@_-]+$/u;
+
+function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
+  if (spec.action !== ACTION || !ROLE_ARN.test(spec.resourceArn)) return no('only sts:AssumeRole on a role is in the fragment');
+  if (accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not the account of the role');
+  let callerArn = spec.principalArn;
+  const session = SESSION_ARN.exec(spec.principalArn);
+  if (session !== null) {
+    const evidenced = ev.current('session', spec.principalArn);
+    const role = evidenced === null ? null : ev.text(evidenced.identityId, 'sts.roleArn');
+    if (role === null) return no('the session or its role is not established');
+    if (role.slice(role.lastIndexOf('/') + 1) !== session[1] || accountOf(role) !== accountOf(spec.principalArn)) return no('the session is evidenced for another role');
+    callerArn = role;
+  }
+  if (!ROLE_ARN.test(callerArn)) return no('the principal is not a role or a role session');
+  if (callerArn.includes(':role/aws-service-role/')) return no('service-linked roles are outside the fragment');
+  if (session !== null && spec.sessionPolicy.state !== 'none') return no('the session policy is not declared absent');
+  if (spec.network.state !== 'not-via-vpc-endpoint') return no('a VPC endpoint policy may take part');
+  const partition = ev.snapshot.scope.partition;
+  if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
+  const caller = ev.current('principal', callerArn);
+  const target = ev.current('principal', spec.resourceArn);
+  if (caller === null || target === null) return no('the calling or the target role is not current');
+  return { ok: true, value: { caller, callerArn, session: session !== null, target } };
+}
+
+const single = (classification: PossibleStates['classification'], value: string | null): PossibleStates => ({ valued: 'single', classification, absent: value === null, empty: false, values: value === null ? [] : [value] });
+
+/** What the evidence says of a key: its one state, null when it says nothing, or a reason when it should and does not. */
+function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): PossibleStates | null | string {
+  const org = (accountId: string): PossibleStates | string => {
+    const m = membership(ev, accountId);
+    if (m.role === 'standalone') return single('D', null);
+    return m.role === 'unknown' || m.organizationId === null ? `the organisation of ${accountId} is not established` : single('D', m.organizationId);
+  };
+  switch (key) {
+    case 'aws:principalaccount':
+      return single('D', accountOf(a.callerArn));
+    case 'aws:principalisawsservice':
+      return single('D', 'false');
+    case 'aws:principalarn':
+      return single('D', a.callerArn);
+    case 'aws:principaltype':
+      return a.session ? single('D', 'AssumedRole') : null;
+    case 'aws:resourceaccount':
+      return single('D', spec.resourceAccountId);
+    case 'aws:principalorgid':
+      return org(accountOf(a.callerArn));
+    case 'aws:resourceorgid':
+      return org(spec.resourceAccountId);
+    default:
+      return null;
+  }
+}
+
+/** The truth of a test in the one state of its key; null when it is not established. */
+function truthIn(t: ConditionTest, s: PossibleStates): boolean | null {
+  if (s.absent) return absentHolds(t);
+  if (s.values === 'any') return null;
+  return s.valued === 'multi' ? setHolds(t, s.values) : valueHolds(t, s.values[0] ?? '');
+}
+
+interface States {
+  readonly all: ReadonlyMap<string, PossibleStates>;
+  /** The keys with one known state. */
+  readonly fixed: ReadonlySet<string>;
+  /** The declarations used, by identifier. */
+  readonly assumptions: ReadonlySet<string>;
+}
+
+/** The possible states of every named key; `quantified` holds the keys only set operators compare. */
+function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: Actors, spec: RequestSpec, domains: readonly DeclaredKeyDomain[], ev: EvidenceView): Get<States> {
+  const declarations = new Map<string, RequestSpec['declaredContext'][number]>();
+  for (const d of spec.declaredContext) {
+    if (declarations.has(foldKey(d.key))) return no(`${d.key} is declared twice`);
+    declarations.set(foldKey(d.key), d);
+  }
+  const given = new Map(domains.map((d) => [foldKey(d.key), d]));
+  if (given.size !== domains.length) return no('two domains for one key');
+  const all = new Map<string, PossibleStates>();
+  const fixed = new Set<string>();
+  const assumptions = new Set<string>();
+  // Declarations about any key must agree with the evidence and the documented rules.
+  for (const key of new Set([...keys, ...declarations.keys()])) {
+    const known = evidenced(key, a, spec, ev);
+    if (typeof known === 'string') return no(known);
+    const d = declarations.get(key);
+    let one: PossibleStates | null = known;
+    let used: string | null = null;
+    if (d !== undefined) {
+      const { value } = d;
+      const declared: PossibleStates =
+        value.state === 'known-absent' ? single('D', null) : typeof value.value === 'string' ? single('D', value.value) : { valued: 'multi', classification: 'D', absent: false, empty: value.value.length === 0, values: [...new Set(value.value)] };
+      if (known !== null) {
+        if (JSON.stringify(known) !== JSON.stringify(declared)) return no(`the declaration of ${d.key} contradicts the evidence`);
+      } else if (d.justification.kind === 'declared-assumption') {
+        one = declared;
+        used = d.justification.assumptionId;
+      } else {
+        used = d.justification.variable;
+        if (d.justification.kind === 'attacker-choice') {
+          const rule = attackerChoiceRule(d.key, ENTRY, ACTION);
+          if (rule === null || value.state !== 'present' || !inChoiceDomain(rule, value.value)) return no(`the declared choice of ${d.key} is not one of the catalogue`);
+          one = { ...declared, classification: 'A' };
+        }
+      }
+    }
+    if (!keys.includes(key)) continue;
+    if (used !== null) assumptions.add(used);
+    const domain = given.get(key);
+    if (one !== null) {
+      if (domain !== undefined) return no(`a domain is declared for ${key}, which is determined`);
+      all.set(key, one);
+      fixed.add(key);
+    } else if (domain !== undefined) {
+      assumptions.add(domain.assumptionId);
+      all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
+    } else {
+      const multi = quantified.has(key);
+      all.set(key, { ...UNKNOWN_KEY, classification: d === undefined ? 'U' : 'V', valued: multi ? 'multi' : 'single', empty: multi });
+    }
+  }
+  return { ok: true, value: { all, fixed, assumptions } };
+}
+
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const statementsOf = (document: unknown): unknown[] => {
+  const raw = rec(document)?.['Statement'];
+  return Array.isArray(raw) ? raw : [raw];
+};
+const nameOf = (policy: number, statement: number): string => `${String(policy)}:${String(statement)}`;
+
+/**
+ * A document in which the statements of `held` stand without their condition
+ * and every other one is about an action that is not asked. The places of the
+ * statements, and the policy itself, stay: a filter that grants nothing is
+ * not the same as no filter.
+ */
+function reduced(document: unknown, policy: number, held: ReadonlySet<string>): unknown {
+  return {
+    ...rec(document),
+    Statement: statementsOf(document).map((raw, i) => {
+      const s = Object.fromEntries(Object.entries(rec(raw) ?? {}).filter(([k]) => k !== 'Condition'));
+      if (held.has(nameOf(policy, i))) return s;
+      return { ...Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'NotAction')), Action: OTHER_ACTION };
+    }),
+  };
+}
+
+/** The verifier's own call: policies by their place in the claim, no condition and so no context. */
+function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], held: ReadonlySet<string>): EvaluatorCall {
+  const of = (policyClass: VPolicy['policyClass'], level: number | null = null): { name: string; document: unknown }[] =>
+    order.flatMap((p, i) => (p.policyClass === policyClass && (level === null || p.level?.index === level) ? [{ name: `p${String(i)}`, document: reduced(p.document, i, held) }] : []));
+  const trust = of('trust')[0];
+  return {
+    schema: EVALUATOR_CALL_SCHEMA,
+    mode: 'Strict',
+    request: { principal: spec.principalArn, action: spec.action, resource: spec.resourceArn, resourceAccount: spec.resourceAccountId, context: [] },
+    policies: {
+      identity: of('identity'),
+      resource: trust === undefined ? null : { policyClass: 'trust', policy: trust },
+      // A boundary that is set stopped the verification before.
+      permissionsBoundary: [],
+      session: null,
+      scp: set.scpLevels.map((l) => ({ level: l.target, policies: of('scp', l.index) })),
+      rcp: set.rcpLevels.map((l) => ({ level: l.target, policies: of('rcp', l.index) })).filter((l) => l.policies.length > 0),
+      vpcEndpoint: [],
+    },
+  };
+}
+
+interface Scene {
+  readonly order: readonly VPolicy[];
+  readonly set: PolicySet;
+  /** The statements with a condition whose truth is not established. */
+  readonly unread: ReadonlySet<string>;
+}
+type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: ClassificationCell['basis']; readonly named: ReadonlySet<string> } | { readonly decision: 'unknown'; readonly why: string };
+
+/**
+ * The sources of the fragment, all of which are established here. A role has
+ * no groups, and no boundary, session policy or endpoint policy takes part,
+ * or the verification stopped before.
+ */
+function sourcesOf(set: PolicySet): RequestClassification['coverage'] {
+  const applies = new Set<string>(['identity', 'trust', ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
+  return (['identity', 'identity-group', 'trust', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).map((policyClass) =>
+    applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
+  );
+}
+
+/** Why no Allow is left: a filter without one, then the trust policy without one, else all sources together. */
+function missingGrant(denials: readonly string[], scene: Scene): ClassificationCell['basis'] {
+  const complete = new Set<string>(sourcesOf(scene.set).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
+  const by = new Set<string>();
+  for (const d of denials) {
+    const [policyClass = '', qualifier] = d.split(':');
+    if (qualifier !== undefined && (qualifier !== 'no-policy' || scene.order.some((p) => p.policyClass === policyClass))) return null;
+    if (complete.has(policyClass)) by.add(policyClass);
+  }
+  if (by.has('scp') || by.has('rcp')) return 'complete-filter';
+  return by.has('trust') ? 'required-resource-grant' : 'complete-grant-sources';
+}
+
+/** The decision where exactly the statements of `held` apply. All sources are complete here, or the verification stopped before. */
+function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Rebuilt {
+  const unknown = (why: string): Rebuilt => ({ decision: 'unknown', why });
+  const obs = run.observation;
+  if (obs.kind !== 'evaluated') return unknown(`the evaluator answered ${obs.kind}`);
+  if (obs.residualConditions || obs.ignoredConditions || obs.ignoredRoleSessionName) return unknown('the evaluator left conditions open');
+  const place = (a: Attribution, effect: 'Allow' | 'Deny'): string | null => {
+    const policy = /^p(\d+)$/u.exec(a.policyName ?? '');
+    const name = nameOf(Number(policy?.[1] ?? -1), a.statementIndex);
+    return held.has(name) && rec(statementsOf(scene.order[Number(policy?.[1] ?? -1)]?.document)[a.statementIndex])?.['Effect'] === effect ? name : null;
+  };
+  const named = (list: readonly Attribution[], effect: 'Allow' | 'Deny'): ReadonlySet<string> | null => {
+    const places = list.map((a) => place(a, effect));
+    return places.length === 0 || places.includes(null) ? null : new Set(places.filter((p) => p !== null));
+  };
+  if (obs.decision === 'ExplicitlyDenied') {
+    const by = named(obs.explicitDenials, 'Deny');
+    return by === null ? unknown('the evaluator names a Deny that does not apply') : { decision: 'deny', basis: 'explicit-deny', named: by };
+  }
+  // A statement that was not read could deny, or allow.
+  if (scene.unread.size > 0) return unknown('a statement was not read');
+  if (obs.decision === 'ImplicitlyDenied') {
+    const basis = missingGrant(obs.implicitDenials, scene);
+    return basis === null ? unknown('the evaluator names a missing policy that is there') : { decision: 'deny', basis, named: new Set() };
+  }
+  const by = named(obs.grants.filter((g) => !(g.policyClass === 'rcp' && g.policyName === EVALUATOR_MANAGED_RCP && scene.set.rcpLevels.some((l) => l.target === g.level))), 'Allow');
+  return by === null ? unknown('the evaluator names an Allow that does not apply') : { decision: 'allow', basis: null, named: by };
+}
+
+function statusOf(decisions: readonly ClassificationCell['decision'][]): ClassificationStatus {
+  if (decisions.length === 0 || decisions.includes('unknown')) return 'unknown';
+  if (!decisions.includes('deny')) return 'allowed-in-every-region';
+  return decisions.includes('allow') ? 'depends-on-context' : 'denied-in-every-region';
+}
+
+/** The keys that change the decision alone: two cells that differ in nothing else have two decisions. */
+function decidingKeys(cells: readonly { readonly regions: readonly number[]; readonly decision: string }[], keys: number): number[] {
+  return Array.from({ length: keys }, (_, k) => k).filter((k) => {
+    const seen = new Map<string, string>();
+    return cells.some((c) => {
+      const rest = c.regions.filter((_r, i) => i !== k).join();
+      const before = seen.get(rest);
+      seen.set(rest, c.decision);
+      return before !== undefined && before !== c.decision;
+    });
+  });
+}
+
+const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => JSON.stringify([...new Set(a)].sort()) === JSON.stringify([...new Set(b)].sort());
+
+/** Verifies the classification of one supplied request. */
+export async function verifyRequestClassification(input: RequestVerificationInput): Promise<RequestVerification> {
+  const checks = new Checks();
+  let evaluatorCalls = 0;
+  const verdict = (outcome: ExposedOutcome = 'UNKNOWN', dependsOn: string | null = null): RequestVerification => {
+    const verified = checks.clean();
+    return Object.freeze({ status: checks.status, verifierVersion: REQUEST_VERIFIER_VERSION, checks: Object.freeze([...checks.list]), outcome: verified ? outcome : 'UNKNOWN', dependsOn: verified ? dependsOn : null, evaluatorCalls });
+  };
+  const parsed = RequestClassification.safeParse(input.classification);
+  const spec = RequestSpec.safeParse(input.spec);
+  const domains = DeclaredKeyDomain.array().max(REQUEST_CLASSIFICATION_LIMITS.maxDomains).safeParse(input.domains);
+  checks.equal('structure', parsed.success, 'the classification parses under its contract');
+  if (!spec.success || !domains.success) checks.add('request', 'inconclusive', 'the request or the declared domains do not parse');
+  if (!parsed.success || !spec.success || !domains.success) return verdict();
+  const claim = parsed.data;
+
+  const digest = (v: unknown): string | null => {
+    const d = canonicalDigest(v);
+    return d.ok ? d.value : null;
+  };
+  checks.equal('binding:request', claim.binding.specDigest === digest(spec.data), 'the classification is of this request');
+  checks.equal('binding:snapshot', claim.binding.snapshotDigest === digest(input.snapshot) && claim.binding.semanticConfigDigest === input.snapshot.semanticConfigDigest, 'the classification is of this snapshot');
+  checks.equal('binding:domains', claim.binding.domainsDigest === digest(domains.data), 'the classification is under these declared domains');
+  checks.equal('binding:profile', claim.binding.profileDigest === input.profileDigest, 'the classification is of the semantic profile of the verification');
+  if (!checks.clean()) return verdict();
+  const current = (Object.keys(RULES) as (keyof typeof RULES)[]).every((k) => claim.versions[k] === RULES[k]);
+  checks.add('versions', current ? 'pass' : 'inconclusive', 'the claim was made with the rules this verifier rebuilds');
+  if (!current) return verdict();
+  // An unknown is no conclusion to rebuild: it is exposed as it is.
+  if (claim.engineStatus === 'unknown') return verdict();
+
+  const ev = new EvidenceView(input.snapshot);
+  const actors = actorsOf(spec.data, ev);
+  if (!actors.ok) {
+    checks.add('fragment', 'inconclusive', actors.reason);
+    return verdict();
+  }
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId);
+  if (!set.ok) {
+    checks.add('policies', 'inconclusive', set.reason);
+    return verdict();
+  }
+  // The same policies, in the order of the claim.
+  const left = [...set.value.policies];
+  const order: VPolicy[] = [];
+  for (const p of claim.policies) {
+    const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256);
+    if (i >= 0) order.push(...left.splice(i, 1));
+  }
+  checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies are those the evidence establishes');
+  checks.equal('coverage', digest(sourcesOf(set.value)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
+  if (!checks.clean()) return verdict();
+
+  const documents = order.map((p) => p.document);
+  const reading = readConditions(documents);
+  const named = new Set([...reading.tests.map((t) => t.key), ...reading.unread.flatMap((u) => (u.key === null ? [] : [foldKey(u.key)]))]);
+  const compared = (key: string) => reading.tests.filter((t) => t.key === key && t.type !== 'presence');
+  const quantified = new Set([...named].filter((k) => compared(k).length > 0 && compared(k).every((t) => t.quantifier !== null)));
+  const states = statesOf([...named].sort(), quantified, actors.value, spec.data, domains.data, ev);
+  if (!states.ok) {
+    checks.add('states', 'inconclusive', states.reason);
+    return verdict();
+  }
+  const { all, fixed, assumptions } = states.value;
+
+  // The regions, over the states established here.
+  const regions = verifyConditionRegions({ proof: claim.regions, policies: documents, profileDigest: input.profileDigest, states: all });
+  const worst = regions.checks.find((c) => c.status === 'fail') ?? regions.checks.find((c) => c.status === 'inconclusive');
+  checks.add('regions', regions.status === 'VERIFIED' ? 'pass' : regions.status === 'FAILED' ? 'fail' : 'inconclusive', worst === undefined ? 'the regions are those of the possible states' : `${worst.id}: ${worst.detail}`);
+  if (!checks.clean()) return verdict();
+  const keys = regions.keys.filter((k) => !fixed.has(k.key));
+  const oneState = [...fixed].sort().map((key) => ({ key, states: all.get(key) }));
+  checks.equal('fixed', digest(oneState) === digest(claim.fixed), 'the keys with one state, and the states, are those established here');
+  checks.equal('keys', JSON.stringify(keys.map((k) => [k.key, k.states.classification, k.regions.length])) === JSON.stringify(claim.keys.map((k) => [k.key, k.classification, k.regions])), 'the keys of the cells are the other split keys');
+  const count = keys.reduce((n, k) => n * k.regions.length, 1);
+  const cellAt = (n: number): number[] => {
+    const at: number[] = [];
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const size = keys[i]?.regions.length ?? 1;
+      at[i] = n % size;
+      n = Math.floor(n / size);
+    }
+    return at;
+  };
+  checks.equal('cells', count === claim.cellCount && count === claim.cells.length && count <= claim.limits.maxCells && claim.cells.every((c, n) => c.regions.join() === cellAt(n).join()), 'the cells are every combination of the regions, once');
+  if (!checks.clean()) return verdict();
+
+  // Which statements apply on a cell: every condition, by the truth of its test there.
+  const unread = new Set<string>();
+  const skip = (x: { readonly policy: number; readonly statement: number | null }): void => {
+    if (x.statement !== null) unread.add(nameOf(x.policy, x.statement));
+    else statementsOf(documents[x.policy]).forEach((_s, i) => unread.add(nameOf(x.policy, i)));
+  };
+  reading.unread.forEach(skip);
+  reading.tests.filter((t) => regions.unsplit.includes(t.key) && !fixed.has(t.key)).forEach(skip);
+  const never = new Set<string>();
+  for (const t of reading.tests) {
+    const state = fixed.has(t.key) ? all.get(t.key) : undefined;
+    if (state === undefined) continue;
+    const truth = truthIn(t, state);
+    if (truth === null) skip(t);
+    else if (!truth) never.add(nameOf(t.policy, t.statement));
+  }
+  const candidates = documents.flatMap((d, p) => statementsOf(d).map((_s, i) => nameOf(p, i))).filter((n) => !unread.has(n) && !never.has(n));
+  const scene: Scene = { order, set: set.value, unread };
+
+  // Every cell, asked again; cells on which the same statements apply are one question.
+  const asked = new Map<string, Rebuilt>();
+  let evaluator = '';
+  const decisions: { regions: number[]; decision: ClassificationCell['decision'] }[] = [];
+  for (const [n, cell] of claim.cells.entries()) {
+    const not = new Set(keys.flatMap((k, i) => k.tests.filter((_t, j) => k.regions[cell.regions[i] ?? -1]?.truths[j] !== true).map((t) => nameOf(t.policy, t.statement))));
+    const held = new Set(candidates.filter((c) => !not.has(c)));
+    const question = [...held].join();
+    let mine = asked.get(question);
+    if (mine === undefined) {
+      evaluatorCalls += 1;
+      const run = await input.evaluator.evaluate(callOf(spec.data, scene.set, order, held));
+      evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
+      mine = decide(run, scene, held);
+      asked.set(question, mine);
+    }
+    decisions.push({ regions: cell.regions, decision: mine.decision });
+    if (mine.decision === 'unknown') checks.add(`cell:${String(n)}`, 'inconclusive', mine.why);
+    else {
+      const { named: by } = mine;
+      const same = cell.decision === mine.decision && cell.basis === mine.basis;
+      const statements = cell.decisive.every((d) => by.has(nameOf(d.policy, d.statement))) && (cell.decisive.length > 0 || by.size === 0);
+      if (!same || !statements) checks.add(`cell:${String(n)}`, 'fail', same ? 'the deciding statements are not those rebuilt' : `the decision is ${mine.decision} (${mine.basis ?? 'a grant'}), not ${cell.decision} (${cell.basis ?? 'a grant'})`);
+    }
+  }
+  checks.equal('evaluator', !checks.clean() || claim.versions.evaluator === evaluator, 'the claim names the evaluator that answers here');
+  const status = statusOf(decisions.map((d) => d.decision));
+  if (status !== 'unknown') {
+    checks.equal('status', status === claim.engineStatus, `the status rebuilt from the cells is ${status}`);
+    // What the conclusion does not need and leaves open is said, and nothing else.
+    const split = claim.reasons.filter((r) => r.code === 'key-not-split').map((r) => r.subject);
+    const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split');
+    const places = conditions.map((r) => (r.code !== 'condition-not-read' ? undefined : claim.regions?.unread.find((u) => (u.pointer === '' ? 'the whole policy' : u.pointer) === r.subject && claim.policies[u.policy]?.entryId === r.source)));
+    const hidden = regions.unread.some((u) => (u.key === null || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
+    checks.equal('reasons', !hidden && !places.includes(undefined) && sameSet(split, regions.unsplit.filter((k) => !fixed.has(k))), 'the conclusion lists what it leaves open');
+  }
+
+  // Every declaration the conclusion rests on is listed, and no other.
+  const required = new Set(assumptions);
+  if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(spec.data.sessionPolicy.assumptionId);
+  if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(spec.data.network.assumptionId);
+  if (keys.some((k) => k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence'))) required.add('model-typed-values');
+  checks.equal('assumptions', sameSet(required, claim.assumptions.map((a) => a.assumptionId)), 'the listed assumptions are those the conclusion rests on');
+
+  if (status === 'allowed-in-every-region') return verdict('VALIDATED');
+  if (status === 'denied-in-every-region') return verdict('REJECTED');
+  // Two keys that decide together may be correlated in a way nobody declared; one key alone is not.
+  const deciding = decidingKeys(decisions, keys.length);
+  const only = deciding.length === 1 ? keys[deciding[0] ?? 0] : undefined;
+  return only?.states.classification === 'V' ? verdict('CONDITIONAL', only.key) : verdict();
+}

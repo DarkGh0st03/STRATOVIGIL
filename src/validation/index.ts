@@ -15,7 +15,7 @@ export { CONTEXT_BUILDER_VERSION, NETWORK_KEYS, buildRequestContext, referencedC
 export { assembleResolvedRequest } from './resolved.js';
 export { buildEvaluatorCall, type CallResult } from './call.js';
 export { CONCLUSION_RULES_VERSION, concludeRequest, p2Affected } from './conclusion.js';
-export { evaluateRequest, type EvaluateRequestInput, type EvaluationOutcome } from './evaluate.js';
+export { evaluateRequest, prepareRequest, type EvaluateRequestInput, type EvaluationOutcome, type PreparedRequest } from './evaluate.js';
 export { PATH_ENGINE_VERSION, canonicalRefOf, validatePath, type PathArtefacts, type PathBindings, type ValidatePathInput } from './path-engine.js';
 export { OPERATION_INTERPRETER_VERSION, checkOperationClaim, readOperationClaim, type OperationContext, type OperationOutcome, type OperationResult, type OperationUnknownReason } from './operational-transition.js';
 export { TRANSITION_HISTORY_CHECKER_VERSION, checkTransitionHistory, readTransitionHistory, type ConstraintViolation, type HistoryOutcome, type HistoryPrincipal, type HistoryResult, type HistoryStepSummary, type HistoryUnknownReason } from './transition-history.js';
@@ -30,3 +30,4 @@ export { RESIDUAL_VERSION, residualsOf, type Applicability, type ConditionState,
 export { ENVIRONMENT_PARTITION_VERSION, partitionEnvironment, reuseEnvironmentPartition, type ContextReading, type EnvironmentPartition, type EnvironmentPartitionInput, type EnvironmentPartitionIssue, type EnvironmentPartitionIssueCode, type EnvironmentPartitionResult, type KeyMapping, type PartitionBinding, type UnknownContextReason } from './environment-partition.js';
 export { CONDITION_RESULT_BINDING_SCHEMA, bindConditionResult, checkConditionBinding, type BindingComponent, type BoundParts, type ConditionBindingCheck } from './condition-binding.js';
 export { proveConditionRegions, type RegionProofInput, type RegionProofResult } from './region-proof.js';
+export { REQUEST_CLASSIFIER_VERSION, classifyRequest, type ClassifyRequestInput, type ClassifyRequestResult } from './request-classification.js';

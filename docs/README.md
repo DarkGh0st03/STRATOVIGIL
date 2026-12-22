@@ -136,3 +136,6 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   independent verification.
 - [INDEPENDENT_PARTITION_MODEL.md](phase-08/m4c/INDEPENDENT_PARTITION_MODEL.md):
   how the verifier rebuilds the regions of condition keys without engine code.
+- [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md):
+  classification of one supplied request over the possible states of its
+  context, and what is exposed after verification.

@@ -22,6 +22,8 @@
 
 **Condition region proofs (M4c, `region-verifier.ts`, version 0.1.0):** `verifyConditionRegions` checks a proof that the possible states of every condition key are split into regions on which each condition has one truth value. It reads the policies itself (`condition-reading.ts`) and computes the truth vectors some possible state has by another construction than the engine (`condition-truth.ts`: derivatives of patterns, ordered boundaries, union closure of sets of values). It shares with the engine only the domain contracts, foundation and the readings declared in the semantic profile. See `docs/phase-08/m4c/INDEPENDENT_PARTITION_MODEL.md`.
 
+**Request classifications (M4c, `request-verifier.ts`, version 0.1.0):** `verifyRequestClassification` rebuilds the policy set, key states, regions and the decision of every cell. It decides every condition itself and gives the evaluator only the statements that apply, without conditions. Fragment: `sts:AssumeRole` asked by a role or a role session; everything else is INCONCLUSIVE. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
+
 **Planned growth:** M4c, M5.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

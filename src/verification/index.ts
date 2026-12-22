@@ -6,3 +6,4 @@ export { HISTORY_VERIFIER_VERSION, verifyTransitionHistoryRecord, verifyTransiti
 export * from './condition-reading.js';
 export * from './condition-truth.js';
 export * from './region-verifier.js';
+export * from './request-verifier.js';

@@ -136,7 +136,7 @@ function regionOfState(tests: readonly ConditionTest[], states: PossibleStates, 
   }
 }
 
-const covers = (declared: ConditionPointer, at: { readonly policy: number; readonly pointer: string }): boolean => declared.policy === at.policy && (declared.pointer === at.pointer || declared.pointer === '' || at.pointer.startsWith(`${declared.pointer}/`));
+export const covers = (declared: ConditionPointer, at: { readonly policy: number; readonly pointer: string }): boolean => declared.policy === at.policy && (declared.pointer === at.pointer || declared.pointer === '' || at.pointer.startsWith(`${declared.pointer}/`));
 const pointerText = (p: { readonly policy: number; readonly pointer: string }): string => `${String(p.policy)}:${p.pointer}`;
 
 function verdict(checks: RegionCheck[], keys: VerifiedKey[] = [], unsplit: string[] = [], unread: UnreadCondition[] = []): RegionVerification {
