@@ -52,6 +52,7 @@ export {
   M1_ADAPTER_VERSION,
   adaptM1Snapshot,
   checkDocument,
+  contentValue as m1ContentValue,
   encodeM1SlotKey,
   encodeM1Subject,
   inspectM1Slot,

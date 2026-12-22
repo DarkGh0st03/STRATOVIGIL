@@ -254,7 +254,7 @@ const unavailable = (reason: string): ObservedValue => ({ status: 'unavailable',
 const USABLE_CONTENT = ['document-accepted:', 'attached-policy:'];
 
 /** Content value of one slot observation: the kind of the M1 slot document and the digest of what M1 compares. */
-function contentValue(content: SlotDocument | null): string {
+export function contentValue(content: SlotDocument | null): string {
   const kind = content === null ? 'none' : content.state === 'document' ? `document-${content.document.state}` : content.state;
   return `${kind}:sha256:${digestOf({ d: D_CONTENT, content })}`;
 }

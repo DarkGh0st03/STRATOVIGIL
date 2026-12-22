@@ -24,6 +24,8 @@
 
 **Request classifications (M4c, `request-verifier.ts`, version 0.1.0):** `verifyRequestClassification` rebuilds the policy set, key states, regions and the decision of every cell. It decides every condition itself and gives the evaluator only the statements that apply, without conditions. Fragment: `sts:AssumeRole` asked by a role or a role session; everything else is INCONCLUSIVE. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
 
+**History classifications (M4c, `history-classification-verifier.ts`, version 0.1.0):** `verifyHistoryClassification` walks a verified history again, rebuilds the state of every position by itself (`position-state.ts`), verifies every request classification on it and derives what they give together. See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
+
 **Planned growth:** M4c, M5.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

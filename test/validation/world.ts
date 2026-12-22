@@ -6,7 +6,7 @@
  * AWS resource or credential is involved.
  */
 import { config, obs, snapshotOf } from '../evidence/helpers.js';
-import type { Snapshot } from '../../src/domain/index.js';
+import type { IngestConfig, Snapshot } from '../../src/domain/index.js';
 
 export const MGMT = '333333333333';
 export const MEMBER = '111111111111';
@@ -41,6 +41,8 @@ export interface OrgSpec {
 export interface PrincipalSpec {
   readonly arn: string;
   readonly type: 'user' | 'role';
+  /** Unique identifier (default: not recorded). */
+  readonly uniqueId?: string;
   readonly inline?: Readonly<Record<string, Doc>>;
   /** Attached managed policy ARNs. */
   readonly managed?: readonly string[];
@@ -108,6 +110,9 @@ export interface World {
   readonly snapshot: Snapshot;
   /** Parsed documents by canonical digest is the caller's concern; the files are kept for loaders. */
   readonly files: Readonly<Record<string, string>>;
+  /** What the snapshot was made from, for the adapters that verify it. */
+  readonly observations: Record<string, unknown>[];
+  readonly config: IngestConfig;
 }
 
 const arnAccount = (arn: string): string => arn.split(':')[4] ?? '';
@@ -208,8 +213,8 @@ export function buildWorld(spec: WorldSpec): World {
     const name = p.arn.slice(p.arn.lastIndexOf('/') + 1);
     const resourcePart = p.arn.split(':').slice(5).join(':');
     const path = resourcePart.slice(resourcePart.indexOf('/'), resourcePart.lastIndexOf('/') + 1);
-    observations.push(obs({ account, at, subject: { kind: 'principal', principalType: p.type, arn: p.arn }, content: { uniqueId: 'unknown', name, path } }));
-    const owner = { kind: 'principal', principalType: p.type, arn: p.arn, uniqueId: 'unknown' };
+    observations.push(obs({ account, at, subject: { kind: 'principal', principalType: p.type, arn: p.arn }, content: { uniqueId: p.uniqueId ?? 'unknown', name, path } }));
+    const owner = { kind: 'principal', principalType: p.type, arn: p.arn, uniqueId: p.uniqueId ?? 'unknown' };
     const inline = Object.entries(p.inline ?? {});
     const managed = p.managed ?? [];
     if (p.listings !== 'missing') {
@@ -258,8 +263,8 @@ export function buildWorld(spec: WorldSpec): World {
     }
   }
   const ids = [...new Set([...spec.accounts.map((a) => a.id), MEMBER, MEMBER2])];
-  const snapshot = snapshotOf(observations, files, config({ scope: { partition: 'aws', accountIds: ids, regions: [], evidenceClasses: [] } }));
-  return { snapshot, files };
+  const cfg = config({ scope: { partition: 'aws', accountIds: ids, regions: [], evidenceClasses: [] } });
+  return { snapshot: snapshotOf(observations, files, cfg), files, observations, config: cfg };
 }
 
 /** An organisation with SCPs and RCPs enabled, FullAWSAccess SCP and the AWS managed RCP at every level. */

@@ -9,14 +9,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ingest } from '../../src/application/ingest.js';
 import { publishOverlayAncestry } from '../../src/application/overlay-ancestry.js';
+import { publishSuppliedHistory, verifySuppliedHistory } from '../../src/application/supplied-history.js';
 import { ENVIRONMENT_DERIVATION_SCHEMA, M1_OVERLAY_ADAPTER_SCHEMA, type BuildIdentity, type CanonicalRef, type VariableEnvironment } from '../../src/domain/index.js';
 import { serializeVariableEnvironment } from '../../src/evidence/index.js';
 import { canonicalBytes, sha256Hex } from '../../src/foundation/index.js';
-import { fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
+import { fragmentProfile, fragmentProfileDigest, recordTransitionHistory } from '../../src/validation/index.js';
 import { got } from '../evidence/environment-world.js';
 import { policyDoc } from '../evidence/freshness-world.js';
 import { M1, M1_EVIDENCE } from '../validation/operation-world.js';
-import { HENV, WRITE_SETS } from '../validation/history-world.js';
+import { CTX, HENV, WRITE_SETS } from '../validation/history-world.js';
 import { withStore } from './ancestry-world.js';
 
 export const PROFILE = { schema: fragmentProfile().schema, digest: fragmentProfileDigest(fragmentProfile()) };
@@ -66,3 +67,17 @@ export async function storedHistoryWorld(dir: string): Promise<StoredHistoryWorl
   };
   return { ws, ancestry: h.value.ref, finalOverlay, derivation: await derive(HENV), derive };
 }
+
+/** A supplied history in the store, and the record of its verification. */
+export interface StoredHistory {
+  readonly suppliedHistory: CanonicalRef;
+  readonly verification: CanonicalRef;
+}
+export const storeHistory = (w: StoredHistoryWorld, history: Record<string, unknown>, profile = PROFILE): Promise<StoredHistory> =>
+  withStore(w.ws, async (store) => {
+    const p = await publishSuppliedHistory({ store, history, derivation: w.derivation, profile });
+    if (!p.ok) throw new Error(JSON.stringify(p));
+    const v = await verifySuppliedHistory({ store, suppliedHistory: p.value.ref, record: recordTransitionHistory(history, CTX), build: BUILD });
+    if (!v.ok) throw new Error(JSON.stringify(v));
+    return { suppliedHistory: p.value.ref, verification: v.value.ref };
+  });

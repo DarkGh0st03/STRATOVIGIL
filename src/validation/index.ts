@@ -31,3 +31,5 @@ export { ENVIRONMENT_PARTITION_VERSION, partitionEnvironment, reuseEnvironmentPa
 export { CONDITION_RESULT_BINDING_SCHEMA, bindConditionResult, checkConditionBinding, type BindingComponent, type BoundParts, type ConditionBindingCheck } from './condition-binding.js';
 export { proveConditionRegions, type RegionProofInput, type RegionProofResult } from './region-proof.js';
 export { REQUEST_CLASSIFIER_VERSION, classifyRequest, type ClassifyRequestInput, type ClassifyRequestResult } from './request-classification.js';
+export { HISTORY_CLASSIFIER_VERSION, classifyHistory, type ClassifyHistoryInput, type ClassifyHistoryResult } from './history-classification.js';
+export { projectPosition, type PositionCaller, type PositionState, type PositionStateInput } from './position-state.js';

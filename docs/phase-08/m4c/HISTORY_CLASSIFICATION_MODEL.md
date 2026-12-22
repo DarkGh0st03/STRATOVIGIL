@@ -1,0 +1,107 @@
+# Classification of a supplied history
+
+Contracts: `stratovigil.history-classification/v0.1` and
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.1.0,
+verifier 0.1.0.
+
+## What it answers
+
+The input is a stored supplied history, the record of its verification, and
+one supplied request for each step. The question for each step is the one of
+[REQUEST_CLASSIFICATION_MODEL.md](REQUEST_CLASSIFICATION_MODEL.md), asked in
+the state **before** that step: with the effects of the earlier steps, and
+without those of the step itself or of later ones.
+
+The state is hypothetical. The answer does not say that a step is authorized
+in AWS, would succeed or was performed; every artefact carries
+`authorization: not-established`. The history is taken as it was supplied. It
+is never created, extended, reordered or searched, and a request is never
+derived from its step. A step without a request is an unknown position.
+
+## What it rests on
+
+`classifySuppliedHistory` opens the history through `requireVerifiedHistory`
+([STORED_HISTORY_MODEL.md](STORED_HISTORY_MODEL.md)): the record must be of
+this history and VERIFIED again now, in this context, by this build. The
+order of the steps, the continuity of identities and sessions, and the
+constraints that persist are settled there.
+
+| Verified record of the history | Classification |
+| --- | --- |
+| consistent | the positions are classified |
+| constraint violated | `constraint-violated`, no positions |
+| anything else | `unknown`, no positions |
+
+## The state of a position
+
+The overlay before the step is turned into an evidence snapshot:
+
+- A written slot replaces the observed one, or is added.
+- A written inline policy is used only when its document is supplied and has
+  the digest that was written. Otherwise the slot has unknown content.
+- An attachment and a boundary name their policy, whose document must be in
+  the evidence.
+- A listing gains or loses the name. No write makes a listing complete.
+- When an earlier step opened the session of the caller, that session is
+  added.
+
+There is no state, and the position is unknown, when a write is about an
+identity that is not current, a slot that neither the evidence nor a step
+names, or a value its slot does not take, and when the evidence already holds
+a session with the same role and name.
+
+## The request of a position
+
+The request must be the act of the step: the caller of that position, the
+action of the step, and its target. What it declares about the session policy,
+the source identity, the session name and the tag keys must agree with the
+history. If it does not, the position is unknown and names the difference.
+
+## What the positions give together
+
+| Positions | Status of the engine | Outcome when verified |
+| --- | --- | --- |
+| one is denied in every region | `denied-at-a-position` | `REJECTED` |
+| the verified record has a violated constraint | `constraint-violated` | `REJECTED` |
+| all are allowed in every region | `allowed-at-every-position` | `VALIDATED` |
+| all are allowed but one, which depends on one key | `depends-on-context` | `CONDITIONAL` |
+| anything else | `unknown` | `UNKNOWN` |
+
+A denial needs only its own position. Two positions that depend on context
+give `unknown`: their keys may be correlated, and nothing declares how.
+
+`maxCells` bounds the cells of all positions together (at most 4096, and at
+most 256 for one position). When it is used up the remaining positions are
+unknown. A lower bound can only remove a conclusion.
+
+## Independent verification
+
+The verifier walks the history again and imports no engine code. The engine
+applies the write sets one after another; the verifier looks up every written
+slot once in the final view of the overlay. Both snapshots must have the same
+digest. It then checks that each request is the act of its step, verifies each
+classification by the request verifier on its own state, and derives the
+status. The reasons of a conclusion are checked; those of an `unknown` are
+not, and explain the engine only.
+
+A wrong position makes the whole `FAILED`, also when the conclusion does not
+need it. A position that cannot be verified makes the whole `INCONCLUSIVE`
+only when the conclusion needs it, and is reported in any case.
+
+Shared with the engine, and trusted: the contracts, the form of a projected
+slot and session, canonical encoding, the operation catalogue, the overlay
+views and the content digest of the adapter.
+
+## Limits
+
+- A history begins with a user. The policies of the user's groups are not in
+  the snapshot, so its first position is unknown unless it is denied. No
+  recorded history is therefore `VALIDATED` or `CONDITIONAL` today. The rules
+  for both are tested with a conclusion written by hand.
+- The policy-source registry has no entry for the IAM operations that change
+  policies, so those positions are unknown. They still change the state of the
+  later ones.
+- A session policy that a chained session inherits leaves the history itself
+  unknown.
+- `REJECTED` is therefore reached by a violated constraint, or by a denied
+  role assumption after the first one.

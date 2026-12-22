@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Independent verification of history classifications (M4c; MC4).
+ *
+ * The caller has required the verification of the history itself and gives
+ * its verified conclusion. This module walks the history again, rebuilds the
+ * state before every step (`position-state.ts`), checks that each supplied
+ * request is the act of its step, verifies every classification on its own
+ * state with `request-verifier.ts`, and derives what the positions give
+ * together. It imports no engine code.
+ *
+ * A denial stands on its position alone: positions it does not need may stay
+ * unverified, and are reported. Every other conclusion needs every position.
+ * A wrong position is FAILED for the whole, whatever the conclusion.
+ */
+import {
+  AssumeRoleStep,
+  HISTORY_CLASSIFICATION_LIMITS,
+  HistoryClassification,
+  OperationClaim,
+  OperationStep,
+  PositionRequest,
+  RequestSpec,
+  WrittenDocument,
+  type CanonicalRef,
+  type ExposedOutcome,
+  type HistoryConclusion,
+  type HistoryVerificationStatus,
+  type M1OverlayAdapterOutput,
+  type SlotKey,
+  type Snapshot,
+  type StateOverlay,
+  type TransitionHistory,
+} from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
+import type { Evaluator } from '../ports/index.js';
+import { operationEntry, slotKeyOf } from '../transitions/index.js';
+import { foldKey } from './condition-reading.js';
+import { rebuildPosition, type RebuiltCaller } from './position-state.js';
+import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
+
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.1.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.1.0']);
+
+export interface HistoryClassificationVerificationInput {
+  readonly classification: unknown;
+  readonly history: TransitionHistory;
+  readonly conclusion: HistoryConclusion;
+  readonly references: Pick<HistoryClassification['binding'], 'suppliedHistory' | 'historyVerification'>;
+  readonly m1: M1OverlayAdapterOutput;
+  readonly overlays: readonly StateOverlay[];
+  readonly snapshot: Snapshot;
+  readonly requests: readonly unknown[];
+  readonly documents: readonly unknown[];
+  readonly profileDigest: string;
+  readonly read: (ref: CanonicalRef) => Promise<Uint8Array | null>;
+  readonly evaluator: Evaluator;
+}
+export interface VerifiedPosition {
+  readonly stepId: string;
+  readonly status: HistoryVerificationStatus;
+  readonly outcome: ExposedOutcome;
+  readonly detail: string;
+}
+export interface HistoryClassificationVerdict {
+  readonly status: HistoryVerificationStatus;
+  readonly outcome: ExposedOutcome;
+  readonly dependsOn: string | null;
+  readonly checks: readonly RequestCheck[];
+  readonly positions: readonly VerifiedPosition[];
+}
+
+/** One position as the history gives it: the step, who acts and on which overlay. */
+interface Place {
+  readonly stepId: string;
+  readonly kind: 'operation' | 'assume-role';
+  readonly action: string;
+  readonly target: string;
+  readonly caller: RebuiltCaller;
+  readonly overlay: string;
+  /** What the history fixes of the context: a text, a set of texts, or null for absent. */
+  readonly fixes: ReadonlyMap<string, string | null | ReadonlySet<string>>;
+  /** Whether the caller's session has a session policy; null for long-term credentials. */
+  readonly sessionPolicy: boolean | null;
+}
+
+/** The positions of a consistent history; null when its steps and its conclusion do not fit. */
+function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, { outcome: 'consistent' }>): { readonly places: readonly Place[]; readonly keys: readonly SlotKey[] } | null {
+  if (conclusion.steps.length !== h.steps.length) return null;
+  const names = new Map<string, string>();
+  const keys: SlotKey[] = [];
+  const places: Place[] = [];
+  for (const [i, done] of conclusion.steps.entries()) {
+    // Who acts is what the last role assumption before this step gave.
+    const opened = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role')?.principal ?? null;
+    const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
+    const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
+    const fixes = new Map<string, string | null | ReadonlySet<string>>();
+    if (opened !== null) fixes.set('aws:sourceidentity', opened.sourceIdentity);
+    const common = { stepId: done.stepId, caller, overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
+    if (done.kind === 'operation') {
+      const step = OperationStep.safeParse(h.steps[i]);
+      const claim = OperationClaim.safeParse(step.data?.claim);
+      const entry = operationEntry(done.operation);
+      if (!step.success || !claim.success || entry === null || step.data.stepId !== done.stepId || claim.data.operation !== done.operation) return null;
+      keys.push(slotKeyOf(entry, claim.data.parameters));
+      places.push({ ...common, kind: 'operation', action: done.operation, target: claim.data.target.identityId });
+    } else {
+      const step = AssumeRoleStep.safeParse(h.steps[i]);
+      if (!step.success || step.data.stepId !== done.stepId) return null;
+      const s = step.data;
+      names.set(s.stepId, s.sessionName);
+      fixes.set('sts:sourceidentity', s.sourceIdentity).set('sts:rolesessionname', s.sessionName).set('aws:tagkeys', new Set(s.sessionTags)).set('sts:transitivetagkeys', new Set(s.transitiveTagKeys));
+      places.push({ ...common, kind: 'assume-role', action: 'sts:AssumeRole', target: s.target.identityId });
+    }
+  }
+  return { places, keys };
+}
+
+/** Whether the request is the act of the position. */
+function isAct(spec: RequestSpec, p: Place, callerArn: string, targetArn: string | null): boolean {
+  if (spec.principalArn !== callerArn || spec.action !== p.action || targetArn === null || spec.resourceArn !== targetArn) return false;
+  if (p.sessionPolicy === true && spec.sessionPolicy.state === 'none') return false;
+  if (p.sessionPolicy === false && spec.sessionPolicy.state === 'declared') return false;
+  return spec.declaredContext.every((d) => {
+    const fixed = p.fixes.get(foldKey(d.key));
+    if (fixed === undefined) return true;
+    const said = d.value.state === 'present' ? d.value.value : null;
+    if (fixed === null || typeof fixed === 'string') return said === fixed;
+    const list = new Set(said === null ? [] : [said].flat());
+    return list.size === fixed.size && [...list].every((x) => fixed.has(x));
+  });
+}
+
+/** Verifies the classification of a supplied history whose own verification the caller required. */
+export async function verifyHistoryClassification(input: HistoryClassificationVerificationInput): Promise<HistoryClassificationVerdict> {
+  const checks: RequestCheck[] = [];
+  const positions: VerifiedPosition[] = [];
+  const add = (id: string, status: RequestCheck['status'], detail: string): void => {
+    checks.push(Object.freeze({ id, status, detail: detail.slice(0, 512) }));
+  };
+  const equal = (id: string, same: boolean, detail: string): void => {
+    add(id, same ? 'pass' : 'fail', detail);
+  };
+  const statusNow = (): HistoryVerificationStatus => (checks.some((c) => c.status === 'fail') ? 'FAILED' : checks.some((c) => c.status === 'inconclusive') ? 'INCONCLUSIVE' : 'VERIFIED');
+  const verdict = (outcome: ExposedOutcome = 'UNKNOWN', dependsOn: string | null = null): HistoryClassificationVerdict => {
+    const status = statusNow();
+    return Object.freeze({ status, outcome: status === 'VERIFIED' ? outcome : 'UNKNOWN', dependsOn: status === 'VERIFIED' ? dependsOn : null, checks: Object.freeze(checks), positions: Object.freeze(positions) });
+  };
+  const digest = (v: unknown): string | null => {
+    const d = canonicalDigest(v);
+    return d.ok ? d.value : null;
+  };
+
+  const parsed = HistoryClassification.safeParse(input.classification);
+  equal('structure', parsed.success, 'the classification parses under its contract');
+  const requests = PositionRequest.array().max(HISTORY_CLASSIFICATION_LIMITS.maxPositions).safeParse(input.requests);
+  const documents = WrittenDocument.array().max(HISTORY_CLASSIFICATION_LIMITS.maxDocuments).safeParse(input.documents);
+  if (!requests.success || !documents.success) add('input', 'inconclusive', 'the requests or the written documents do not parse');
+  if (!parsed.success || !requests.success || !documents.success) return verdict();
+  const claim = parsed.data;
+  const b = claim.binding;
+  equal('binding:history', digest([b.suppliedHistory, b.historyVerification]) === digest([input.references.suppliedHistory, input.references.historyVerification]), 'the classification is of this history and rests on this verification record');
+  const snapshotDigest = digest(input.snapshot);
+  equal('binding:snapshot', b.snapshotDigest === snapshotDigest && input.m1.input.snapshotDigest === snapshotDigest, 'the base snapshot is this one, and the one of the adapter output');
+  equal('binding:requests', b.requestsDigest === digest(requests.data) && b.documentsDigest === digest(documents.data), 'the requests and the written documents are these');
+  equal('binding:profile', b.profileDigest === input.profileDigest, 'the semantic profile is that of the verification');
+  if (statusNow() !== 'VERIFIED') return verdict();
+  add('version', CLASSIFIERS.has(claim.classifier) ? 'pass' : 'inconclusive', 'the classifier is one whose rules are rebuilt here');
+  if (statusNow() !== 'VERIFIED') return verdict();
+
+  const { conclusion } = input;
+  if (conclusion.outcome !== 'consistent') {
+    // No positions are walked: the verified record says why.
+    const violated = conclusion.outcome === 'constraint-violated';
+    equal('positions', claim.positions.length === 0 && claim.cells === 0, 'a history without a consistent record has no positions');
+    equal('status', claim.engineStatus === (violated ? 'constraint-violated' : 'unknown') && claim.decidedBy === (violated ? conclusion.violation.stepId : null), 'the status is that of the verified history record');
+    if (violated) equal('reasons', claim.reasons.map((r) => r.code).join() === 'constraint-violated', 'the violation is the one reason');
+    return verdict(violated ? 'REJECTED' : 'UNKNOWN');
+  }
+  const walked = placesOf(input.history, conclusion);
+  if (walked === null) {
+    add('positions', 'inconclusive', 'the history and its verified record do not fit');
+    return verdict();
+  }
+  equal('positions', JSON.stringify(claim.positions.map((p) => [p.stepId, p.kind])) === JSON.stringify(walked.places.map((p) => [p.stepId, p.kind])), 'there is one position for each step, in the order of the history');
+  equal('cells', claim.cells === claim.positions.reduce((n, p) => n + (p.classification?.cells.length ?? 0), 0) && claim.cells <= claim.limits.maxCells, 'the cells are counted, and within the declared total');
+  if (statusNow() !== 'VERIFIED') return verdict();
+
+  const depends = new Map<string, string>();
+  for (const [i, place] of walked.places.entries()) {
+    const c = claim.positions[i]?.classification ?? null;
+    const at = (status: HistoryVerificationStatus, outcome: ExposedOutcome, detail: string): void => {
+      positions.push(Object.freeze({ stepId: place.stepId, status, outcome, detail: detail.slice(0, 512) }));
+    };
+    if (c === null) {
+      at('VERIFIED', 'UNKNOWN', 'nothing is claimed');
+      continue;
+    }
+    const own = requests.data.filter((r) => r.stepId === place.stepId);
+    const spec = RequestSpec.safeParse(own[0]?.spec);
+    const overlay = input.overlays.find((o) => o.overlayDigest === place.overlay);
+    if (own.length !== 1 || !spec.success || overlay === undefined) {
+      at('FAILED', 'UNKNOWN', 'the position has no single request, or no overlay');
+      continue;
+    }
+    const state = rebuildPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys: walked.keys, documents: documents.data, caller: place.caller });
+    if (!state.ok) {
+      at('FAILED', 'UNKNOWN', `the position has no state: ${state.reason}`);
+      continue;
+    }
+    if (!isAct(spec.data, place, state.value.callerArn, input.snapshot.identities.find((x) => x.identityId === place.target)?.arn ?? null)) {
+      at('FAILED', 'UNKNOWN', 'the request is not the act of the step');
+      continue;
+    }
+    const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, evaluator: input.evaluator });
+    const worst = v.checks.find((x) => x.status === 'fail') ?? v.checks.find((x) => x.status === 'inconclusive');
+    at(v.status, v.outcome, worst === undefined ? 'every check passes' : `${worst.id}: ${worst.detail}`);
+    if (v.dependsOn !== null) depends.set(place.stepId, v.dependsOn);
+  }
+  const wrong = positions.find((p) => p.status === 'FAILED');
+  equal('position:states', wrong === undefined, wrong === undefined ? 'no position is contradicted' : `${wrong.stepId}: ${wrong.detail}`);
+
+  // What the claims give together, by the rule of the contract and not by that of the claim.
+  const said = claim.positions.map((p) => ({ stepId: p.stepId, status: p.classification?.engineStatus ?? 'unknown' }));
+  const first = (s: string): string | null => said.find((p) => p.status === s)?.stepId ?? null;
+  const denied = first('denied-in-every-region');
+  const conditional = said.filter((p) => p.status === 'depends-on-context');
+  const expected =
+    denied !== null
+      ? ['denied-at-a-position', denied]
+      : first('unknown') !== null || conditional.length > 1
+        ? ['unknown', null]
+        : conditional.length === 1
+          ? ['depends-on-context', conditional[0]?.stepId ?? null]
+          : ['allowed-at-every-position', null];
+  equal('status', claim.engineStatus === expected[0] && claim.decidedBy === expected[1], 'the status is what the positions give');
+  if (claim.engineStatus !== 'unknown') equal('reasons', claim.reasons.length === 0, 'a conclusion of the positions has no reason of its own: theirs are with them');
+  if (claim.engineStatus === 'unknown' || statusNow() !== 'VERIFIED') return verdict();
+
+  const needed = claim.engineStatus === 'denied-at-a-position' ? positions.filter((p) => p.stepId === claim.decidedBy) : positions;
+  const open = needed.find((p) => p.status !== 'VERIFIED');
+  add('position:needed', open === undefined ? 'pass' : 'inconclusive', open === undefined ? 'every position the conclusion needs is verified' : `${open.stepId}: ${open.detail}`);
+  if (claim.engineStatus === 'denied-at-a-position') return verdict('REJECTED');
+  if (claim.engineStatus === 'allowed-at-every-position') return verdict('VALIDATED');
+  const key = depends.get(claim.decidedBy ?? '');
+  return key === undefined ? verdict() : verdict('CONDITIONAL', key);
+}

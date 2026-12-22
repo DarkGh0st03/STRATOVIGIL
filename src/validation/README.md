@@ -20,6 +20,8 @@
 
 **Request classification (M4c):** `request-classification.ts` (`classifyRequest`) evaluates one supplied request on a witness of every combination of the regions of its condition keys, within a declared bound, and records every reason for an unknown. Its status is a claim until verified. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
 
+**History classification (M4c):** `position-state.ts` (`projectPosition`) gives the snapshot before a step of a supplied history, and `history-classification.ts` (`classifyHistory`) classifies the supplied request of every step on it, within one bound for all positions. See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
+
 **Planned in:** M2b–M4d.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

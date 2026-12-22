@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Classifies a supplied, verified history: every supplied request on the
+ * state before its own step (M4c, FR11, FR14, FR15).
+ *
+ * The history and its checked record come from the caller, who has required
+ * their verification. Nothing here makes, extends, reorders or searches a
+ * history or a request. A step without a request, a request that is not the
+ * act of its step, and a state that cannot be projected leave the position
+ * unknown. The positions are not independent questions: each is asked under
+ * the supposed effects of the steps before it, and one unknown position
+ * keeps the whole from being allowed. An established denial does not need
+ * the other positions.
+ */
+import {
+  HISTORY_CLASSIFICATION_LIMITS,
+  HISTORY_CLASSIFICATION_SCHEMA,
+  HistoryClassification,
+  OperationClaim,
+  OperationStep,
+  AssumeRoleStep,
+  PositionRequest,
+  REQUEST_CLASSIFICATION_LIMITS,
+  RequestSpec,
+  WrittenDocument,
+  type ClassificationReason,
+  type HistoryConclusion,
+  type HistoryPosition,
+  type HistoryPrincipalRecord,
+  type M1OverlayAdapterOutput,
+  type SlotKey,
+  type Snapshot,
+  type StateOverlay,
+  type TransitionHistory,
+} from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
+import type { ArtifactStore, Evaluator } from '../ports/index.js';
+import { operationEntry, slotKeyOf } from '../transitions/index.js';
+import { normalizeKey } from './atoms.js';
+import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
+import { projectPosition } from './position-state.js';
+import { classifyRequest } from './request-classification.js';
+import { digestOf } from './resolver.js';
+
+export const HISTORY_CLASSIFIER_VERSION = '0.1.0';
+
+export interface ClassifyHistoryInput {
+  readonly history: TransitionHistory;
+  /** The conclusion of the verified record of this history. */
+  readonly conclusion: HistoryConclusion;
+  readonly references: Pick<HistoryClassification['binding'], 'suppliedHistory' | 'historyVerification'>;
+  readonly m1: M1OverlayAdapterOutput;
+  /** The overlays of the verified environment. */
+  readonly overlays: readonly StateOverlay[];
+  /** The snapshot the adapter output was made from. */
+  readonly snapshot: Snapshot;
+  readonly requests: readonly unknown[];
+  readonly documents: readonly unknown[];
+  readonly store: ArtifactStore;
+  readonly evaluator: Evaluator;
+  /** Lower bounds than the declared ones. */
+  readonly limits?: { readonly maxCells: number };
+}
+export type ClassifyHistoryResult = { readonly ok: true; readonly value: HistoryClassification } | { readonly ok: false; readonly issues: readonly string[] };
+
+const L = HISTORY_CLASSIFICATION_LIMITS;
+const reason = (code: string, stage: ClassificationReason['stage'], subject: string, source: string): ClassificationReason => ({ code, stage, subject: subject.slice(0, 1024), source: source.slice(0, 1024) });
+
+type Step = OperationStep | AssumeRoleStep;
+const claimOf = (s: OperationStep): OperationClaim | null => {
+  const c = OperationClaim.safeParse(s.claim);
+  return c.success ? c.data : null;
+};
+
+/** What a declaration of the request says of a key: undefined when nothing. */
+function declared(spec: RequestSpec, key: string): string | readonly string[] | null | undefined {
+  const d = spec.declaredContext.find((e) => normalizeKey(e.key) === key);
+  if (d === undefined) return undefined;
+  return d.value.state === 'present' ? d.value.value : null;
+}
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
+
+/** What keeps a request from being the act of a step by this caller, or null. */
+function mismatch(spec: RequestSpec, step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
+  if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
+  const target = step.kind === 'assume-role' ? step.target.identityId : (claimOf(step)?.target.identityId ?? '');
+  if (spec.resourceArn !== arnOf(target)) return 'the resource is not the target of the step';
+  if (spec.action !== (step.kind === 'assume-role' ? 'sts:AssumeRole' : claimOf(step)?.operation)) return 'the action is not that of the step';
+  if (caller.session !== null) {
+    if (caller.sessionPolicy ? spec.sessionPolicy.state === 'none' : spec.sessionPolicy.state === 'declared') return 'the session policy is not that of the session';
+    const source = declared(spec, 'aws:sourceidentity');
+    if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
+  }
+  if (step.kind === 'operation') return null;
+  const passed = declared(spec, 'sts:sourceidentity');
+  if (passed !== undefined && passed !== step.sourceIdentity) return 'the source identity is not the one the step passes';
+  const name = declared(spec, 'sts:rolesessionname');
+  if (name !== undefined && name !== step.sessionName) return 'the session name is not that of the step';
+  for (const [key, keys] of [['aws:tagkeys', step.sessionTags], ['sts:transitivetagkeys', step.transitiveTagKeys]] as const) {
+    const given = declared(spec, key);
+    if (given === undefined) continue;
+    const list = given === null ? [] : typeof given === 'string' ? [given] : given;
+    if (!sameSet(list, keys)) return `the declared ${key} are not those of the step`;
+  }
+  return null;
+}
+
+/** Classifies every position and says what they give together. */
+export async function classifyHistory(input: ClassifyHistoryInput): Promise<ClassifyHistoryResult> {
+  const maxCells = input.limits?.maxCells ?? L.maxCells;
+  if (!Number.isInteger(maxCells) || maxCells < 1 || maxCells > L.maxCells) return { ok: false, issues: ['limits: maxCells outside its bounds'] };
+  const requests = PositionRequest.array().max(L.maxPositions).safeParse(input.requests);
+  const documents = WrittenDocument.array().max(L.maxDocuments).safeParse(input.documents);
+  if (!requests.success) return { ok: false, issues: requests.error.issues.slice(0, 16).map((i) => `requests/${i.path.join('/')}: ${i.message}`) };
+  if (!documents.success) return { ok: false, issues: documents.error.issues.slice(0, 16).map((i) => `documents/${i.path.join('/')}: ${i.message}`) };
+  const steps = input.history.steps.flatMap((raw): Step[] => {
+    const s = OperationStep.safeParse(raw);
+    if (s.success) return [s.data];
+    const a = AssumeRoleStep.safeParse(raw);
+    return a.success ? [a.data] : [];
+  });
+  const byStep = new Map(requests.data.map((r) => [r.stepId, r]));
+  if (byStep.size !== requests.data.length) return { ok: false, issues: ['requests: two requests for one step'] };
+  const known = new Set(steps.map((s) => s.stepId));
+  const stray = requests.data.find((r) => !known.has(r.stepId));
+  if (stray !== undefined) return { ok: false, issues: [`requests: the history has no step ${stray.stepId}`] };
+  const snapshotDigest = canonicalDigest(input.snapshot);
+  if (!snapshotDigest.ok || snapshotDigest.value !== input.m1.input.snapshotDigest) return { ok: false, issues: ['snapshot: not the one the adapter output was made from'] };
+
+  const positions: HistoryPosition[] = [];
+  let cells = 0;
+  const finish = (engineStatus: HistoryClassification['engineStatus'], decidedBy: string | null, reasons: readonly ClassificationReason[] = []): ClassifyHistoryResult => ({
+    ok: true,
+    value: HistoryClassification.parse({
+      schema: HISTORY_CLASSIFICATION_SCHEMA,
+      binding: { ...input.references, snapshotDigest: snapshotDigest.value, requestsDigest: digestOf(requests.data), documentsDigest: digestOf(documents.data), profileDigest: fragmentProfileDigest(fragmentProfile()) },
+      classifier: HISTORY_CLASSIFIER_VERSION,
+      limits: { maxCells },
+      positions,
+      cells,
+      engineStatus,
+      decidedBy,
+      reasons: reasons.slice(0, L.maxReasons),
+      authorization: 'not-established',
+    }),
+  });
+  const { conclusion } = input;
+  if (conclusion.outcome === 'constraint-violated') return finish('constraint-violated', conclusion.violation.stepId, [reason('constraint-violated', 'input', `${conclusion.violation.constraint}: ${conclusion.violation.inherited} is inherited, ${conclusion.violation.requested} is requested`, 'verified history record')]);
+  if (conclusion.outcome !== 'consistent') {
+    const own = conclusion.outcome === 'unknown' ? conclusion.reasons.map((r) => reason(`history:${r.reason}`.slice(0, 128), 'input', r.stepId ?? 'history', r.detail.join(', '))) : conclusion.codes.map((c) => reason(`history:${c}`.slice(0, 128), 'input', 'history', 'verified history record'));
+    return finish('unknown', null, [reason('history-not-established', 'input', conclusion.outcome, 'verified history record'), ...own]);
+  }
+
+  const keys = steps.flatMap((s): SlotKey[] => {
+    const claim = s.kind === 'operation' ? claimOf(s) : null;
+    const entry = claim === null ? null : operationEntry(claim.operation);
+    return claim === null || entry === null ? [] : [slotKeyOf(entry, claim.parameters)];
+  });
+  const arnOf = (identityId: string): string | null => input.snapshot.identities.find((i) => i.identityId === identityId)?.arn ?? null;
+  const overlays = new Map(input.overlays.map((o) => [o.overlayDigest, o]));
+
+  let caller: HistoryPrincipalRecord = { identityId: input.history.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+  let sessionName = '';
+  let overlayDigest = input.history.pre.overlayDigest;
+  for (const [i, step] of steps.entries()) {
+    const none = (...reasons: ClassificationReason[]): void => {
+      positions.push({ stepId: step.stepId, kind: step.kind, classification: null, reasons });
+    };
+    const overlay = overlays.get(overlayDigest);
+    const state = overlay === undefined ? ({ ok: false, reason: 'the overlay of the position is not in the environment' } as const) : projectPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys, documents: documents.data, caller: { identityId: caller.identityId, session: caller.session === null ? null : { stepId: caller.session, sessionName } } });
+    const request = byStep.get(step.stepId);
+    const spec = RequestSpec.safeParse(request?.spec);
+    if (request === undefined) none(reason('no-request', 'input', step.stepId, 'supplied requests'));
+    else if (!spec.success) none(reason('request-malformed', 'input', step.stepId, spec.error.issues[0]?.message ?? ''));
+    else if (!state.ok) none(reason('state-not-projected', 'sources', step.stepId, state.reason));
+    else {
+      const wrong = mismatch(spec.data, step, caller, state.callerArn, arnOf);
+      const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
+      if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));
+      else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
+      else {
+        const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, limits: { maxCells: left } });
+        if (!c.ok) none(reason('request-not-classified', 'input', step.stepId, c.issues[0] ?? ''));
+        else {
+          cells += c.value.cells.length;
+          positions.push({ stepId: step.stepId, kind: step.kind, classification: c.value, reasons: [] });
+        }
+      }
+    }
+    const done = conclusion.steps[i];
+    if (done?.kind === 'operation') overlayDigest = done.postOverlay;
+    if (done?.kind === 'assume-role' && step.kind === 'assume-role') {
+      caller = done.principal;
+      sessionName = step.sessionName;
+    }
+  }
+
+  const status = positions.map((p) => p.classification?.engineStatus ?? 'unknown');
+  const denied = positions[status.indexOf('denied-in-every-region')];
+  if (denied !== undefined) return finish('denied-at-a-position', denied.stepId);
+  const open = positions.filter((_p, i) => status[i] === 'unknown').map((p) => reason('position-unknown', 'evaluation', p.stepId, p.reasons[0]?.code ?? p.classification?.reasons[0]?.code ?? 'classification'));
+  if (open.length > 0) return finish('unknown', null, open);
+  const depending = positions.filter((_p, i) => status[i] === 'depends-on-context');
+  const [one] = depending;
+  if (one === undefined) return finish('allowed-at-every-position', null);
+  // The keys of two requests may be correlated in a way nothing declares.
+  return depending.length === 1 ? finish('depends-on-context', one.stepId) : finish('unknown', null, depending.map((p) => reason('several-positions-depend', 'context', p.stepId, 'the keys of two requests may be correlated')));
+}

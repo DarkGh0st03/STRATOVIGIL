@@ -139,3 +139,6 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md):
   classification of one supplied request over the possible states of its
   context, and what is exposed after verification.
+- [HISTORY_CLASSIFICATION_MODEL.md](phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md):
+  classification of the supplied requests of a supplied history, each in the
+  state before its own step.
