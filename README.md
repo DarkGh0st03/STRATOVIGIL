@@ -31,6 +31,9 @@ output.
   informational adapter of IAM group evidence (memberships and group policy
   slots, no permission derived) with a group-evidence manifest and its lineage
   ([M1_GROUP_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md)),
+  and which group policies apply to one user, with membership, applicability
+  and authorization kept apart and every gap reported
+  ([GROUP_APPLICABILITY_MODEL.md](docs/phase-08/m4a/GROUP_APPLICABILITY_MODEL.md)),
   and a verifier that replays the write sets of an overlay from a verified seed
   ([OVERLAY_ANCESTRY_MODEL.md](docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md)),
   and abstract variable environments that record which facts of a modelled

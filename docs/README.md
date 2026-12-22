@@ -71,6 +71,10 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   document selection; the group-evidence manifest linked to a verified ingest
   run; and the lineage of a v0.2 output to that manifest. No permission or
   authorization effect is derived. Not wired into path validation yet.
+- [GROUP_APPLICABILITY_MODEL.md](phase-08/m4a/GROUP_APPLICABILITY_MODEL.md):
+  group policy applicability for one user: membership, applicability and
+  authorization kept apart; incomplete, contradictory, stale or unidentified
+  memberships are never read as negatives; authorization is not evaluated.
 - [OVERLAY_ANCESTRY_MODEL.md](phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md): ancestry
   of a state overlay: a manifest that binds an ordered history of write sets to
   a verified seed, and the replay that reproduces the final overlay. A history

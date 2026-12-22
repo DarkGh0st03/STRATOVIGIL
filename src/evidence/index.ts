@@ -83,6 +83,7 @@ export {
   type GroupMembershipContradiction,
 } from './group-adapter.js';
 export { bindGroupMembershipEvidence, viewGroupMembership, viewGroupMembershipAsOf, viewGroupMembershipAt, type GroupMembershipEvidence } from './group-membership.js';
+export { GROUP_APPLICABILITY_VERSION, assessGroupPolicyApplicability, type GroupApplicability, type IncompletenessReason, type MembershipEvidence, type MembershipFinding, type MembershipFindingReason, type PolicyApplicability, type PolicyApplicabilityStatus, type PolicyClass, type PolicyInventory, type UserGroupApplicability } from './group-applicability.js';
 export {
   STATE_FRESHNESS_ASSESSMENT_READ_LIMITS,
   STATE_FRESHNESS_POLICY_READ_LIMITS,
