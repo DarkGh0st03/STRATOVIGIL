@@ -10,8 +10,8 @@
  *
  * Its outcomes are about identity, never about a policy: an unsupported
  * condition or an undetermined residual is a result, bound like any other. A
- * record holds no label, expectation or score, and no run manifest contains
- * one yet.
+ * record holds no label, expectation or score. A condition run publishes one
+ * (`application/condition-run.ts`).
  */
 import { CONDITION_RESULT_BINDING_SCHEMA, ConditionResultBinding } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';

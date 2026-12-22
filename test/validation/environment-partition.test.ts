@@ -116,6 +116,11 @@ describe('the post-state of a supplied history', () => {
     expect(issues(partitionEnvironment(at(2, 's1')))).toEqual(['step']);
     expect(issues(partitionEnvironment(at(2, 'o9')))).toEqual(['step']);
     expect(issues(partitionEnvironment(at(2, 'o1', { ...straight(), pre: {} })))).toEqual(['history-refused']);
+    // Without an adapter output a request is read by itself, and no history is checked.
+    const bare = at(2, 'o1');
+    const context = { ...bare.context, m1: null };
+    expect(details(partitionEnvironment({ ...bare, context }))).toEqual(['no-adapter-output']);
+    expect(got(partitionEnvironment({ ...bare, context, after: null })).binding.history).toBeNull();
     const policySession = historyDoc([assumeStep('s1', LONG_TERM(BOB), { sessionPolicy: true }), assumeStep('s2', S1), opStep('o1', { ...S1, session: 's2' }, opClaim(1))]);
     expect(issues(partitionEnvironment(at(2, 'o1', policySession)))).toEqual(['history-not-consistent']);
     expect(issues(partitionEnvironment({ ...at(2, 'o1'), context: { environment: HENV, support: HW.support, m1: M1_OTHER_STATE } }))).toEqual(['history-refused']);

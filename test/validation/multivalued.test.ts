@@ -147,6 +147,9 @@ describe('bounds', () => {
     const many = (count: number) => known(...Array.from({ length: count }, (_, i) => `v${String(i)}`));
     expect(partition(many(MAX_SET_SIZE), ['ForAnyValue', 'StringEquals', ['v0']]).status).toBe('complete');
     expect(partition(many(MAX_SET_SIZE + 1), ['ForAnyValue', 'StringEquals', ['v0']])).toMatchObject({ status: 'incomplete', budget: 'set-size' });
+    // The bound is on the values of the set, not on how often each is written.
+    const repeated = known(...Array.from({ length: MAX_SET_SIZE + 1 }, (_, i) => `v${String(i % 2)}`));
+    expect(partition(repeated, ['ForAnyValue', 'StringEquals', ['v0']]).status).toBe('complete');
     const big: Test = ['ForAnyValue', 'StringLike', [`*a${'?'.repeat(12)}`]];
     expect(partition(ANY, big)).toMatchObject({ status: 'incomplete', budget: 'automaton-states' });
     expect(partition(ANY, ['ForAnyValue', 'StringLike', [`*a${'?'.repeat(11)}`]], ['ForAnyValue', 'StringLike', ['*a']])).toMatchObject({ status: 'incomplete', budget: 'automaton-states' });

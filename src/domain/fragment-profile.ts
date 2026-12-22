@@ -4,7 +4,8 @@
  * versions, budgets, interval domains, numeric scale and assumptions under
  * which atoms, fragments and partitions are computed. The profile and its
  * digest are produced in `validation/fragment-profile.ts`; this contract only
- * says which documents are profiles. Separate from every existing manifest.
+ * says which documents are profiles. Of the run manifests only that
+ * of a condition run names one (`condition-run.ts`).
  */
 import { z } from 'zod';
 

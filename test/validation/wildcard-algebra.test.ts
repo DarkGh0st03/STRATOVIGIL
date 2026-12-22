@@ -18,6 +18,7 @@ import {
   accepts,
   complement,
   complementAutomaton,
+  complementSet,
   constantAutomaton,
   contains,
   equivalent,
@@ -160,6 +161,12 @@ describe('operations', () => {
     expect(isEmpty(intersect(like('a*'), like('b*')))).toBe(true);
     expect(equivalent(like(['a*', 'ab*']), like('a*'))).toBe(true);
     expect(witness(intersect(like('a*'), like('*b')))).toEqual({ kind: 'value', value: 'ab' });
+    // Every string and no string have one form each, whatever automata they come from.
+    expect(union(like('a*'), complement(like('a*'))).present).toEqual({ kind: 'all' });
+    expect(intersect(like('a*'), complement(like('a*'))).present).toEqual({ kind: 'none' });
+    // So has a set a caller builds from an automaton of its own.
+    expect(complementSet({ kind: 'automaton', automaton: constantAutomaton(false) })).toEqual({ kind: 'all' });
+    expect(complementSet({ kind: 'automaton', automaton: constantAutomaton(true) })).toEqual({ kind: 'none' });
     // A finite set stays finite when it is cut by a pattern.
     expect(intersect(like(['ab', 'cd']), like('a*')).present).toEqual({ kind: 'finite', values: ['ab'] });
   });
@@ -204,6 +211,10 @@ describe('budgets', () => {
     const [a, b] = [globAutomaton('*a?'), globAutomaton('*b?')];
     const size = productAutomaton(a, b, (x, y) => x && y).accept.length;
     expect(() => productAutomaton(a, b, (x, y) => x && y, size - 1)).toThrow(AutomatonBudgetExceeded);
+    // `a` and `b` have four reachable pairs of states before minimization: start, after a, after b, neither.
+    const pair = (budget: number) => productAutomaton(finiteAutomaton(['a']), finiteAutomaton(['b']), (x, y) => x || y, budget);
+    expect(accepts(pair(4), 'b')).toBe(true);
+    expect(() => pair(3)).toThrow(AutomatonBudgetExceeded);
     expect(isEmptyAutomaton(a)).toBe(false);
     expect(isUniversalAutomaton(a)).toBe(false);
   });

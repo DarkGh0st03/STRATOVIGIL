@@ -49,7 +49,8 @@ export { ENVIRONMENT_PARTITION_VERSION };
 export type KeyMapping = { readonly key: string; readonly valued: 'single'; readonly subject: unknown } | { readonly key: string; readonly valued: 'multi' };
 
 export interface EnvironmentPartitionInput {
-  readonly context: OperationContext;
+  /** The adapter output is read only with a history; null when there is none to supply. */
+  readonly context: Omit<OperationContext, 'm1'> & { readonly m1: OperationContext['m1'] | null };
   /** The request of the environment the conditions are read at. */
   readonly request: string;
   readonly keys: readonly KeyMapping[];
@@ -148,7 +149,9 @@ function bind(input: EnvironmentPartitionInput): Bound {
 
   let history: PartitionBinding['history'] = null;
   if (after !== null) {
-    const h = checkTransitionHistory(after.history, context);
+    const { m1 } = context;
+    if (m1 === null) return refuse('history-refused', 'no-adapter-output');
+    const h = checkTransitionHistory(after.history, { environment, support, m1 });
     if (!h.ok) return refuse('history-refused', h.issues[0]?.code ?? 'refused');
     if (h.value.outcome !== 'consistent') return refuse('history-not-consistent', h.value.outcome);
     const step = h.value.steps.find((s) => s.stepId === after.stepId);

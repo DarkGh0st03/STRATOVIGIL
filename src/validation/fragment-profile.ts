@@ -12,8 +12,9 @@
  * the fixed budgets. A stored 0.1 profile is still read and checked under its
  * own schema; it is never converted and never current.
  *
- * The profile is separate from every existing manifest and configuration:
- * nothing that exists records or checks it, and no existing digest changes.
+ * The manifests and configurations of ingest and path runs do not name a
+ * profile, because those runs compute nothing by fragments; a condition run
+ * (`application/condition-run.ts`) names it in its manifest.
  * A profile that does not parse, or whose digest is not the one expected, is
  * `invalid`; nothing is computed under it.
  */

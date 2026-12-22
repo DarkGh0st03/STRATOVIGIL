@@ -96,7 +96,38 @@ environment binding. It holds no label, expectation or score.
 These are statements of identity. An unsupported condition or an undetermined
 residual is a result, bound like any other.
 
-## 4. Verification
+## 4. The profile in an execution manifest
+
+`ingest`, `validate` and `verify` compute nothing by fragments: the pinned
+evaluator decides their conditions. Their manifests name no profile, keep
+their schemas, and their stored runs keep their ids and digests.
+
+A condition run (`stratovigil.condition-run-manifest/v0.1`) computes the
+partition and the residuals of stored policies at one request of a verified
+environment. The environment comes from the derivation verifier and the
+policies from the store.
+
+| Place | What it holds |
+| --- | --- |
+| semantic part of the manifest | schema and digest of the profile |
+| configuration | the whole profile, its digest, the request, the key map, the versions |
+| outputs | the profile, the result, the binding of the result |
+
+Any change of a version, budget, domain or assumption of the profile therefore
+changes the configuration digest and the semantic digest of the run. The
+outcome is `complete` or `incomplete`; it says nothing about authorization.
+
+| Check of a stored run | Meaning |
+| --- | --- |
+| `verified` | one profile everywhere, every digest agrees, and computing the run again gives the same bytes |
+| `intact-not-current` | the same, except that the profile or the versions are not those of this build, so nothing was computed |
+| `profile-mismatch` | the run is intact, under another profile than the one the caller expects |
+| `inconsistent`, `insufficient-evidence`, `unsupported`, `bounds` | the run or one of its inputs does not hold, is missing, has a version that is not read, or is too large |
+
+The check uses the code of the run. It shows integrity and reproducibility; it
+is not an independent verification.
+
+## 5. Verification
 
 - Applicability is compared with an oracle over every state of two keys.
   Removing what is known of a key leaves the conclusion as it was or turns it
@@ -106,8 +137,13 @@ residual is a result, bound like any other.
 - Every component of the environment binding is changed in turn; the check
   names exactly that component.
 
-## 5. Not done
+- Each part of a stored condition run is replaced and the manifest sealed
+  again; the check names the part. A forged result with a binding made for it
+  is found by computing the run again.
 
-Run manifests do not record a profile. Residuals are not attributed to
+## 6. Not done
+
+No command starts a condition run, and a run does not name a transition
+history. No benchmark configuration names a profile yet. Residuals are not attributed to
 classes, not combined across statements or policies, and not followed along a
 path.

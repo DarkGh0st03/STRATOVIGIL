@@ -9,8 +9,10 @@
  * last, after every referenced object has been verified in the store.
  */
 import { z } from 'zod';
+import { ConditionRunManifest } from './condition-run.js';
 import { CanonicalRef, RawRef } from './refs.js';
 import { NameValue, Sha256Hex } from './primitives.js';
+import { RunExecution } from './run-execution.js';
 
 export const RUN_MANIFEST_SCHEMA = 'stratovigil.run-manifest/v0.1';
 
@@ -24,15 +26,6 @@ export const RunSemantic = z.strictObject({
   /** Run-level outcome of ingestion; never an authorisation verdict. */
   outcome: z.enum(['snapshot-published', 'snapshot-published-with-gaps']),
   validityGates: z.array(z.strictObject({ gate: z.string(), status: z.literal('not-run'), note: z.string() })),
-});
-
-export const RunExecution = z.strictObject({
-  startedAt: z.string(),
-  finishedAt: z.string(),
-  durationMs: z.number().min(0),
-  node: z.string(),
-  platform: z.string(),
-  peakRssBytes: z.number().int().min(0),
 });
 
 export const RunManifest = z.strictObject({
@@ -76,11 +69,10 @@ export const PathRunManifest = z.strictObject({
 });
 
 /** Any published run manifest. */
-export const AnyRunManifest = z.union([RunManifest, PathRunManifest]);
+export const AnyRunManifest = z.union([RunManifest, PathRunManifest, ConditionRunManifest]);
 
 export type RunSemantic = z.infer<typeof RunSemantic>;
 export type PathRunSemantic = z.infer<typeof PathRunSemantic>;
 export type PathRunManifest = z.infer<typeof PathRunManifest>;
 export type AnyRunManifest = z.infer<typeof AnyRunManifest>;
-export type RunExecution = z.infer<typeof RunExecution>;
 export type RunManifest = z.infer<typeof RunManifest>;
