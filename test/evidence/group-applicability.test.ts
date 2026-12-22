@@ -31,6 +31,7 @@ interface Case {
   readonly henryGroups?: readonly { arn: string; groupId: string }[] | null;
   readonly henryGroupsTruncated?: boolean;
   readonly opsManagedTruncated?: boolean;
+  readonly devManagedTruncated?: boolean;
   readonly opsInlineListing?: boolean;
   readonly listingAt?: string;
   readonly opsDescribedAt?: string;
@@ -55,7 +56,7 @@ function world(c: Case = {}): World {
     w.inlinePolicy(G('ops'), 'read', w.doc('read.json', DOC), { groupId: gid(1), at });
   }
   w.managedListing(G('ops'), [P('ReadOnly')], { groupId: gid(1), at, truncated: c.opsManagedTruncated ?? false });
-  w.managedListing(G('dev'), [P('Admin')], { groupId: gid(2), at });
+  w.managedListing(G('dev'), [P('Admin')], { groupId: gid(2), at, truncated: c.devManagedTruncated ?? false });
   w.inlineListing(G('dev'), [], { groupId: gid(2), at });
   return w;
 }
@@ -105,6 +106,26 @@ describe('a complete access review', () => {
     expect(g.membership.views.groupSide.query).toEqual({ observedBy: 'group-membership', group: OPS, user: HENRY });
   });
 
+  it('a membership one direction observes, with nothing from the other, is a membership', () => {
+    const r = assess(world({ henryGroups: null }));
+    const g = groupOf(r, OPS);
+    expect([g.membership.finding, g.membership.views.groupSide.status, g.membership.views.userSide.status]).toEqual(['member', 'present', 'unknown']);
+    expect(r.applicable.map((a) => a.group)).toEqual([OPS, OPS]);
+    // Only the user-side inventory is open.
+    expect(kinds(r)).toEqual(['user-groups-open']);
+  });
+
+  it('an unlisted policy reported not found is not a policy of the group', () => {
+    const w = world();
+    w.inlinePolicy(G('ops'), 'gone', null, { groupId: gid(1), at: T.listing, outcome: 'not-found' });
+    const r = assess(w);
+    expect(groupOf(r, OPS).policies.map((p) => [p.slotClass, p.status, p.applicability])).toEqual([
+      ['group-inline-policy', 'present', 'applies'],
+      ['group-managed-attachment', 'present', 'applies'],
+    ]);
+    expect(r.applicableSet).toBe('complete');
+  });
+
   it('is the same on a second run', () => {
     expect(assess(world())).toEqual(assess(world()));
   });
@@ -136,6 +157,28 @@ describe('incomplete evidence is never a negative', () => {
     expect(noInline.incomplete).toContainEqual(expect.objectContaining({ kind: 'policy-inventory-open', group: OPS, slotClass: 'group-inline-policy' }));
     // dev is not a member: its inventories do not make the set incomplete.
     expect(noInline.incomplete.some((i) => 'group' in i && i.group === DEV)).toBe(false);
+  });
+
+  it('a policy of a member group that is listed and not found is indeterminate, never applied', () => {
+    const w = world({ opsInlineListing: false });
+    w.inlineListing(G('ops'), ['read', 'x'], { groupId: gid(1), at: T.listing });
+    w.inlinePolicy(G('ops'), 'read', w.doc('read.json', DOC), { groupId: gid(1), at: T.listing });
+    w.inlinePolicy(G('ops'), 'x', null, { groupId: gid(1), at: T.listing, outcome: 'not-found' });
+    const r = assess(w);
+    expect(finding(r, OPS)).toEqual(['member', null]);
+    const x = groupOf(r, OPS).policies.find((p) => p.slotKey.by === 'name' && p.slotKey.name === 'x');
+    expect([x?.status, x?.applicability]).toEqual(['conflicting', 'indeterminate']);
+    expect(r.applicable.some((a) => a.slotKey.by === 'name' && a.slotKey.name === 'x')).toBe(false);
+    expect(r.incomplete).toContainEqual({ kind: 'policy-indeterminate', group: OPS, slotClass: 'group-inline-policy', slotKey: { by: 'name', name: 'x' }, status: 'conflicting' });
+    expect(r.applicableSet).toBe('incomplete');
+  });
+
+  it('an open policy inventory of a group the user is not a member of leaves the set complete', () => {
+    const r = assess(world({ devManagedTruncated: true }));
+    expect(finding(r, DEV)).toEqual(['not-member', null]);
+    expect(groupOf(r, DEV).inventories.find((i) => i.slotClass === 'group-managed-attachment')?.knowledge).toBe('open');
+    expect(r.incomplete).toEqual([]);
+    expect(r.applicableSet).toBe('complete');
   });
 
   it('stale listings are not evidence of membership or of its absence', () => {
@@ -191,9 +234,22 @@ describe('identity of the parties', () => {
     if (!b.ok || !f.ok) throw new Error('setup');
     for (const user of [OPS, 'henry', 'unresolved:aws:group:arn:aws:iam::111111111111:group/ops#unpinned']) {
       const r = assessGroupPolicyApplicability(output, b.value, f.value.assessment, { user });
-      expect(r.ok ? [] : r.issues.map((i) => i.code)).toEqual(['malformed']);
+      expect(r.ok ? [] : r.issues.map((i) => [i.code, i.pointer])).toEqual([['malformed', '/query/user']]);
     }
     expect(assessGroupPolicyApplicability({ ...output }, b.value, f.value.assessment, { user: HENRY }).ok).toBe(false);
+  });
+
+  it('refuses the key of a group even when the output knows no group', () => {
+    const w = new World();
+    w.user(U('henry'), uid(3), { at: T.first });
+    w.userGroups(U('henry'), [], { userId: uid(3), at: T.listing });
+    const { output, evidence } = adapted(w);
+    const b = bindGroupMembershipEvidence(output, evidence);
+    const f = assessAdapterFreshness(output, policyDoc({ asOf: AS_OF, defaultMaxAgeSeconds: 7 * 86_400 }));
+    if (!b.ok || !f.ok) throw new Error('setup');
+    expect(assess(w).groups).toEqual([]);
+    const r = assessGroupPolicyApplicability(output, b.value, f.value.assessment, { user: OPS });
+    expect(r.ok ? [] : r.issues.map((i) => [i.code, i.pointer])).toEqual([['malformed', '/query/user']]);
   });
 });
 
@@ -205,6 +261,20 @@ describe('contradictory evidence', () => {
     expect(groupOf(r, OPS).policies.map((p) => p.applicability)).toEqual(['indeterminate', 'indeterminate']);
     expect(r.applicable).toEqual([]);
     expect(r.applicableSet).toBe('incomplete');
+  });
+});
+
+describe('contradictions of other users', () => {
+  it('a contradiction about another member of the group leaves the membership of the user as it is', () => {
+    const w = world();
+    w.user(U('alice'), uid(4), { at: T.first });
+    w.members(G('ops'), [OPS_MEMBER, { arn: U('alice'), userId: uid(4) }], { groupId: gid(1), at: T.listing });
+    w.userGroups(U('alice'), [], { userId: uid(4), at: T.listing });
+    const r = assess(w);
+    expect(finding(r, OPS)).toEqual(['member', null]);
+    expect(groupOf(r, OPS).membership.contradicted).toBe(false);
+    // alice is contradicted in ops.
+    expect(finding(assess(w, userId('alice', 4)), OPS)).toEqual(['indeterminate', 'membership-contradicted']);
   });
 });
 
