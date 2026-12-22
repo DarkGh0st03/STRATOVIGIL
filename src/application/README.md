@@ -33,3 +33,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Classification of a supplied request:** `request-classification.ts`, `classifySuppliedRequest` and `exposeClassification` (the claim of the engine, its independent verification, and the outcome, which is UNKNOWN unless the claim is VERIFIED for the present inputs). No CLI command. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
 
 **Classification of a supplied history:** `history-classification.ts`, `classifySuppliedHistory` and `exposeHistoryClassification` (one supplied request for each step of a stored history whose verification is required again; the outcome is UNKNOWN unless the claim is VERIFIED). See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
+
+**Uncertainty reports:** `uncertainty.ts`, `requestUncertainty` and `historyUncertainty` (every reason of an exposed classification with its class, source and step, and the bounds that were reached). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.

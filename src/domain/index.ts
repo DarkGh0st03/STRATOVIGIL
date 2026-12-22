@@ -30,3 +30,4 @@ export * from './supplied-history.js';
 export * from './condition-region-proof.js';
 export * from './request-classification.js';
 export * from './history-classification.js';
+export * from './uncertainty.js';

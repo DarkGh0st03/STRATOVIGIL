@@ -142,3 +142,5 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [HISTORY_CLASSIFICATION_MODEL.md](phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md):
   classification of the supplied requests of a supplied history, each in the
   state before its own step.
+- [UNCERTAINTY_MODEL.md](phase-08/m4c/UNCERTAINTY_MODEL.md):
+  why a classification has no stronger outcome, and what bounds leave out.

@@ -31,3 +31,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **M4c request classification (contracts v0.1):** `condition-region-proof.ts` (the regions of condition keys) and `request-classification.ts` (declared key domains, the classification, its verification record and the exposed outcomes). Authorization is `not-established` in all of them. See `docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md`.
 
 **M4c history classification (contracts v0.1):** `history-classification.ts` (positional requests, written documents, the classification, its verification record, and the form of a projected slot and session). See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
+
+**M4c uncertainty (contract v0.1):** `uncertainty.ts` (the classes, the table of codes and the report). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.
