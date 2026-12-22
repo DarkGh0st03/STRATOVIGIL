@@ -4,3 +4,4 @@ export * from './registry.js';
 export * from './catalog.js';
 export * from './condition-keys.js';
 export * from './assume-role.js';
+export * from './operations.js';

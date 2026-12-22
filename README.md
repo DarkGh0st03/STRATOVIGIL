@@ -43,7 +43,10 @@ output.
   reports unidentified effects as unknown
   ([ABSTRACT_TRANSITION_MODEL.md](docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md)),
   joined read-only in an assessment of stored transitions
-  ([TRANSITION_ASSESSMENT_MODEL.md](docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md)).
+  ([TRANSITION_ASSESSMENT_MODEL.md](docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md)),
+  and a checker of supplied operation claims against a versioned catalog of
+  documented IAM operation effects
+  ([OPERATIONAL_TRANSITION_MODEL.md](docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

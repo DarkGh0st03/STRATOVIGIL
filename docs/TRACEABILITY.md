@@ -70,6 +70,7 @@ separate commit after it.
 | `evidence/f90488a1f1b298b19748bc54834b64a479f27765/` | final source commit of abstract variable environments: classes, persistent choices, scopes, domains and validation by replay | evidence of that change |
 | `evidence/6e3f2be25412d46886f46c62aa839ac5dcf4b864/` | final source commit of the derivation manifest and verifier of variable environments, and of the summary of what stays unresolved | evidence of that change |
 | `evidence/6440d44e1831a296cb6b015eeb261e777e7e9379/` | final source commit of the checker of supplied abstract transitions | evidence of that change |
+| `evidence/70bc4da6d5c5859a42895ae5523eed3c09d58cad/` | final source commit of the read-only assessment of stored transitions | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

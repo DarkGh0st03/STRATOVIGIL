@@ -101,3 +101,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   read-only assessment of a stored transition against an environment whose
   derivation is verified from the store; every unknown is kept, and the
   conclusion speaks of a modelled change only.
+- [OPERATIONAL_TRANSITION_MODEL.md](phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md):
+  operation catalog 0.1.0 (twelve documented IAM operations on M1 policy
+  slots) and the checker of supplied operation claims; unsupported operations,
+  unestablished targets and unidentified effects stay unknown or unsupported.
