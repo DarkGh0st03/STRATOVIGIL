@@ -52,7 +52,10 @@ output.
   ([OPERATIONAL_TRANSITION_MODEL.md](docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md)),
   and a checker of supplied transition histories: bindings between steps,
   principal and session, and persistent session constraints
-  ([TRANSITION_HISTORY_MODEL.md](docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md)).
+  ([TRANSITION_HISTORY_MODEL.md](docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md)),
+  recorded by the engine and reconstructed by an independent verifier, with a
+  history exposed as modelled only when the verification succeeds
+  ([HISTORY_VERIFICATION_MODEL.md](docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md)).
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors

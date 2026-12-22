@@ -19,3 +19,4 @@ export { evaluateRequest, type EvaluateRequestInput, type EvaluationOutcome } fr
 export { PATH_ENGINE_VERSION, canonicalRefOf, validatePath, type PathArtefacts, type PathBindings, type ValidatePathInput } from './path-engine.js';
 export { OPERATION_INTERPRETER_VERSION, checkOperationClaim, readOperationClaim, type OperationContext, type OperationOutcome, type OperationResult, type OperationUnknownReason } from './operational-transition.js';
 export { TRANSITION_HISTORY_CHECKER_VERSION, checkTransitionHistory, readTransitionHistory, type ConstraintViolation, type HistoryOutcome, type HistoryPrincipal, type HistoryResult, type HistoryStepSummary, type HistoryUnknownReason } from './transition-history.js';
+export { TRANSITION_RECORD_VERSION, recordTransitionHistory } from './transition-record.js';

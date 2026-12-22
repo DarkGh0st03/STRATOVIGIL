@@ -21,3 +21,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Stored transition assessment (v0.1.0):** `transition-integration.ts`, `assessStoredTransition` (read-only: verifies the derivation of an environment, reads a stored transition and checks it against the support rebuilt from the store, and reports the outcome with every unknown kept). Its conclusion speaks of a modelled change only. Not used by the engine or the verifier. See `docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md`.
 
 **Verified adapter freshness:** `adapter-freshness.ts`, `assessVerifiedAdapterFreshness` (read-only: the freshness assessment of an adapter output whose lineage the existing verifiers confirm against a supplied anchor). No CLI command. See `docs/phase-08/m4a/STATE_FRESHNESS_MODEL.md`.
+
+**Verified transition histories (v0.1.0):** `history-verification.ts`, `assessVerifiedHistory` (records a supplied history with the engine and verifies the record independently; exposed as `modelled` only for a consistent record that is VERIFIED, otherwise `not-established`). No CLI command. See `docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md`.

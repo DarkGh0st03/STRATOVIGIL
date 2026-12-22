@@ -113,3 +113,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   checker of supplied transition histories of operation claims and role
   assumptions: bindings, principal and session, source identity and
   transitive tags as persistent constraints; undocumented cases stay unknown.
+- [HISTORY_VERIFICATION_MODEL.md](phase-08/m4a/HISTORY_VERIFICATION_MODEL.md):
+  engine record of a checked history, its independent reconstruction by the
+  verifier (no engine code imported), and exposure only of a consistent record
+  that is VERIFIED.

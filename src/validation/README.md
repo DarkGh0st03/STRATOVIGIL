@@ -8,6 +8,8 @@
 
 **Transition histories (`transition-history.ts`, version 0.1.0):** `checkTransitionHistory` and `readTransitionHistory` check the structure of a supplied history of operation claims and role assumptions: bindings between steps, the acting principal and session, and the persistent constraints of sessions (source identity, transitive tag keys; session policies unknown). Outcomes `consistent` (hypothetical), `constraint-violated` and `unknown`. No search, extension or authorization. See `docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md`.
 
+**History records (`transition-record.ts`, version 0.1.0):** `recordTransitionHistory` checks a supplied history and writes a canonical record of the conclusion, bound to the history, the environment and the evidence state, with its own digest. The independent verifier reconstructs it. See `docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md`.
+
 **Responsibility:** Semantic path validation engine: request context builder, effective policy resolver, partitions, bounded composer, classifier, proof artefact builder (5.3). Must never be imported by verification, reporting or scoring.
 
 **Planned in:** M2b–M4d.

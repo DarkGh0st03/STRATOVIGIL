@@ -18,6 +18,8 @@
 
 **Seed scope (M3):** single AssumeRole step with a fixed concrete request; identity policies inline only (managed attachments: not established); permissions boundary known-absent only; SCP/RCP via the organisation path; supported context keys only; witness, robust-explicit-deny and required-resource-grant-absent certificates. `complete-filter` and `complete-grant-sources` refutations, and anything else outside the seed, are INCONCLUSIVE, never VERIFIED. See `docs/phase-08/m3/VERIFIER_SUPPORT_MATRIX.md`.
 
+**History records (M4a, `history-verifier.ts`, version 0.1.0):** `verifyTransitionHistoryRecord` reconstructs the conclusion of the engine about a supplied transition history without importing engine code: it walks the steps, reads every operation claim against the catalog, establishes targets and principals, follows the overlay chain and the constraints of sessions, and compares field by field with the record. It shares the domain contracts, foundation, the operation catalog and the abstract transition checker as trusted code. VERIFIED, FAILED, INCONCLUSIVE as above. See `docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md`.
+
 **Planned growth:** M4c, M5.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

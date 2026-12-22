@@ -73,6 +73,7 @@ separate commit after it.
 | `evidence/70bc4da6d5c5859a42895ae5523eed3c09d58cad/` | final source commit of the read-only assessment of stored transitions | evidence of that change |
 | `evidence/ca4320ffdef74552e9e5d03a9a992f0ef5b2e0b2/` | final source commit of the operation catalog and the checker of operation claims | evidence of that change |
 | `evidence/e4b926691d050b83761879f21424d96eae52b42e/` | final source commit of the checker of supplied transition histories | evidence of that change |
+| `evidence/fcedde180183a985cbc614d4d4a0182b39e77094/` | final source commit of the group policy applicability assessment | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this
