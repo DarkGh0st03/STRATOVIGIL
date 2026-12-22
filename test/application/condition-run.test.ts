@@ -163,6 +163,9 @@ describe('a condition run', () => {
   it('is incomplete, and no failure, when a condition is not supported or a budget is reached', async () => {
     const r = await published({ policies: [await store(allow({ StringEqualsIgnoreCase: { k: 'v' } }))] });
     expect([r.outcome, brief(await check(r.runId))]).toEqual(['incomplete', 'verified']);
+    // A block without keys leaves nothing to partition: only the residual says that it was not read.
+    const e = await published({ policies: [await store(allow({ StringEquals: {} }))] });
+    expect([e.partition.partition.completeness, e.outcome, brief(await check(e.runId))]).toEqual(['complete', 'incomplete', 'verified']);
     const b = await published({ limits: { atoms: DEFAULT_ATOM_LIMITS, partitions: { ...DEFAULT_PARTITION_LIMITS, maxRegionsPerKey: 1 } } });
     expect([b.outcome, brief(await check(b.runId))]).toEqual(['incomplete', 'verified']);
   });
@@ -257,6 +260,9 @@ describe('the check of a stored run', () => {
     const m = await manifestOf(first.runId);
     const lying = (answer: Partial<ArtifactStore>) => using((s) => checkConditionRun({ ...answering(s), ...answer }, first.runId).then(brief));
     expect(await using((s) => checkConditionRun(answering(s, new Map([[m.semantic.outputs[1].ref.sha256, enc('{}')]])), first.runId).then(brief))).toBe('inconsistent/result');
+    // A policy that is well formed and is not the one named.
+    const swapped = new Map([[base.policies[0]?.sha256 ?? '', enc(JSON.stringify(allow({ StringEquals: { k: 'w' } })))]]);
+    expect(brief(await using((s) => runConditions({ store: answering(s, swapped), ...base })))).toBe('inconsistent/policy');
     expect(await lying({ readRun: (runId) => Promise.resolve({ ok: true, value: { runId, manifest: { ...m, execution: { ...m.execution, node: 'x' } } } }) })).toBe('inconsistent/manifest');
     const wrong = { ...m, semanticDigest: 'a'.repeat(64) };
     expect(await using((s) => checkConditionRun({ ...answering(s), readRun: (runId) => Promise.resolve({ ok: true, value: { runId, manifest: wrong } }) }, digest(wrong)).then(brief))).toBe('inconsistent/manifest');

@@ -248,7 +248,8 @@ export function checkConditionRun(store: ArtifactStore, runId: string, expectedP
     if (!isCurrentProfile(stored.profile) || !same(semantic.versions, conditionRunVersions())) return { status: 'intact-not-current' as const, ...checked };
     const [derivation, ...policies] = semantic.inputs;
     const again = await compute(store, derivation.ref, policies.map((p) => p.ref), config, stored.profile as FragmentProfile);
-    if (!same(refOf(again.result), resultOut.ref) || !same(refOf(again.record), bindingOut.ref) || again.outcome !== semantic.outcome) return fail('inconsistent', 'not-reproduced', 'computing the run again gives another result');
+    // The record holds the digest of the result, and the stored result was checked against the stored record above.
+    if (!same(refOf(again.record), bindingOut.ref) || again.outcome !== semantic.outcome) return fail('inconsistent', 'not-reproduced', 'computing the run again gives another result');
     return { status: 'verified' as const, ...checked };
   });
 }
