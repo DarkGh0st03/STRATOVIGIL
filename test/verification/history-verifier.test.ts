@@ -147,7 +147,7 @@ describe('an edited record FAILS', () => {
     expect(status(reseal(honest, (r) => { set(r, ['m1StateDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['historyDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['versions', 'catalog'], '0.2.0'); }), straight())).toBe('FAILED');
-    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.3.0'); }), straight())).toBe('FAILED');
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.4.0'); }), straight())).toBe('FAILED');
   });
 
   it('when uncertainty is omitted: an unknown or violated history recorded as consistent', () => {
@@ -290,7 +290,9 @@ describe('the evidence state and the starting overlay of a history are those of 
 
   it('a record of the earlier checker is INCONCLUSIVE, an unknown checker FAILS', () => {
     const honest = recordTransitionHistory(straight(), CTX);
-    expect(honest.versions.checker).toBe('0.2.0');
+    expect(honest.versions.checker).toBe('0.3.0');
+    // Over validated evidence checker 0.2.0 concluded the same: its records are still reconstructed.
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.2.0'); }), straight())).toBe('VERIFIED');
     const earlier = verify(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.1.0'); }), straight());
     expect(earlier.status).toBe('INCONCLUSIVE');
     expect(earlier.checks.find((c) => c.id === 'binding:versions')?.status).toBe('inconclusive');
@@ -318,6 +320,10 @@ describe('missing or unreadable evidence is INCONCLUSIVE, never VERIFIED', () =>
   it('an environment, support or M1 output not validated by its module', () => {
     expect(status(honest, h, { ...CTX, environment: { ...CTX.environment } })).toBe('INCONCLUSIVE');
     expect(status(honest, h, { ...CTX, m1: { ...CTX.m1 } })).toBe('INCONCLUSIVE');
+    const assumed = historyDoc([assumeStep('s1', LONG_TERM(BOB))]);
+    for (const support of [{ ...HW.support, state: { ...HW.state } }, { ...HW.support, assessment: { ...HW.assessment } }, { ...HW.support, overlays: [] }]) {
+      for (const x of [h, assumed]) expect(status(recordTransitionHistory(x, CTX), x, { ...CTX, support })).toBe('INCONCLUSIVE');
+    }
   });
   it('a failure is never hidden by missing evidence: FAILED, not INCONCLUSIVE', () => {
     const edited = { ...clone(honest), recordDigest: 'f'.repeat(64) };

@@ -291,9 +291,22 @@ describe('form and bounds', () => {
     expect(codes(readTransitionHistory(new Uint8Array(TRANSITION_HISTORY_LIMITS.maxSerializedBytes + 1).fill(32), CTX))).toEqual(['bounds']);
   });
 
+  it('refuse evidence its modules did not validate, also when no step reads it (checker 0.3.0)', () => {
+    const assumed = historyDoc([assumeStep('s1', LONG_TERM(BOB))]);
+    expect(check(assumed, CTX).ok).toBe(true);
+    for (const context of [
+      { ...CTX, m1: { ...M1 } },
+      { ...CTX, support: { ...HW.support, state: { ...HW.state } } },
+      { ...CTX, support: { ...HW.support, assessment: { ...HW.assessment } } },
+      { ...CTX, support: { ...HW.support, overlays: [] } },
+      { ...CTX, support: { ...HW.support, overlays: HW.support.overlays.slice(0, 1) } },
+      { ...CTX, support: { ...HW.support, overlays: HW.support.overlays.map((o) => ({ ...o })) } },
+    ]) for (const h of [assumed, straight()]) expect(codes(check(h, context))).toEqual(['unvalidated-support']);
+    // An assessment is optional: nothing here reads one.
+    expect(check(assumed, { ...CTX, support: { ...HW.support, assessment: null } }).ok).toBe(true);
+  });
+
   it('refuse support that is not the environment of the claims', () => {
-    const other = { ...CTX, m1: { ...M1 } };
-    expect(codes(check(straight(), other))).toEqual(['claim-invalid']);
     // An environment with the right digest that its module did not validate is refused before any step.
     expect(codes(check(straight(), { ...CTX, environment: { ...HENV } }))).toEqual(['pre-mismatch']);
     expect(HENV.environmentDigest).toMatch(/^[0-9a-f]{64}$/);

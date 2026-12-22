@@ -174,6 +174,21 @@ function checkSupport(support: EnvironmentSupport, root: EnvironmentRoot): Varia
   return { ok: true, value: support };
 }
 
+/**
+ * Whether `support` is what the readings of a validated environment need: the
+ * validated evidence state it is based on, every overlay it names, validated
+ * and over that state (its digest fixes its parent and generation), and,
+ * when there is one, an assessment computed for that
+ * state. For a consumer that may read nothing from the environment.
+ */
+export function checkEnvironmentSupport(env: VariableEnvironment, support: EnvironmentSupport): VariableEnvironmentResult<EnvironmentSupport> {
+  if (!isValidatedVariableEnvironment(env)) return refuse('unvalidated-environment', '', 'the environment was not built or validated by this module');
+  const s = checkSupport(support, env.root);
+  if (!s.ok) return s;
+  const missing = [env.root.overlay, ...env.steps.map((x) => x.overlay)].find((p) => overlayIn(support, p.overlayDigest) === null);
+  return missing === undefined ? s : refuse('support-missing', '/support/overlays', `overlay ${missing.overlayDigest} of the environment is not supplied`);
+}
+
 const overlayIn = (support: EnvironmentSupport, digest: string): StateOverlay | null => support.overlays.find((o) => o.overlayDigest === digest) ?? null;
 
 /** The overlay object, when supplied, must sit where the point says. */

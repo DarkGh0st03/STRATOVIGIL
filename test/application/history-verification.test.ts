@@ -33,9 +33,11 @@ describe('exposure', () => {
     expect([u.exposed, u.record.conclusion.outcome, u.verification.status]).toEqual(['not-established', 'unknown', 'VERIFIED']);
   });
 
-  it('exposes nothing when the evidence was not validated, even for a consistent record', () => {
-    const v = assessVerifiedHistory(straight(), { ...CTX, m1: { ...CTX.m1 } });
-    expect(v.exposed).toBe('not-established');
-    expect(v.verification.status).toBe('INCONCLUSIVE');
+  it('exposes nothing when the evidence was not validated, and the engine refuses it too', () => {
+    for (const h of [straight(), historyDoc([assumeStep('s1', LONG_TERM(BOB))])]) {
+      const v = assessVerifiedHistory(h, { ...CTX, m1: { ...CTX.m1 } });
+      expect(v.record.conclusion).toEqual({ outcome: 'refused', codes: ['unvalidated-support'] });
+      expect([v.exposed, v.verification.status]).toEqual(['not-established', 'INCONCLUSIVE']);
+    }
   });
 });

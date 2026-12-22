@@ -9,7 +9,9 @@
  * - **Bindings.** The history starts at an overlay the environment names
  *   (its root overlay or the overlay of one of its requests), and its
  *   identities are read from an M1 adapter output over the evidence state of
- *   the environment, with or without operations (checker 0.2.0). The first
+ *   the environment, with or without operations (checker 0.2.0). The adapter
+ *   output and the support of the environment must have been validated by
+ *   their modules, also when no step reads them (checker 0.3.0). The first
  *   operation starts from the overlay the history names; every later operation starts from the post-state of the operation
  *   before it. A substituted, reordered or dropped step breaks a binding.
  *   Requests follow: the environment opens a request over the overlay of the
@@ -32,7 +34,8 @@
  * A step whose outcome is not established (an unknown or unsupported
  * operation, a target that is not established) stops the check: later steps
  * cannot be bound to a state that is not known. `consistent` is a statement
- * about structure only. It never says that the history is authorized,
+ * about structure only, by the engine alone: a consumer that needs a
+ * verified history asks the independent verifier. It never says that the history is authorized,
  * possible or executed. Pure and deterministic.
  * See docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md.
  */
@@ -46,12 +49,12 @@ import {
   type TransitionHistoryIssue,
   type TransitionHistoryIssueCode,
 } from '../domain/index.js';
-import { isValidatedVariableEnvironment } from '../evidence/index.js';
+import { checkEnvironmentSupport, isValidatedM1AdapterOutput, isValidatedVariableEnvironment } from '../evidence/index.js';
 import { canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, type OperationSource, type UndischargedPrecondition } from '../transitions/index.js';
 import { checkOperationClaim, type OperationContext, type OperationUnknownReason } from './operational-transition.js';
 
-export const TRANSITION_HISTORY_CHECKER_VERSION = '0.2.0';
+export const TRANSITION_HISTORY_CHECKER_VERSION = '0.3.0';
 
 const L = TRANSITION_HISTORY_LIMITS;
 
@@ -181,6 +184,9 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   // 2. The environment and the initial principal.
   if (h.pre.environmentDigest !== context.environment.environmentDigest) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the environment is not the claimed one'));
   if (!isValidatedVariableEnvironment(context.environment)) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the environment was not built or validated by its module'));
+  if (!isValidatedM1AdapterOutput(context.m1)) return refuse(issue('unvalidated-support', '/context/m1', 'the M1 adapter output was not built or validated by its module'));
+  const support = checkEnvironmentSupport(context.environment, context.support);
+  if (!support.ok) return refuse(issue('unvalidated-support', '/context/support', `${support.issues[0]?.code ?? ''}: ${support.issues[0]?.message ?? ''}`));
   const { root } = context.environment;
   if (context.m1.state.stateDigest !== root.base.stateDigest) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the M1 adapter output is not over the evidence state of the environment'));
   if (h.pre.overlayDigest !== root.overlay.overlayDigest && !context.environment.steps.some((x) => x.overlay.overlayDigest === h.pre.overlayDigest)) return refuse(issue('pre-mismatch', '/pre/overlayDigest', 'the history does not start at an overlay of the environment'));

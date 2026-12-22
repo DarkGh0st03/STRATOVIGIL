@@ -37,7 +37,7 @@ import {
 } from '../domain/index.js';
 import { PRODUCT_NAME, PRODUCT_VERSION, canonicalBytes, decodeJson, sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore, StoreError } from '../ports/index.js';
-import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, bindConditionResult, checkConditionBinding, checkFragmentProfile, fragmentProfile, fragmentProfileDigest, isCurrentProfile, partitionEnvironment, type AtomLimits, type EnvironmentPartition, type FragmentProfile, type KeyMapping, type PartitionLimits } from '../validation/index.js';
+import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, bindConditionResult, checkConditionBinding, checkFragmentProfile, fragmentProfile, fragmentProfileDigest, isCurrentProfile, normalizeKey, partitionEnvironment, type AtomLimits, type EnvironmentPartition, type FragmentProfile, type KeyMapping, type PartitionLimits } from '../validation/index.js';
 import { ENVIRONMENT_DERIVATION_VERIFIER_VERSION, verifyEnvironmentWithSupport } from './environment-derivation.js';
 import { execution } from './path-common.js';
 
@@ -185,7 +185,7 @@ export function runConditions(request: ConditionRunRequest): Promise<{ readonly 
     const parsed = ConditionRunConfiguration.safeParse({
       schema: CONDITION_RUN_CONFIG_SCHEMA,
       request: request.request,
-      keys: request.keys.map((k) => ({ ...k, key: k.key.toLowerCase() })).sort((a, b) => (a.key < b.key ? -1 : 1)),
+      keys: request.keys.map((k) => ({ ...k, key: normalizeKey(k.key) })).sort((a, b) => (a.key < b.key ? -1 : 1)),
       allowUnavailableDocuments: request.allowUnavailableDocuments ?? false,
       versions,
       profile,

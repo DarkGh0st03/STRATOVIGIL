@@ -34,6 +34,7 @@ export { FRAGMENT_PROFILE_SCHEMA };
  * stated in the public model; a change of any of them is a change of meaning.
  */
 export const FRAGMENT_ASSUMPTIONS: readonly string[] = Object.freeze([
+  'condition keys: ASCII letters compared without case; a key with any other letter unsupported',
   'absent-key: false, except negated operators (true) and IfExists (true)',
   'null: true means absent, false means present',
   'bool: values true and false only',

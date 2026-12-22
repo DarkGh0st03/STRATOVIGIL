@@ -234,6 +234,19 @@ export function bindGroupMembershipEvidence(output: GroupOverlayAdapterOutput, e
   return { ok: true, value: bound };
 }
 
+function boundTimes(output: GroupOverlayAdapterOutput, evidence: GroupMembershipEvidence): StateFreshnessResult<Times> {
+  const times = BOUND.get(evidence);
+  if (times === undefined) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was not bound by bindGroupMembershipEvidence' }] };
+  if (evidence.artifactDigest !== output.artifactDigest) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was bound to another adapter output' }] };
+  return { ok: true, value: times };
+}
+
+/** Whether `evidence` was bound by `bindGroupMembershipEvidence` to exactly this output: for a reader that may ask no membership at all. */
+export function checkGroupMembershipEvidence(output: GroupOverlayAdapterOutput, evidence: GroupMembershipEvidence): StateFreshnessResult<GroupMembershipEvidence> {
+  const bound = boundTimes(output, evidence);
+  return bound.ok ? { ok: true, value: evidence } : bound;
+}
+
 /** How the evidence places one party with respect to the first observation of a listing. */
 function partyTiming(times: Times, key: string, listingAt: At | null): { readonly timing: MembershipPartyTiming; readonly reason: MembershipTimingReason | null } {
   const party = times.parties.get(key);
@@ -258,9 +271,9 @@ function partyTiming(times: Times, key: string, listingAt: At | null): { readonl
 export function viewGroupMembershipAt(output: GroupOverlayAdapterOutput, evidence: GroupMembershipEvidence, assessment: StateFreshnessAssessment, query: unknown): StateFreshnessResult<GroupMembershipViewAt> {
   const a = asked(output, query);
   if (!a.ok) return { ok: false, issues: a.issues.map((i) => ({ code: i.code === 'malformed' || i.code === 'bounds' ? i.code : 'adapter-rejected', pointer: i.pointer, message: i.message })) };
-  const times = BOUND.get(evidence);
-  if (times === undefined) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was not bound by bindGroupMembershipEvidence' }] };
-  if (evidence.artifactDigest !== output.artifactDigest) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '/evidence', message: 'the group evidence was bound to another adapter output' }] };
+  const bound = boundTimes(output, evidence);
+  if (!bound.ok) return bound;
+  const times = bound.value;
   const slot = viewSlotAsOf(output.overlay, output.state, assessment, a.value.slot);
   if (!slot.ok) return slot;
   const base = interpreted(output, a.value, slot.value.current);

@@ -68,6 +68,25 @@ subjects of the environment.
 **Post-states.** A supplied history can be given with one of its operation
 steps. It is checked first and must be `consistent`, and the request must be
 over the overlay after that step. No history is built, extended or searched.
+The check is the engine's own, and the binding says so (`basis:
+structurally-checked`): it is not an independent verification. A consumer that
+needs a verified history uses `partitionVerifiedPostState`, which requires the
+record of the history and its verification and binds both
+([HISTORY_VERIFICATION_MODEL.md](../m4a/HISTORY_VERIFICATION_MODEL.md)).
+
+**Support.** The state, the overlays and the assessment must have been
+validated by their modules, also when no condition reads them.
+
+**The key map is a claim.** That a condition key stands for a subject of the
+environment is said by the caller and established by nothing here. The map is
+bound by its digest, and every reading made through it says `caller-supplied`.
+A wrong map gives a right answer to another question. A consumer may not
+present the map as evidence.
+
+**Condition keys** are compared without case for ASCII letters only. A key
+with any other letter is unsupported (`key-form`): Unicode lower case maps,
+for instance, the Kelvin sign to `k` and would join two keys, so that
+conditions on different keys could seem to contradict each other.
 
 **Binding.** A result carries the digests of the evidence state, environment,
 overlay, request, freshness assessment, profile, policies and key map, and of
@@ -141,7 +160,24 @@ is not an independent verification.
   again; the check names the part. A forged result with a binding made for it
   is found by computing the run again.
 
-## 6. Not done
+## 6. Limits a consumer must handle
+
+- **Correlated keys.** Different keys are read as independent. Two keys mapped
+  to one subject are not known to be equal here: `depends` may stand for
+  states that cannot occur together. `applies` and `does-not-apply` hold for
+  every combination and are not affected.
+- **Domains** are taken as declared. The assumptions a reading rests on are
+  listed with it; nothing here checks them.
+- **Several policies** are read one by one. Their residuals are not combined.
+- **Work** is bounded for each key and each policy, and a condition run bounds
+  the number of policies. There is no bound on the total: it grows with the
+  number of statements (about 35 ms for a statement with three wildcard
+  patterns on one key, on one machine). A consumer over many requests needs a
+  total budget of its own.
+- **Computing a run again** shows that it is intact and reproducible. It is
+  the same code, so it shows nothing about correctness.
+
+## 7. Not done
 
 No command starts a condition run, and a run does not name a transition
 history. No benchmark configuration names a profile yet. Residuals are not attributed to

@@ -30,7 +30,7 @@
  * An incomplete or unsupported key is never read as a region that does not
  * exist. Nothing here evaluates a policy or decides a request.
  */
-import { type Atom, type AtomExtraction } from './atoms.js';
+import { normalizeKey, type Atom, type AtomExtraction } from './atoms.js';
 import { EVERYTHING, FamilyMismatch, complement, contains, fragmentOf, intersect, isEmpty, pointOf, unionSets, witness, type Fragment, type IntervalFamily, type RequestValue, type ValueSet } from './fragment-algebra.js';
 import { MAX_SET_SIZE, splitSets, type SetRegion, type SetStates, type SetValue } from './multivalued.js';
 import { ARN_DOMAIN, AutomatonBudgetExceeded, hasWildcard } from './string-automata.js';
@@ -217,7 +217,7 @@ export function partitionRequest(extractions: readonly AtomExtraction[], context
     for (const a of e.atoms) byKey.set(a.keyNormalized, [...(byKey.get(a.keyNormalized) ?? []), a]);
     for (const u of e.unsupported) {
       if (u.key === null) unattributed.push(`${u.pointer}: ${u.reason}`);
-      else unsupportedByKey.set(u.key.toLowerCase(), [...(unsupportedByKey.get(u.key.toLowerCase()) ?? []), u.reason]);
+      else unsupportedByKey.set(normalizeKey(u.key), [...(unsupportedByKey.get(normalizeKey(u.key)) ?? []), u.reason]);
     }
   }
   const keys = [...new Set([...byKey.keys(), ...unsupportedByKey.keys()])].sort();

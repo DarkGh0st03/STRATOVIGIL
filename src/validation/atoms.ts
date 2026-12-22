@@ -21,6 +21,8 @@
  * - policy variables (`${...}`) in a value, which depend on the request;
  * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
  *   for negated string and ARN operators only;
+ * - a key with a character outside ASCII (version 0.4.0): keys are not case
+ *   sensitive, and the pages do not say how other letters compare;
  * - dates in epoch form (the unit is not stated) and values not of the type
  *   of the operator.
  *
@@ -28,7 +30,7 @@
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
 
-export const ATOM_EXTRACTION_VERSION = '0.3.0';
+export const ATOM_EXTRACTION_VERSION = '0.4.0';
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
@@ -66,6 +68,8 @@ export type UnsupportedReason =
   | 'absent-key-undocumented'
   | 'epoch-date'
   | 'value-type'
+  /** A key with a character outside ASCII. */
+  | 'key-form'
   | 'malformed';
 
 export interface UnsupportedConstruct {
@@ -125,6 +129,13 @@ const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(\/(\d{1,2}))?$/u;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1');
+
+/**
+ * The identity of a condition key: ASCII letters in lower case, everything
+ * else as written. Unicode case mapping is not used: it maps other characters
+ * to ASCII letters (the Kelvin sign to `k`) and would join two keys.
+ */
+export const normalizeKey = (key: string): string => key.replace(/[A-Z]/gu, (c) => c.toLowerCase());
 
 /** The epoch milliseconds of an ISO 8601 date value, or null. A date without a time is midnight UTC. */
 export function parseIsoDate(v: string): number | null {
@@ -248,6 +259,10 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
           reject(list.length > limits.maxValuesPerAtom ? 'value-type' : 'malformed', key, kp);
           continue;
         }
+        if (/[^\x20-\x7e]/u.test(key)) {
+          reject('key-form', key, kp);
+          continue;
+        }
         const texts = list.map((v) => String(v));
         if (quantifier !== null && ifExists) {
           reject('set-operator-ifexists', key, kp);
@@ -272,7 +287,7 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
           reject('value-type', key, kp);
           continue;
         }
-        atoms.push({ pointer: kp, statement: i, effect, operator, base, family: spec.family, negated: spec.negated, ifExists, quantifier, key, keyNormalized: key.toLowerCase(), values: normalized.map((n) => ('value' in n ? n.value : '')) });
+        atoms.push({ pointer: kp, statement: i, effect, operator, base, family: spec.family, negated: spec.negated, ifExists, quantifier, key, keyNormalized: normalizeKey(key), values: normalized.map((n) => ('value' in n ? n.value : '')) });
       }
     }
   }

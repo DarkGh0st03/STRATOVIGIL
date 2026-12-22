@@ -76,6 +76,8 @@ export const TRANSITION_HISTORY_ISSUE_CODES = [
   'unsupported-version',
   /** The environment is not the claimed one, the M1 adapter output is not over its evidence state, or the history does not start at an overlay it names. */
   'pre-mismatch',
+  /** The M1 adapter output, or the support of the environment, is missing or was not built or validated by its module (from checker 0.3.0). */
+  'unvalidated-support',
   'duplicate-step',
   /** A step acts as another principal or session than the current one. */
   'actor-mismatch',

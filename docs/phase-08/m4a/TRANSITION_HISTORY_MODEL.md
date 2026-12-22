@@ -25,7 +25,10 @@ extends, orders or searches one, and it has no notion of a goal.
    Checker 0.1.0 checked both only through the operations of a history, so a
    history of role assumptions alone could name any starting overlay, which
    became its final overlay, and could read identities from the M1 output of
-   another evidence state.
+   another evidence state. From checker 0.3.0, the M1 adapter output, the
+   evidence state, every overlay the environment names and the assessment, if
+   any, must have been validated by their modules, whether or not a step reads
+   them; otherwise the history is refused (`unvalidated-support`).
 3. **Principal and session.** The initial principal is a user of the M1
    adapter output; a role acts only in a session. Every step names the
    principal and session it acts as, which must be the current ones. A role

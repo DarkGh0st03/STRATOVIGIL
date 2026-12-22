@@ -5,8 +5,8 @@
  * slots only; no operation, parameter or effect is modelled.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { SubjectReading as ReadingSchema, VariableView as ViewSchema } from '../../src/domain/index.js';
-import { applyEnvironmentStep, readSubject, viewVariable } from '../../src/evidence/index.js';
+import { SubjectReading as ReadingSchema, VariableView as ViewSchema, type VariableEnvironment } from '../../src/domain/index.js';
+import { applyEnvironmentStep, checkEnvironmentSupport, readSubject, viewVariable, type EnvironmentSupport } from '../../src/evidence/index.js';
 import { A, ABSENT, D, J, U, V, after, brief, codes, created, envWorld, fact, finite, got, idOf, open, opening, read, req, run, step, val } from './environment-world.js';
 import { canonicalDigest } from '../../src/foundation/index.js';
 import { named } from './overlay-world.js';
@@ -266,5 +266,38 @@ describe('views', () => {
 
   it('refuses declarations before any request is open', () => {
     expect(codes(apply(created(w), step(w.o0, { declarations: [D(F1, val(1))] })))).toEqual(['no-request']);
+  });
+});
+
+describe('the support of an environment, for a consumer that may read nothing from it', () => {
+  const W = envWorld();
+  const root = created(W);
+  const longer = after(W, root, opening(W.o0, 'r1'), opening(W.o1, 'r2'));
+  const code = (env: VariableEnvironment, support: EnvironmentSupport): string | null => {
+    const r = checkEnvironmentSupport(env, support);
+    return r.ok ? null : (r.issues[0]?.code ?? '');
+  };
+
+  it('is accepted when everything the environment names is supplied, with or without an assessment', () => {
+    expect(code(longer, W.support)).toBeNull();
+    expect(code(longer, { ...W.support, assessment: null })).toBeNull();
+    expect(code(root, { ...W.support, overlays: [W.o0] })).toBeNull();
+  });
+
+  it('is refused when an overlay of the root or of a step is missing', () => {
+    expect(code(root, { ...W.support, overlays: [] })).toBe('support-missing');
+    expect(code(root, { ...W.support, overlays: [W.o1] })).toBe('support-missing');
+    expect(code(longer, { ...W.support, overlays: [W.o0] })).toBe('support-missing');
+  });
+
+  it('is refused, not thrown at, when it is malformed', () => {
+    expect(code(root, { ...W.support, overlays: null } as never)).toBe('malformed');
+  });
+
+  it('is refused when a part was not validated by its module, and so is the environment', () => {
+    expect(code({ ...root }, W.support)).toBe('unvalidated-environment');
+    expect(code(root, { ...W.support, state: { ...W.state } })).toBe('unvalidated-support');
+    expect(code(root, { ...W.support, overlays: [{ ...W.o0 }] })).toBe('unvalidated-support');
+    expect(code(root, { ...W.support, assessment: { ...W.assessment } })).toBe('unvalidated-support');
   });
 });

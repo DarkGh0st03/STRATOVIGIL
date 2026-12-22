@@ -6,7 +6,7 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, fragmentProfile, fragmentProfileDigest, residualsOf, type KeyContext, type StatementResidual } from '../../src/validation/index.js';
+import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, fragmentProfile, fragmentProfileDigest, normalizeKey, residualsOf, type KeyContext, type StatementResidual } from '../../src/validation/index.js';
 
 type Condition = Record<string, Record<string, unknown>>;
 const LIMITS = { atoms: DEFAULT_ATOM_LIMITS, partitions: DEFAULT_PARTITION_LIMITS };
@@ -120,5 +120,34 @@ describe('missing information', () => {
     for (const p of [null, [], 'x', {}, { Statement: undefined }, { Statement: [1n] }]) expect(residualsOf(p, {})).toEqual({ ok: false, reason: 'malformed-policy' });
     const single = residualsOf({ Statement: { Effect: 'Allow', Condition: HOLDS } }, ctx);
     expect(single.ok && single.residuals.map((x) => [x.pointer, x.applicability])).toEqual([['/Statement', 'applies']]);
+  });
+});
+
+describe('the identity of a condition key', () => {
+  const doc = (condition: unknown) => ({ Statement: [{ Effect: 'Deny', Condition: condition }] });
+  const of = (condition: unknown) => {
+    const r = residualsOf(doc(condition), {});
+    if (!r.ok) throw new Error(r.reason);
+    return r.residuals[0];
+  };
+
+  it('ASCII letters are compared without case: two contrary conditions on one key fail', () => {
+    expect(of({ StringEquals: { 'aws:TOKEN': 'a' }, StringNotEquals: { 'aws:token': 'a' } })?.applicability).toBe('does-not-apply');
+  });
+
+  it('another character that Unicode maps to an ASCII letter does not join two keys', () => {
+    // U+212A (Kelvin sign) becomes `k` in lower case, U+0130 becomes `i` and a combining dot.
+    for (const [odd, plain] of [['aws:to\u212aen', 'aws:token'], ['aws:\u0130d', 'aws:id']] as const) {
+      const r = of({ StringEquals: { [odd]: 'a' }, StringNotEquals: { [plain]: 'a' } });
+      expect(r?.applicability).toBe('undetermined');
+      expect(r?.missing.map((m) => m.reason)).toEqual(['key-form']);
+      expect(r?.keys.map((k) => k.key)).toEqual([plain]);
+    }
+    expect(normalizeKey('AWS:to\u212Aen')).toBe('aws:to\u212Aen');
+  });
+
+  it('a control character or a letter outside ASCII is not a key the pages describe', () => {
+    for (const key of ['k\u0000', 'k\u007f', 'k\u00e9']) expect(of({ StringEquals: { [key]: 'a' } })?.missing.map((m) => m.reason)).toEqual(['key-form']);
+    for (const key of ['s3:ExistingObjectTag/a b', 'k~']) expect(of({ StringEquals: { [key]: 'a' } })?.missing).toEqual([]);
   });
 });

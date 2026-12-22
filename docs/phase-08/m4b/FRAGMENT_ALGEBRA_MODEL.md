@@ -45,7 +45,7 @@ the resource part): that case is `unsupported`, never decided.
 
 `extractAtoms(policy, limits)` returns one atom per statement, operator and
 key, in document order, with the statement index, effect, operator, family,
-negation, `IfExists`, the key in lower case, the normalized values and a JSON
+negation, `IfExists`, the key with ASCII letters in lower case, the normalized values and a JSON
 pointer. Every construct outside the fragment is listed with a reason and
 produces no atom:
 
@@ -60,6 +60,7 @@ produces no atom:
 | `pattern` | extraction 0.1.0 only: any wildcard pattern; from 0.2.0 patterns are atoms |
 | `policy-variable` | a `${...}` value |
 | `absent-key-undocumented` | `NotIpAddress` without `IfExists` or a set operator: its result on an absent key is not documented |
+| `key-form` | from extraction 0.4.0: a key with a character outside printable ASCII; keys are compared without case, and the pages do not say how other letters compare |
 | `epoch-date` | a date given as a number |
 | `value-type` | a value that is not of the family, or too many values |
 | `malformed` | a statement, condition block or value that is not of the policy grammar |

@@ -14,6 +14,20 @@ identity id or `unresolved:` key of a user. Observed evidence only:
 hypothetical writes are not an input. No command uses it, and the access
 review is unchanged.
 
+From version 0.2.0 the binding of the group evidence is checked before
+anything is read. Before, it was checked only while a candidate group was
+read: for an output that knows no group, evidence that was never bound was
+accepted and its date reported.
+
+**Two times.** `analysisAsOf` is the time at which the assessment judged
+freshness; `evidenceAsOf` is the time for which the group evidence was
+normalized. Version 0.1.0 reported the second under the name of the first. The
+result also names the digests of the evidence, the assessment and its policy.
+An assessment at another time is accepted, but identities and inventories were
+judged current at `evidenceAsOf`, so the set is then never `complete`
+(`analysis-time-differs`). To conclude for another time, normalize the
+evidence again for it.
+
 ## 2. Membership evidence and finding
 
 For every group the output knows (the group owners and the groups the
@@ -28,6 +42,21 @@ unchanged and combined:
 | `member` | A view is present |
 | `not-member` | A view is known absent: a complete, current and fresh listing, with both parties identified, current and described no later than the listing |
 | `indeterminate` (`membership-unknown`) | Otherwise |
+
+**Guards no adapter output reaches.** The adapter writes only presences for
+the entries of a membership inventory, and keeps no presence in an inventory
+that is not current. For what it writes, a membership view is therefore never
+conflicting, and a presence against a known absence is always a recorded
+contradiction. The contract of a stored output does not say either thing: an
+output edited and sealed again can hold an absent record for a listed member,
+or a presence in an inventory recorded as not current, and is accepted by
+`validateGroupAdapterOutput`. Both rules of the table are reached that way and
+tested. Rebuilding the output from its evidence (the lineage verifier) finds
+such an edit; this module does not.
+
+The groups the user's listing names are read from its slots alone: the
+contract makes the members of a listing exactly the keys of its slots, and
+allows one listing for each owner and class.
 
 A renamed identity, a listed member without a unique id, a party described
 after the listing, a stale listing and a missing listing never give
@@ -44,7 +73,8 @@ the reason.
 ## 4. Completeness
 
 The set of applicable policies is `complete` only when the user's own group
-inventory is closed at the analysis time, every membership is determinate,
+inventory is closed at the analysis time, that time is the one the evidence
+was normalized for, every membership is determinate,
 and every policy inventory of a group that is not a non-member is closed
 with no indeterminate policy of a member. Otherwise it is `incomplete`, with
 every reason. An incomplete set is never read as a negative.

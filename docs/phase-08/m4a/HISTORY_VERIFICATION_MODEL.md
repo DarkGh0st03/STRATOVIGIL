@@ -47,7 +47,7 @@ environment.
 | --- | --- |
 | `record:structure` | the record does not parse (INCONCLUSIVE) |
 | `record:digest` | the recomputed record digest differs |
-| `evidence:validated` | the environment or the M1 adapter output was not validated by its module (INCONCLUSIVE) |
+| `evidence:validated` | the environment, its support (from 0.3.0) or the M1 adapter output was not validated by its module (INCONCLUSIVE) |
 | `binding:environment`, `binding:evidence-state` | the record names another environment or evidence state |
 | `binding:versions` | the record names versions the verifier does not reconstruct; INCONCLUSIVE when it names the earlier engine (history checker 0.1.0), which the verifier no longer reconstructs |
 | `history:structure` | the history does not parse (INCONCLUSIVE) |
@@ -110,10 +110,24 @@ start at any overlay the environment names, and a record of the earlier
 engine is INCONCLUSIVE rather than FAILED. Records made by the earlier engine
 keep their meaning under the versions they name; they are not rebuilt.
 
-An M1 adapter output that its module did not validate is still refused by
-the engine only at the first operation; a history of role assumptions alone
-is then recorded by the engine, but the verifier is INCONCLUSIVE and nothing
-is exposed.
+## Unvalidated evidence (checker and verifier 0.3.0)
+
+Until 0.2.0 the engine noticed an M1 adapter output, evidence state, overlay
+or freshness assessment that its module had not validated, or an overlay that
+was missing, only when an operation read it. A history of role assumptions
+alone was `consistent`, while the verifier was INCONCLUSIVE for an
+unvalidated M1 output and VERIFIED for unvalidated or missing support.
+
+From 0.3.0 the engine refuses all of it before any step
+(`unvalidated-support`), and the verifier is INCONCLUSIVE. Over validated
+evidence the conclusions did not change, so records of checker 0.2.0 are
+still reconstructed.
+
+A consumer that needs a verified history must ask for one.
+`partitionVerifiedPostState` (`src/application/verified-post-state.ts`) takes
+the record together with the history, runs the verifier, and gives a result
+only for a `consistent` record that is VERIFIED; the result is bound to the
+digest of that record.
 
 ## Not done
 

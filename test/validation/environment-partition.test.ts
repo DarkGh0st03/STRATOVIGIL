@@ -103,7 +103,7 @@ describe('the post-state of a supplied history', () => {
 
   it('is read at the request over the overlay after the step, and bound to history and step', () => {
     const p = got(partitionEnvironment(at(2, 'o1')));
-    expect(p.binding).toMatchObject({ overlayDigest: O[1]?.overlayDigest, stateDigest: M1.state.stateDigest, environmentDigest: HENV.environmentDigest, request: req(HENV, 2), history: { stepId: 'o1', checkerVersion: '0.2.0' } });
+    expect(p.binding).toMatchObject({ overlayDigest: O[1]?.overlayDigest, stateDigest: M1.state.stateDigest, environmentDigest: HENV.environmentDigest, request: req(HENV, 2), history: { stepId: 'o1', checkerVersion: '0.3.0', basis: 'structurally-checked' } });
     expect(p.residuals[0]?.[0]).toMatchObject({ effect: 'Deny', applicability: 'applies' });
     expect(p.authority).toBe('hypothetical');
     // The value is declared at request 2 only.
@@ -203,5 +203,43 @@ describe('the binding', () => {
     // A declaration read from evidence needs the assessment it names.
     const cited = envOf(D(X, val('v'), J.assumption), D(fact('s'), val('v')));
     expect(partitionEnvironment({ ...input(cited, EQ), context: { environment: cited, support: { ...HW.support, assessment: null }, m1: M1 } }).ok).toBe(true);
+  });
+});
+
+describe('what the caller says and what is established', () => {
+  const env = envOf(D(X, val('v')));
+
+  it('every reading names who mapped its key, and an unmapped key maps to nothing', () => {
+    const p = got(partitionEnvironment(input(env, { StringEquals: { K: 'v', other: 'v' } })));
+    expect(p.readings.map((r) => [r.key, r.mapping, r.classification])).toEqual([['k', 'caller-supplied', 'D'], ['other', 'none', 'U']]);
+  });
+
+  it('a key named like a member of every object is a key like any other', () => {
+    const condition = JSON.parse('{"StringEquals":{"__proto__":"v","constructor":"v","K":"v"}}') as unknown;
+    const none = got(partitionEnvironment(input(env, condition)));
+    expect(none.partition.keys.map((k) => [k.key, k.classification])).toEqual([['__proto__', 'U'], ['constructor', 'U'], ['k', 'D']]);
+    expect(none.residuals[0]?.[0]).toMatchObject({ applicability: 'depends', unknownFacts: ['__proto__', 'constructor'] });
+    const mapped = got(partitionEnvironment(input(env, condition, { keys: ['__proto__', 'constructor', 'k'].map((key) => ({ key, valued: 'single' as const, subject: X })) })));
+    expect(mapped.residuals[0]?.[0]?.applicability).toBe('applies');
+    expect(mapped.partition.keys.map((k) => k.classification)).toEqual(['D', 'D', 'D']);
+  });
+
+  it('support that was not validated is refused, also when no condition reads it', () => {
+    const none = input(env, {}, { keys: [] });
+    expect(partitionEnvironment(none).ok).toBe(true);
+    for (const support of [{ ...HW.support, state: { ...HW.state } }, { ...HW.support, overlays: [] }, { ...HW.support, assessment: { ...HW.assessment } }]) {
+      expect(issues(partitionEnvironment({ ...none, context: { ...none.context, support } }))).toEqual(['environment']);
+    }
+  });
+
+  it('an unsupported construct and a condition on one key, in another case, are on one key', () => {
+    const p = got(partitionEnvironment(input(env, { StringEquals: { k: 'v' }, NumericEquals: { K: 'one' } })));
+    expect(p.partition.keys.map((k) => [k.key, k.status])).toEqual([['k', 'unsupported']]);
+  });
+
+  it('one policy that is not fully read leaves the others as they are, and the partition incomplete', () => {
+    const p = got(partitionEnvironment({ ...input(env, EQ), policies: [policy(EQ), policy({ BinaryEquals: { k: 'dg==' } })] }));
+    expect(p.residuals.map((r) => r[0]?.applicability)).toEqual(['applies', 'undetermined']);
+    expect(p.partition.completeness).toBe('unsupported');
   });
 });

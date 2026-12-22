@@ -13,6 +13,10 @@
  * | environmental | V, over the declared domain |
  * | unknown, not mapped, not representable | U, with the reason |
  *
+ * The key map is the caller's claim that a key stands for a subject. It is
+ * bound, and every reading made through it says `caller-supplied`; it is not
+ * evidence, and a consumer may not present it as established.
+ *
  * A domain without a justified completeness bounds nothing. A value that
  * rests on an assumption names it.
  *
@@ -25,16 +29,18 @@
  *
  * **Post-states.** A supplied history is checked first and must be
  * `consistent`; the request must be over the overlay after the named
- * operation. No history is built, extended or searched, and nothing here says
+ * operation. The check is the engine's own (`basis: structurally-checked`),
+ * not an independent verification: `application/verified-post-state.ts` is the
+ * entry point for a consumer that needs a verified history. No history is built, extended or searched, and nothing here says
  * that a request is authorized.
  *
  * Each request is read alone: that one variable holds at two requests is not
  * carried from one partition to another.
  */
 import { VariableSubject, type DomainMember, type SubjectReading, type VariableDomain } from '../domain/index.js';
-import { listRequests, readSubject } from '../evidence/index.js';
+import { checkEnvironmentSupport, listRequests, readSubject } from '../evidence/index.js';
 import { canonicalDigest } from '../foundation/index.js';
-import { DEFAULT_ATOM_LIMITS, extractAtoms, type Atom, type AtomLimits } from './atoms.js';
+import { DEFAULT_ATOM_LIMITS, extractAtoms, normalizeKey, type Atom, type AtomLimits } from './atoms.js';
 import { ENVIRONMENT_PARTITION_VERSION } from './condition-versions.js';
 import { pointOf, unionSets, type Fragment, type ValueSet } from './fragment-algebra.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
@@ -72,7 +78,7 @@ export interface PartitionBinding {
   readonly profileDigest: string;
   readonly policiesDigest: string;
   readonly keyMapDigest: string;
-  readonly history: { readonly historyDigest: string; readonly checkerVersion: string; readonly stepId: string } | null;
+  readonly history: { readonly historyDigest: string; readonly checkerVersion: string; readonly stepId: string; readonly basis: 'structurally-checked' } | null;
 }
 
 export type UnknownContextReason = 'not-mapped' | 'multivalued-not-declarable' | 'domain-not-representable' | 'value-form' | NonNullable<SubjectReading['unknownReason']>;
@@ -81,6 +87,8 @@ export interface ContextReading {
   readonly key: string;
   readonly classification: 'D' | 'A' | 'V' | 'U';
   readonly variableId: string | null;
+  /** Who says that the key stands for the subject it was read from. Nothing here establishes it. */
+  readonly mapping: 'caller-supplied' | 'none';
   readonly unknownReason: UnknownContextReason | null;
   /** The declared assumptions the context of the key rests on. */
   readonly assumptions: readonly string[];
@@ -133,7 +141,7 @@ function bind(input: EnvironmentPartitionInput): Bound {
 
   const keys = new Map<string, VariableSubject | null>();
   for (const m of input.keys) {
-    const key = m.key.toLowerCase();
+    const key = normalizeKey(m.key);
     if (keys.has(key)) return refuse('key-map', `${key} is mapped twice`);
     if (m.valued === 'multi') {
       keys.set(key, null);
@@ -147,6 +155,9 @@ function bind(input: EnvironmentPartitionInput): Bound {
   const policiesDigest = digestOf(input.policies);
   if (policiesDigest === null || keyMapDigest === null) return refuse('policy', 'the policies are not canonicalizable');
 
+  const supported = checkEnvironmentSupport(environment, support);
+  if (!supported.ok) return refuse('environment', supported.issues[0]?.code ?? 'refused');
+
   let history: PartitionBinding['history'] = null;
   if (after !== null) {
     const { m1 } = context;
@@ -157,7 +168,7 @@ function bind(input: EnvironmentPartitionInput): Bound {
     const step = h.value.steps.find((s) => s.stepId === after.stepId);
     if (step?.kind !== 'operation') return refuse('step', 'the step is not an operation of the history');
     if (at.overlay.overlayDigest !== step.postOverlay) return refuse('request-not-after-step', 'the request is not over the overlay after the step');
-    history = { historyDigest: h.value.historyDigest, checkerVersion: TRANSITION_HISTORY_CHECKER_VERSION, stepId: after.stepId };
+    history = { historyDigest: h.value.historyDigest, checkerVersion: TRANSITION_HISTORY_CHECKER_VERSION, stepId: after.stepId, basis: 'structurally-checked' };
   }
   const limits = limitsOf(input);
   return {
@@ -251,8 +262,9 @@ export function partitionEnvironment(input: EnvironmentPartitionInput): Environm
   if (bindingDigest === null) return refuse('environment', 'the binding is not canonicalizable');
   const limits = limitsOf(input);
   const extractions = input.policies.map((p) => extractAtoms(p, limits.atoms));
-  const tested = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [u.key.toLowerCase()]))]));
-  const context: Record<string, KeyContext> = {};
+  const tested = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [normalizeKey(u.key)]))]));
+  // Without a prototype: a key named `__proto__` is a key like any other.
+  const context = Object.create(null) as Record<string, KeyContext>;
   const readings: ContextReading[] = [];
   for (const key of [...tested].sort()) {
     const atoms = extractions.flatMap((e) => e.atoms.filter((a) => a.keyNormalized === key));
@@ -268,7 +280,7 @@ export function partitionEnvironment(input: EnvironmentPartitionInput): Environm
       read = contextOf(r.value, atoms);
     }
     context[key] = read.ctx;
-    readings.push({ key, classification: read.ctx.classification, variableId, unknownReason: read.reason, assumptions: read.assumptions });
+    readings.push({ key, classification: read.ctx.classification, variableId, mapping: subject === undefined ? 'none' : 'caller-supplied', unknownReason: read.reason, assumptions: read.assumptions });
   }
   const residuals: (readonly StatementResidual[])[] = [];
   for (const [i, p] of input.policies.entries()) {

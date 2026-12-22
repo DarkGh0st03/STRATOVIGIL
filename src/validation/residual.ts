@@ -22,7 +22,7 @@
  * A key the context does not give is unknown, never absent.
  */
 import { canonicalDigest } from '../foundation/index.js';
-import { DEFAULT_ATOM_LIMITS, extractAtoms, type AtomLimits } from './atoms.js';
+import { DEFAULT_ATOM_LIMITS, extractAtoms, normalizeKey, type AtomLimits } from './atoms.js';
 import { RESIDUAL_VERSION } from './condition-versions.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import { DEFAULT_PARTITION_LIMITS, partitionRequest, type KeyClassification, type KeyContext, type KeyPartition, type PartitionLimits } from './partitions.js';
@@ -116,7 +116,7 @@ export function residualsOf(policy: unknown, context: Readonly<Record<string, Ke
     const pointer = Array.isArray(raw) ? `/Statement/${String(i)}` : '/Statement';
     const written = isObject(st) ? st['Effect'] : undefined;
     const effect = written === 'Allow' || written === 'Deny' ? written : null;
-    const missing: MissingInformation[] = extraction.unsupported.filter((u) => u.statement === i).map((u) => ({ kind: 'unsupported', pointer: u.pointer, key: u.key === null ? null : u.key.toLowerCase(), reason: u.reason }));
+    const missing: MissingInformation[] = extraction.unsupported.filter((u) => u.statement === i).map((u) => ({ kind: 'unsupported', pointer: u.pointer, key: u.key === null ? null : normalizeKey(u.key), reason: u.reason }));
     if (effect === null && missing.length === 0) missing.push({ kind: 'unsupported', pointer, key: null, reason: 'malformed' });
     // A block without keys states no condition; the pages do not say what it means.
     const condition = isObject(st) ? st['Condition'] : undefined;

@@ -103,6 +103,6 @@ export {
   type StateFreshnessResult,
 } from './state-freshness.js';
 export { assessAdapterFreshness, type AdapterFreshness } from './adapter-freshness.js';
-export { applyEnvironmentStep, createVariableEnvironment, isValidatedVariableEnvironment, listRequests, readSubject, readVariableEnvironment, serializeVariableEnvironment, summarizeVariableEnvironment, validateVariableEnvironment, viewVariable, type EnvironmentSupport, type UnresolvedSummary, type VariableEnvironmentResult } from './variable-environment.js';
+export { applyEnvironmentStep, checkEnvironmentSupport, createVariableEnvironment, isValidatedVariableEnvironment, listRequests, readSubject, readVariableEnvironment, serializeVariableEnvironment, summarizeVariableEnvironment, validateVariableEnvironment, viewVariable, type EnvironmentSupport, type UnresolvedSummary, type VariableEnvironmentResult } from './variable-environment.js';
 export { assessEntityCoverage, groupMembershipDomain } from './entity-domain.js';
 export { checkAbstractTransition, readAbstractTransition, type TransitionContext, type TransitionOutcome, type TransitionResult } from './abstract-transition.js';

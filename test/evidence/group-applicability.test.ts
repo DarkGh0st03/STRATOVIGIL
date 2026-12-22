@@ -7,9 +7,9 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { GROUP_SUBJECT_KIND } from '../../src/domain/index.js';
-import { assessAdapterFreshness, assessGroupPolicyApplicability, bindGroupMembershipEvidence, encodeGroupSlotKey, encodeM1Subject, viewSlotAsOf, type UserGroupApplicability } from '../../src/evidence/index.js';
-import { adapted } from './adapted-world.js';
+import { GROUP_SUBJECT_KIND, type GroupOverlayAdapterOutput } from '../../src/domain/index.js';
+import { GROUP_APPLICABILITY_VERSION, assessAdapterFreshness, assessGroupPolicyApplicability, assessStateFreshness, bindGroupMembershipEvidence, encodeGroupSlotKey, encodeM1Subject, viewSlotAsOf, type UserGroupApplicability } from '../../src/evidence/index.js';
+import { adapted, alsoAbsent, notCurrent, resealed } from './adapted-world.js';
 import { policyDoc } from './freshness-world.js';
 import { G, P, STALE, U, World, gid, uid } from './group-world.js';
 import { AS_OF } from './helpers.js';
@@ -148,6 +148,16 @@ describe('incomplete evidence is never a negative', () => {
     expect(groupOf(r, DEV).policies.map((p) => p.applicability)).toEqual(['indeterminate']);
     expect(kinds(r)).toEqual(expect.arrayContaining(['user-groups-open', 'membership-indeterminate']));
     expect(r.applicable.every((a) => a.group === OPS)).toBe(true);
+  });
+
+  it('a group only the listing of the user names is read too: what it grants is not known', () => {
+    const r = assess(world({ henryGroups: [IN_OPS, { arn: G('extra'), groupId: gid(7) }] }));
+    const extra = r.groups.find((g) => g.group.includes('group/extra'));
+    expect(extra?.membership.views.userSide.query.observedBy).toBe('user-group-membership');
+    expect(extra?.membership.finding).not.toBe('not-member');
+    expect(extra?.policies).toEqual([]);
+    expect(r.incomplete.some((i) => 'group' in i && i.group === extra?.group)).toBe(true);
+    expect(r.applicableSet).toBe('incomplete');
   });
 
   it('an open policy inventory of a member group leaves the set incomplete; of another group it does not', () => {
@@ -369,5 +379,123 @@ describe('properties', () => {
       }),
       { numRuns: 60 },
     );
+  });
+});
+
+/** henry alone, whose complete listing names no group: the output knows no group. */
+function noGroups(): World {
+  const w = new World();
+  w.user(U('henry'), uid(3), { at: T.first });
+  w.userGroups(U('henry'), [], { userId: uid(3), at: T.listing });
+  return w;
+}
+const boundTo = (a: ReturnType<typeof adapted>) => {
+  const b = bindGroupMembershipEvidence(a.output, a.evidence);
+  if (!b.ok) throw new Error(JSON.stringify(b.issues));
+  return b.value;
+};
+const at = (output: GroupOverlayAdapterOutput, asOf: string = AS_OF, maxAgeDays = 7) => {
+  const f = assessStateFreshness(output.state, policyDoc({ asOf, defaultMaxAgeSeconds: maxAgeDays * 86_400 }));
+  if (!f.ok) throw new Error(JSON.stringify(f.issues));
+  return f.value;
+};
+const refusal = (r: ReturnType<typeof assessGroupPolicyApplicability>): unknown[] => (r.ok ? [] : r.issues.map((i) => [i.code, i.pointer]));
+const result = (r: ReturnType<typeof assessGroupPolicyApplicability>): UserGroupApplicability => {
+  if (!r.ok) throw new Error(JSON.stringify(r.issues));
+  return r.value;
+};
+
+describe.each([['no candidate group', noGroups], ['candidate groups', world]] as const)('the binding of the evidence, with %s', (_name, make) => {
+  const a = adapted(make());
+  const good = boundTo(a);
+  const run = (output: GroupOverlayAdapterOutput, evidence: typeof good, assessment = at(a.output)) => assessGroupPolicyApplicability(output, evidence, assessment, { user: HENRY });
+
+  it('is accepted when it is the one of the output', () => {
+    expect(run(a.output, good).ok).toBe(true);
+  });
+
+  it('is refused when the evidence was not bound, was copied, or was bound to another output', () => {
+    expect(refusal(run(a.output, { artifactDigest: a.output.artifactDigest, evidenceDigest: '0'.repeat(64), analysisAsOf: '1999-01-01T00:00:00Z' }))).toEqual([['adapter-rejected', '/evidence']]);
+    expect(refusal(run(a.output, { ...good }))).toEqual([['adapter-rejected', '/evidence']]);
+    expect(refusal(run(a.output, boundTo(adapted(world({ opsMembers: [] })))))).toEqual([['adapter-rejected', '/evidence']]);
+  });
+
+  it('is refused with an assessment of another state, or one the freshness module did not compute', () => {
+    expect(run(a.output, good, at(adapted(world({ opsMembers: [] })).output)).ok).toBe(false);
+    expect(run(a.output, good, { ...at(a.output) }).ok).toBe(false);
+  });
+});
+
+describe('the analysis time and the normalization time', () => {
+  const a = adapted(world());
+  const evidence = boundTo(a);
+  const run = (assessment: ReturnType<typeof at>) => result(assessGroupPolicyApplicability(a.output, evidence, assessment, { user: HENRY }));
+
+  it('are both named, with the evidence, the assessment and its policy', () => {
+    const assessment = at(a.output);
+    expect(run(assessment)).toMatchObject({ version: GROUP_APPLICABILITY_VERSION, analysisAsOf: AS_OF, evidenceAsOf: a.evidence.analysisAsOf, evidenceDigest: evidence.evidenceDigest, assessmentDigest: assessment.assessmentDigest, policyDigest: assessment.policyDigest, applicableSet: 'complete' });
+  });
+
+  it('when they differ, the time of the assessment is the analysis time and the set is not complete', () => {
+    const later = '2026-12-03T00:00:00Z';
+    const r = run(at(a.output, later));
+    expect([r.analysisAsOf, r.evidenceAsOf, r.applicableSet]).toEqual([later, AS_OF, 'incomplete']);
+    expect(r.incomplete).toEqual([{ kind: 'analysis-time-differs', analysisAsOf: later, evidenceAsOf: AS_OF }]);
+    // What was observed stays: only completeness is withdrawn.
+    expect(finding(r, OPS)).toEqual(['member', null]);
+    const alone = adapted(noGroups());
+    expect(result(assessGroupPolicyApplicability(alone.output, boundTo(alone), at(alone.output, later), { user: HENRY })).applicableSet).toBe('incomplete');
+  });
+
+  it('a later time makes the same policy find the listings too old', () => {
+    const r = run(at(a.output, '2026-12-20T00:00:00Z'));
+    expect(finding(r, OPS)).toEqual(['indeterminate', 'membership-unknown']);
+    expect(kinds(r)).toEqual(expect.arrayContaining(['analysis-time-differs', 'user-groups-open']));
+  });
+
+  it('one instant written in two ways is one time', () => {
+    expect(run(at(a.output, '2026-12-01T00:00:00.000Z')).applicableSet).toBe('complete');
+  });
+
+  it('another policy at the same time is another assessment, not another time', () => {
+    const [week, day] = [run(at(a.output)), run(at(a.output, AS_OF, 1))];
+    expect(week.policyDigest).not.toBe(day.policyDigest);
+    expect(day.incomplete.some((i) => i.kind === 'analysis-time-differs')).toBe(false);
+  });
+});
+
+describe('stored outputs that no adapter writes and the contract accepts', () => {
+  const inventory = (o: GroupOverlayAdapterOutput, slotClass: string): string => {
+    const l = o.group.listings.find((x) => x.slotClass === slotClass && x.members.length > 0);
+    if (l === undefined) throw new Error('no inventory');
+    return l.inventoryId;
+  };
+  const read = (a: ReturnType<typeof adapted>, output: GroupOverlayAdapterOutput) => result(assessGroupPolicyApplicability(output, boundTo({ evidence: a.evidence, output }), at(output), { user: HENRY }));
+
+  it('a membership recorded present and absent is conflicting, neither a membership nor an absence', () => {
+    const a = adapted(world({ henryGroups: null }));
+    const r = read(a, resealed(a.output, (t) => { alsoAbsent(t, inventory(a.output, 'group-membership')); }));
+    expect(groupOf(r, OPS).membership.views.groupSide.status).toBe('conflicting');
+    expect(finding(r, OPS)).toEqual(['indeterminate', 'membership-conflicting']);
+    expect(r.applicable).toEqual([]);
+    expect(r.applicableSet).toBe('incomplete');
+  });
+
+  it('a presence in an inventory that is not current, against a complete listing that omits it, is contradicted', () => {
+    const a = adapted(world({ henryGroups: [] }));
+    const id = inventory(a.output, 'group-membership');
+    const r = read(a, resealed(a.output, (t) => {
+      notCurrent(t, id);
+      // Without the other direction, henry's own listing is complete again.
+      for (const l of t.group.listings) if (l.slotClass === 'user-group-membership') {
+        Object.assign(l, { observedCompleteness: 'complete', state: 'complete-empty', declared: 'complete', basis: l.parts.map((p) => p.recordId).sort() });
+        for (const d of t.listings) if (d.owner.subject === l.subject && d.slotClass === l.slotClass) Object.assign(d, { completeness: 'complete', basis: l.basis });
+      }
+      for (const l of t.group.listings) if (l.inventoryId === id) l.observedCompleteness = 'complete';
+    }));
+    const g = groupOf(r, OPS).membership;
+    expect([g.views.groupSide.status, g.views.userSide.status, g.contradicted]).toEqual(['present', 'known-absent', false]);
+    expect([g.finding, g.reason]).toEqual(['indeterminate', 'membership-contradicted']);
+    expect(r.applicable).toEqual([]);
   });
 });

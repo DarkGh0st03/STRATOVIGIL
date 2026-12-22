@@ -28,14 +28,21 @@
  * incomplete set is never read as a negative: what it lacks is listed.
  * Observed evidence only; hypothetical writes are not an input. Changes after
  * the observation of a listing are not covered.
+ *
+ * Two times are kept apart: `analysisAsOf`, at which the assessment judged
+ * freshness, and `evidenceAsOf`, for which the group evidence was normalized.
+ * Identities and inventories were judged current at the second. When the two
+ * are different instants the set is never `complete`: the evidence has to be
+ * normalized again for the other time. The binding of the group evidence is
+ * checked first, also when the output knows no group.
  */
 import { GROUP_SUBJECT_KIND, type GroupMembershipViewAt, type GroupOverlayAdapterOutput, type GroupSlotKey, type SlotStatus, type StateFreshnessAssessment } from '../domain/index.js';
 import { encodeGroupSlotKey, entityOf, groupMembershipContradictionsOf, groupSlotsOf, isValidatedGroupAdapterOutput } from './group-adapter.js';
-import { viewGroupMembershipAt, type GroupMembershipEvidence } from './group-membership.js';
+import { checkGroupMembershipEvidence, viewGroupMembershipAt, type GroupMembershipEvidence } from './group-membership.js';
 import { encodeM1Subject } from './m1-adapter.js';
 import { viewSlotAsOf, viewSlotClassAsOf, type StateFreshnessResult } from './state-freshness.js';
 
-export const GROUP_APPLICABILITY_VERSION = '0.1.0';
+export const GROUP_APPLICABILITY_VERSION = '0.2.0';
 
 export type MembershipFinding = 'member' | 'not-member' | 'indeterminate';
 export type MembershipFindingReason = 'membership-unknown' | 'membership-conflicting' | 'membership-contradicted';
@@ -75,6 +82,7 @@ export interface GroupApplicability {
 
 /** Why the set of applicable policies is not complete. */
 export type IncompletenessReason =
+  | { readonly kind: 'analysis-time-differs'; readonly analysisAsOf: string; readonly evidenceAsOf: string }
   | { readonly kind: 'user-groups-open'; readonly reason: string }
   | { readonly kind: 'membership-indeterminate'; readonly group: string; readonly reason: MembershipFindingReason }
   | { readonly kind: 'policy-inventory-open'; readonly group: string; readonly slotClass: PolicyClass; readonly reason: string }
@@ -84,7 +92,15 @@ export interface UserGroupApplicability {
   readonly version: typeof GROUP_APPLICABILITY_VERSION;
   readonly user: string;
   readonly artifactDigest: string;
+  /** Digest of the group evidence the memberships are read with. */
+  readonly evidenceDigest: string;
+  /** The freshness assessment every view was read under, and its policy. */
+  readonly assessmentDigest: string;
+  readonly policyDigest: string;
+  /** The time the assessment judged freshness at. */
   readonly analysisAsOf: string;
+  /** The time the group evidence was normalized for. */
+  readonly evidenceAsOf: string;
   /** What the user's own group inventory says at the analysis time. */
   readonly userGroups: { readonly knowledge: 'closed' | 'open'; readonly reason: string };
   readonly groups: readonly GroupApplicability[];
@@ -127,6 +143,8 @@ const slotOf = (owner: string, slotClass: string, key: GroupSlotKey) => ({ subje
  */
 export function assessGroupPolicyApplicability(output: GroupOverlayAdapterOutput, evidence: GroupMembershipEvidence, assessment: StateFreshnessAssessment, query: { readonly user: string }): StateFreshnessResult<UserGroupApplicability> {
   if (!isValidatedGroupAdapterOutput(output)) return { ok: false, issues: [{ code: 'adapter-rejected', pointer: '', message: 'the output was not validated by the group adapter module; validate it first' }] };
+  const bound = checkGroupMembershipEvidence(output, evidence);
+  if (!bound.ok) return bound;
   const user = query.user;
   // The identity id or `unresolved:` key of a user (the same reading as the membership views).
   const e = entityOf(user);
@@ -140,12 +158,15 @@ export function assessGroupPolicyApplicability(output: GroupOverlayAdapterOutput
   // Every group the output knows: the group owners, and the groups the user's listings name.
   const userListing = groupSlotsOf(output, user, 'user-group-membership');
   if (!userListing.ok) throw new Error('group applicability: no slots of a validated output');
-  const listed = [...(userListing.value.listing?.members ?? []), ...userListing.value.slots.map((s) => s.slotKey)].flatMap((k) => (k.by === 'group' ? [k.group] : []));
+  // The members of a listing of a validated output are exactly the keys of its slots.
+  const listed = userListing.value.slots.flatMap(({ slotKey: k }) => (k.by === 'group' ? [k.group] : []));
   const candidates = [...new Set([...output.group.subjects.filter((s) => s.entityType === 'group').map((s) => s.owner), ...listed])].sort(byText);
 
   const groups: GroupApplicability[] = [];
   const incomplete: IncompletenessReason[] = [];
   const applicable: { group: string; slotClass: PolicyClass; slotKey: GroupSlotKey }[] = [];
+  const { asOf } = assessment.policy;
+  if (Date.parse(asOf) !== Date.parse(evidence.analysisAsOf)) incomplete.push({ kind: 'analysis-time-differs', analysisAsOf: asOf, evidenceAsOf: evidence.analysisAsOf });
   if (userClass.value.knowledge !== 'closed') incomplete.push({ kind: 'user-groups-open', reason: userClass.value.reason });
 
   for (const group of candidates) {
@@ -187,7 +208,11 @@ export function assessGroupPolicyApplicability(output: GroupOverlayAdapterOutput
       version: GROUP_APPLICABILITY_VERSION,
       user,
       artifactDigest: output.artifactDigest,
-      analysisAsOf: evidence.analysisAsOf,
+      evidenceDigest: evidence.evidenceDigest,
+      assessmentDigest: assessment.assessmentDigest,
+      policyDigest: assessment.policyDigest,
+      analysisAsOf: asOf,
+      evidenceAsOf: evidence.analysisAsOf,
       userGroups: { knowledge: userClass.value.knowledge, reason: userClass.value.reason },
       groups,
       applicable,
