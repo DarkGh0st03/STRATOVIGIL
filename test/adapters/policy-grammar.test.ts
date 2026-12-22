@@ -105,4 +105,67 @@ describe('whole calls', () => {
     expect(issues[0]?.verdict).toBe('invalid');
     expect(issues.length).toBeLessThanOrEqual(64);
   });
+
+  it('comparisons the pinned evaluator decides otherwise than IAM are unsupported, and their neighbours are not', () => {
+    const codes = (operator: string, value: unknown, requested: string | string[] | null): string[] => {
+      const c = call('arn:aws:iam::111111111111:user/alice', doc({ ...allow, Condition: { [operator]: { 'aws:X': value } } }));
+      return validateCall({ ...c, request: { ...c.request, context: requested === null ? [] : [{ key: 'AWS:x', value: requested }] } }).map((i) => `${i.verdict}:${i.code}`);
+    };
+    const D = ['unsupported:evaluator-condition'];
+    const table: readonly (readonly [string, unknown, string | string[] | null, readonly string[]])[] = [
+      ['IpAddress', '0.0.0.0/0', '10.0.0.1', D],
+      ['NotIpAddressIfExists', '10.0.0.0/00', '10.0.0.1', D],
+      ['ForAnyValue:IpAddress', ['10.0.0.0/8', '0.0.0.0/0'], ['10.0.0.1'], D],
+      ['IpAddress', '0.0.0.0/0', '::1', []],
+      ['IpAddress', '0.0.0.0/0', null, []],
+      ['IpAddress', ['0.0.0.0/1', '128.0.0.0/1'], '10.0.0.1', []],
+      ['IpAddress', '::/0', '2001:db8::1', []],
+      ['IpAddress', '::/0', '10.0.0.1', []],
+      ['IpAddress', '2001:db8::1', '2001:db8:0:0:0:0:0:1', D],
+      ['IpAddress', '2001:db8::1/128', '2001:db8:0:0:0:0:0:1', []],
+      ['IpAddress', '2001:db8::1', '10.0.0.1', []],
+      ['NotIpAddress', '2001:db8::1', '10.0.0.1', D],
+      ['NotIpAddress', '10.0.0.1', '2001:db8::1', D],
+      ['NotIpAddress', '10.0.0.1/32', '2001:db8::1', []],
+      ['NotIpAddress', '10.0.0.1', '10.0.0.2', []],
+      ['IpAddress', '10.0.0.1', '2001:db8::1', []],
+      ['NumericEquals', '9007199254740993', '1', D],
+      ['NumericLessThan', 1, '9007199254740993', D],
+      ['NumericEquals', '0.30000000000000004', '0.3', D],
+      ['NumericEquals', '123456789012345', '-0.00123456789012345', []],
+      ['NumericEquals', '1234567890123450000', '1', []],
+      ['NumericEquals', '1234567890123456', '1', D],
+      ['NumericEquals', '-1234567890123456', '1', D],
+      ['NumericEquals', '9007199254740993', null, []],
+      ['StringLike', 'a*', 'a\n', D],
+      ['StringNotLike', '?', '\u{1f600}', D],
+      ['StringNotLikeIfExists', ['a', 'b?'], 'b\u2028', D],
+      ['StringLike', 'a', 'a\n', []],
+      ['StringLike', 'a*', 'a\u00e9', []],
+      ['StringEquals', 'a*', 'a\n', []],
+      ['ArnNotLike', 'arn:aws:iam::1:role/a', 'a', D],
+      ['ArnEquals', 'arn:aws:iam::1:role/*', 'arn:aws:iam::1:role/a\n', D],
+      ['ArnNotEquals', 'arn:aws:iam::1:role/a', 'arn:aws:iam::1:role/b', []],
+      ['Null', 'true', '9007199254740993', []],
+    ];
+    for (const [operator, value, requested, expected] of table) expect(codes(operator, value, requested), JSON.stringify([operator, value, requested])).toEqual(expected);
+  });
+
+  it('they are found in every class of policy', () => {
+    const c = call('arn:aws:iam::111111111111:user/alice', doc(allow));
+    const Condition = { IpAddress: { 'aws:SourceIp': '0.0.0.0/0' } };
+    const policy = (name: string, extra: object = {}): { name: string; document: unknown } => ({ name, document: doc({ ...allow, Effect: 'Deny', Condition, ...extra }) });
+    const everyone = { Principal: '*' };
+    const policies: EvaluatorCall['policies'] = {
+      identity: [policy('identity')],
+      resource: { policyClass: 'resource', policy: policy('resource', everyone) },
+      permissionsBoundary: [policy('boundary')],
+      session: policy('session'),
+      scp: [{ level: 'r', policies: [policy('scp')] }],
+      rcp: [{ level: 'r', policies: [policy('rcp', everyone)] }],
+      vpcEndpoint: [policy('endpoint', everyone)],
+    };
+    const issues = validateCall({ ...c, request: { ...c.request, context: [{ key: 'aws:SourceIp', value: '10.0.0.1' }] }, policies });
+    expect(issues.map((i) => [i.policyName, i.code])).toEqual(['identity', 'resource', 'boundary', 'session', 'scp', 'rcp', 'endpoint'].map((n) => [n, 'evaluator-condition']));
+  });
 });

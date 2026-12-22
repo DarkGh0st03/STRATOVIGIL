@@ -35,6 +35,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   [NORMATIVE_SUITE_V0.2.1.md](phase-08/m2b/NORMATIVE_SUITE_V0.2.1.md) and
   [SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md): normative adapter suite
   and the supported scope of the production adapter.
+- [EVALUATOR_CONDITION_LIMITS.md](phase-08/m2b/EVALUATOR_CONDITION_LIMITS.md):
+  conditions the pinned evaluator compares otherwise than IAM, reported as
+  unsupported.
 
 ## Single-step path validation and verifier (M3)
 

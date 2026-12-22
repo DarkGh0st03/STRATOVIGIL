@@ -56,7 +56,7 @@
   ],
   "evaluation": {
     "kind": "canonical",
-    "sha256": "51a8caa2fddcb85c80fd99829556a14c4a600712f7dcb0b040d1fcb4dcea38c2",
+    "sha256": "6ea6153b7f701471b3d703f9a2d41ed2bf0e803d73b32504a0051c21d1b83916",
     "size": 17892
   },
   "finalState": {
@@ -97,7 +97,7 @@
   "versions": {
     "adapter": {
       "name": "stratovigil-iam-adapter",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     "catalog": "0.2.0",
     "evaluationContract": "0.2.0",

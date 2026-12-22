@@ -231,6 +231,22 @@ describe('acceptance obligations', () => {
     expect(obligation(unsupported, 'P5')).toBe('blocks-conclusion');
   });
 
+  it('P5: a condition the pinned evaluator compares otherwise than IAM is UNKNOWN: neither a false ALLOW nor a false DENY', async () => {
+    const send = (Effect: string, block: string): object => ({ Effect, Action: 'sqs:SendMessage', Resource: QUEUE, Condition: { IpAddress: { 'aws:SourceIp': block } } });
+    const from = async (...inline: object[]): Promise<string> => {
+      const o = await run(standalone({ principals: [{ arn: APP, type: 'role', trust: TRUST, inline: { send: doc(...inline) }, boundary: null }] }), {
+        declaredContext: [{ key: 'aws:SourceIp', value: { state: 'present', value: '10.0.0.1' }, justification: { kind: 'declared-assumption', assumptionId: 'ip' } }],
+      });
+      return `${summary(o)} ${obligation(o, 'P5')}`;
+    };
+    const open = { Effect: 'Allow', Action: 'sqs:SendMessage', Resource: QUEUE };
+    // The block of every address holds 10.0.0.1: IAM denies the first request and allows the second.
+    expect(await from(open, send('Deny', '0.0.0.0/0'))).toBe('UNKNOWN blocks-conclusion');
+    expect(await from(send('Allow', '0.0.0.0/0'))).toBe('UNKNOWN blocks-conclusion');
+    expect((await from(open, send('Deny', '0.0.0.0/1'))).startsWith('DENY')).toBe(true);
+    expect((await from(send('Allow', '0.0.0.0/1'))).startsWith('ALLOW')).toBe(true);
+  });
+
   it('P6: a duplicate key is an ERROR at the parsing boundary (ERR-10), also for a declared session policy', async () => {
     const dup = '{"Version":"2012-10-17","Statement":[{"Sid":"Dup","Effect":"Deny","Effect":"Allow","Action":"sqs:SendMessage","Resource":"*"}]}';
     const o = await run(standalone({ principals: [{ arn: APP, type: 'role', trust: TRUST, inline: { bad: dup }, boundary: null }] }));

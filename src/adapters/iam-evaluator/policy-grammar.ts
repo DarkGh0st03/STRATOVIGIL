@@ -16,7 +16,12 @@
  * evaluator, which reports them. The check is conservative: when the
  * documentation read does not settle whether a construct is valid, it is
  * treated as unsupported, not as invalid and not as supported.
+ *
+ * Unsupported are also the comparisons that the pinned evaluator is known to
+ * decide otherwise than IAM (`evaluator-condition`): a decision that rests on
+ * one of them would be wrong in either direction.
  */
+import { isIPv4, isIPv6 } from 'node:net';
 import type { EvaluatorCall, PolicyClass, ValidationIssue } from '../../domain/index.js';
 import { EVALUATION_LIMITS } from '../../domain/index.js';
 
@@ -80,6 +85,8 @@ interface Ctx {
   readonly policyName: string;
   readonly customerRcp: boolean;
   readonly issues: GrammarIssue[];
+  /** The values of the request, by lower-case key. */
+  readonly context: ReadonlyMap<string, readonly string[]>;
 }
 
 function add(ctx: Ctx, verdict: GrammarVerdict, code: string, path: string, message: string): void {
@@ -146,6 +153,33 @@ function checkPrincipalValue(ctx: Ctx, value: unknown, path: string): void {
   }
 }
 
+/** Digits from the first to the last that is not zero: up to 15 of them survive the evaluator's binary numbers. */
+function significantDigits(text: string): number {
+  const digits = (/^[+-]?([0-9.]*)/u.exec(text.trim())?.[1] ?? '').replace('.', '').replace(/^0+/u, '');
+  return digits.replace(/0+$/u, '').length;
+}
+
+/**
+ * Why the evaluator would decide a comparison otherwise than IAM, or null.
+ * `requested` holds the values of the request for the key; none when absent,
+ * where no value is compared.
+ */
+function divergence(base: string, value: string, requested: readonly string[]): string | null {
+  if (base.endsWith('IpAddress')) {
+    const prefix = value.indexOf('/');
+    // The evaluator reads /0 as /32.
+    if (prefix >= 0) return isIPv4(value.slice(0, prefix)) && Number(value.slice(prefix + 1)) === 0 && requested.some((r) => isIPv4(r)) ? 'the IPv4 block of every address' : null;
+    // It compares a single IPv6 address as text, and matches neither operator across families.
+    if (isIPv6(value) && requested.some((r) => isIPv6(r))) return 'a single IPv6 address';
+    return base === 'NotIpAddress' && requested.some((r) => isIPv4(r) !== isIPv4(value)) ? 'a single address and an address of the other family' : null;
+  }
+  if (base.startsWith('Numeric')) return requested.length > 0 && [value, ...requested].some((x) => significantDigits(x) > 15) ? 'a number of more than 15 significant digits' : null;
+  if (base.startsWith('Arn') && requested.some((r) => !r.startsWith('arn:'))) return 'an ARN operator on a value that is not an ARN';
+  // Its wildcards match neither a line break nor a character outside the basic plane.
+  if (/Like$/u.test(base) || base.startsWith('Arn')) return /[*?]/u.test(value) && requested.some((r) => /[\n\r\u2028\u2029\ud800-\udfff]/.test(r)) ? 'a wildcard on a line break or a supplementary character' : null;
+  return null;
+}
+
 function checkCondition(ctx: Ctx, condition: unknown, path: string): void {
   if (!isRecord(condition)) {
     add(ctx, 'invalid', 'condition-type', path, 'Condition must be an object');
@@ -184,7 +218,10 @@ function checkCondition(ctx: Ctx, condition: unknown, path: string): void {
           if (hasPolicyVariable(v)) add(ctx, 'unsupported', 'policy-variable', kat, 'policy variables are not modelled (IAM-VARS)');
         } else if (typeof v !== 'boolean' && typeof v !== 'number') {
           add(ctx, 'invalid', 'condition-value', kat, 'condition values must be strings, numbers or booleans');
+          continue;
         }
+        const why = divergence(base, String(v), ctx.context.get(lower) ?? []);
+        if (why !== null) add(ctx, 'unsupported', 'evaluator-condition', kat, `the pinned evaluator does not compare ${why} as IAM does`);
       }
     }
   }
@@ -257,8 +294,8 @@ function checkStatement(ctx: Ctx, statement: unknown, path: string): void {
 }
 
 /** Validates one policy document for its class. */
-export function validatePolicy(policyClass: PolicyClass, policyName: string, document: unknown, options: { customerRcp?: boolean } = {}): GrammarIssue[] {
-  const ctx: Ctx = { policyClass, policyName, customerRcp: options.customerRcp ?? true, issues: [] };
+export function validatePolicy(policyClass: PolicyClass, policyName: string, document: unknown, options: { customerRcp?: boolean; context?: ReadonlyMap<string, readonly string[]> } = {}): GrammarIssue[] {
+  const ctx: Ctx = { policyClass, policyName, customerRcp: options.customerRcp ?? true, issues: [], context: options.context ?? new Map() };
   if (!isRecord(document)) {
     add(ctx, 'invalid', 'document-type', '', 'policy document must be a JSON object');
     return ctx.issues;
@@ -290,13 +327,15 @@ export function validateCall(call: EvaluatorCall): GrammarIssue[] {
     issues.push({ verdict: 'invalid', code: 'request-principal', policyClass: null, policyName: null, path: null, message: 'request principal is not an IAM user, IAM role or assumed-role session ARN (IAM-PRIN)' });
   }
   const p = call.policies;
-  for (const x of p.identity) issues.push(...validatePolicy('identity', x.name, x.document));
-  if (p.resource !== null) issues.push(...validatePolicy(p.resource.policyClass, p.resource.policy.name, p.resource.policy.document));
-  for (const x of p.permissionsBoundary) issues.push(...validatePolicy('permissions-boundary', x.name, x.document));
-  if (p.session !== null) issues.push(...validatePolicy('session', p.session.name, p.session.document));
-  for (const level of p.scp) for (const x of level.policies) issues.push(...validatePolicy('scp', x.name, x.document));
-  for (const level of p.rcp) for (const x of level.policies) issues.push(...validatePolicy('rcp', x.name, x.document, { customerRcp: true }));
-  for (const x of p.vpcEndpoint) issues.push(...validatePolicy('vpc-endpoint', x.name, x.document));
+  const context = new Map(call.request.context.map((c) => [c.key.toLowerCase(), typeof c.value === 'string' ? [c.value] : c.value]));
+  const options = { context };
+  for (const x of p.identity) issues.push(...validatePolicy('identity', x.name, x.document, options));
+  if (p.resource !== null) issues.push(...validatePolicy(p.resource.policyClass, p.resource.policy.name, p.resource.policy.document, options));
+  for (const x of p.permissionsBoundary) issues.push(...validatePolicy('permissions-boundary', x.name, x.document, options));
+  if (p.session !== null) issues.push(...validatePolicy('session', p.session.name, p.session.document, options));
+  for (const level of p.scp) for (const x of level.policies) issues.push(...validatePolicy('scp', x.name, x.document, options));
+  for (const level of p.rcp) for (const x of level.policies) issues.push(...validatePolicy('rcp', x.name, x.document, { ...options, customerRcp: true }));
+  for (const x of p.vpcEndpoint) issues.push(...validatePolicy('vpc-endpoint', x.name, x.document, options));
   // Invalid issues first, so that the bound can never hide an invalid policy behind unsupported ones.
   return [...issues.filter((i) => i.verdict === 'invalid'), ...issues.filter((i) => i.verdict === 'unsupported')].slice(0, EVALUATION_LIMITS.maxIssues);
 }
