@@ -99,7 +99,7 @@ export const ViewOutcome = z
       ctx.addIssue({ code: 'custom', message, path: [path] });
     };
     if (o.inputError !== (o.engineLabel === 'INPUT_ERROR') || o.inputError !== (o.exposed.label === 'INPUT_ERROR')) issue('an input error is one for the engine and for the reader', 'inputError');
-    if ((o.content === 'verified') !== (o.verificationStatus === 'VERIFIED')) issue('only a verified result has verified content', 'content');
+    if ((o.content === 'verified') !== (o.verificationStatus === 'VERIFIED' && o.engineLabel !== 'unknown')) issue('only a verified result that is not an unknown has verified content', 'content');
     if ((o.verificationStatus === 'PENDING') !== o.notBound.length > 0) issue('pending, and only then, there is a reason why no record counts', 'notBound');
     if (o.verification === 'none' && o.notBound.join() !== 'no-record') issue('without a named record that is the only reason', 'verification');
     if (o.verificationStatus !== 'VERIFIED' && (o.exposed.label === 'REJECTED' || (['VALIDATED', 'CONDITIONAL'].includes(o.exposed.label) && !o.exposed.provisional))) issue('a conclusion that was not verified is not shown as one', 'exposed');

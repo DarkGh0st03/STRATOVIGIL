@@ -109,6 +109,8 @@ export interface VPolicy {
   readonly policyClass: PolicyClassV;
   readonly level: { readonly index: number; readonly target: string } | null;
   readonly name: string;
+  /** What a claim calls it, by its place in the evidence; for a policy of a group without the number before it. */
+  readonly entry: string;
   readonly document: unknown;
   readonly sha256: string;
   /** The ARN of a managed policy of the caller. */
@@ -177,13 +179,13 @@ async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIde
         if (content.state === 'attached-policy' && (content.target.by !== 'policy-arn' || content.target.policyArn !== slotKey.policyArn)) return { ok: false, reason: 'a managed policy attachment names two policies' };
         const managed = await managedDocument(ev, read, slotKey.policyArn);
         if (!managed.ok) return managed;
-        out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, document: managed.document, sha256: managed.sha256, policyArn: slotKey.policyArn });
+        out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, entry: `identity:managed:${slotKey.policyArn}`, document: managed.document, sha256: managed.sha256, policyArn: slotKey.policyArn });
         continue;
       }
       if (status !== 'present' || slot.content.state !== 'document' || slot.content.document.state !== 'accepted') return { ok: false, reason: `inline policy slot not currently present with an accepted document (${status})` };
       const document = await load(read, slot.content.document.canonical);
       if (document === undefined) return { ok: false, reason: 'inline policy document not readable' };
-      out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, document, sha256: slot.content.document.canonical.sha256 });
+      out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, entry: `identity:inline:${slot.slotKey.by === 'name' ? slot.slotKey.name : slot.slotId}`.slice(0, 256), document, sha256: slot.content.document.canonical.sha256 });
     }
   }
   return { ok: true, policies: out };
@@ -199,7 +201,7 @@ async function boundary(ev: EvidenceView, read: Reader, owner: ScopedIdentity, a
   if (status !== 'present' || only.content.state !== 'attached-policy' || only.content.target.by !== 'policy-arn') return { ok: false, reason: `permissions boundary of the caller not currently established (${status})` };
   const managed = await managedDocument(ev, read, only.content.target.policyArn);
   if (!managed.ok) return managed;
-  return { ok: true, policies: [{ policyClass: 'permissions-boundary', level: null, name: 'v:boundary', document: managed.document, sha256: managed.sha256, policyArn: only.content.target.policyArn }] };
+  return { ok: true, policies: [{ policyClass: 'permissions-boundary', level: null, name: 'v:boundary', entry: `boundary:${only.content.target.policyArn}`, document: managed.document, sha256: managed.sha256, policyArn: only.content.target.policyArn }] };
 }
 
 /** The account of an IAM or STS ARN, its type and the name in it: the last part, or for a session the name of its role. */
@@ -245,7 +247,7 @@ async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, cal
     const why = aws === undefined ? [] : (Array.isArray(aws) ? (aws as unknown[]) : [aws]).flatMap((e) => mistaken(e, caller) ?? []);
     if (why[0] !== undefined) return { ok: false, reason: `the trust policy ${why[0]}` };
   }
-  return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', document, sha256: only.content.document.canonical.sha256 }] };
+  return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', entry: 'trust', document, sha256: only.content.document.canonical.sha256 }] };
 }
 
 interface Membership {
@@ -304,7 +306,7 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
           continue; // P4: the evaluator supplies RCPFullAWSAccess itself.
         }
       }
-      out.push({ policyClass: kind, level: { index: level.index, target: level.target }, name: `v:${kind}:${String(level.index)}:${String(out.length)}`, document, sha256: ref.sha256 });
+      out.push({ policyClass: kind, level: { index: level.index, target: level.target }, name: `v:${kind}:${String(level.index)}:${String(out.length)}`, entry: `${kind}:${String(level.index)}:${slot.slotKey.policyId}`, document, sha256: ref.sha256 });
     }
   }
   return { ok: true, policies: out, levels };

@@ -26,14 +26,22 @@ closed list:
 | `other-result`, `other-certificate` | it is about another run, result or certificate |
 | `other-snapshot`, `other-specification` | it is about other evidence, or another request or candidate |
 | `other-configuration`, `other-profile` | it was made under another configuration or semantic profile |
-| `other-components`, `other-build` | other versions, or another build |
-| `malformed-record`, `unsupported-version` | it does not follow from its own checks, or not the contract this build reads |
+| `other-components`, `other-build` | other versions, in the record or in the run it is about, or another build |
+| `malformed-record`, `unsupported-version` | it does not follow from its own checks or from the claim it is about, or not the contract this build reads |
+
+A record of a classification follows from its claim when the claim, the stored
+verification of it and, in a history, every step can have the outcome it says.
+A claim that denies in every state has no `VALIDATED`, whoever wrote the record.
 
 For paths these are the rules `inspect` already had, now in one place.
 
 A record in the store shows integrity and context, not who wrote it. Whoever
 can write the workspace can write one. `verification: 'stored-record'` says
 that a stored record was used and that nothing was verified again.
+
+A classification that is `unknown` has no verified content, also when its
+status is `VERIFIED`: only its inputs and its rules were verified. Its reasons
+are what the engine says, and `content` is `claimed`.
 
 The two exposure rules stay as they are. A path that was not verified is shown
 as `UNKNOWN` when the engine says `REJECTED`, and as provisional when it says
@@ -87,4 +95,6 @@ declared assumptions. A session name is part of an ARN.
   itself.
 - A path of several steps is not a run yet and has no view of its own. The
   history it is bound to has one, when its classification was published.
+- A `CONDITIONAL` history names no key. The summary of `verify` does, and the
+  report says that a history has no statement about it.
 - Sizes are bounded, and a view over the bound is refused.

@@ -17,6 +17,8 @@ import type { EvidenceView } from './evidence-view.js';
 
 export interface GroupPolicy {
   readonly group: string;
+  /** `inline:` and the name, or `managed:` and the ARN. */
+  readonly entry: string;
   readonly document: unknown;
   readonly sha256: string;
 }
@@ -101,16 +103,17 @@ class Reading {
   }
 
   /** The documents of the policies of a group, by raw bytes and canonical digest. */
-  policiesOf(group: Identity, ev: EvidenceView): { readonly raw: ArtifactRef; readonly sha256: string }[] {
+  policiesOf(group: Identity, ev: EvidenceView): { readonly entry: string; readonly raw: ArtifactRef; readonly sha256: string }[] {
     return (['group-inline', 'group-managed-attachment'] as const).flatMap((policyClass) => {
       const found = this.e.policyInventories.filter((i) => i.owner.identity === group.identityId && i.policyClass === policyClass);
       const inventory = found[0];
       if (found.length !== 1 || inventory === undefined || !complete(inventory)) return stop(`the ${policyClass} policies of a group are not currently complete`);
       for (const p of inventory.inline) if (!p.listed) stop('an inline policy of a group is not in its listing');
       for (const p of inventory.managed) this.agrees(p, ev);
-      return [...inventory.inline, ...inventory.managed].map(({ document: d }) => {
+      const named = [...inventory.inline.map((p) => ({ entry: `inline:${p.policyName}`, document: p.document })), ...inventory.managed.map((p) => ({ entry: `managed:${p.policyArn}`, document: p.document }))];
+      return named.map(({ entry, document: d }) => {
         const raw = d.raw[0]?.raw;
-        return d.state !== 'accepted' || d.canonical === null || raw === undefined ? stop('a policy of a group has no accepted document') : { raw, sha256: d.canonical.sha256 };
+        return d.state !== 'accepted' || d.canonical === null || raw === undefined ? stop('a policy of a group has no accepted document') : { entry, raw, sha256: d.canonical.sha256 };
       });
     });
   }
@@ -168,7 +171,7 @@ export async function groupPolicies(e: GroupEvidence, ev: EvidenceView, who: Sco
         const decoded = bytes === null || sha256Hex(bytes) !== p.raw.sha256 ? null : decodeJson(bytes, ARTEFACT_JSON_LIMITS);
         const digest = decoded?.ok === true ? canonicalDigest(decoded.value) : null;
         if (decoded?.ok !== true || digest?.ok !== true || digest.value !== p.sha256) return { ok: false, reason: 'the document of a group policy cannot be read' };
-        policies.push({ group: g.identityId, document: decoded.value, sha256: p.sha256 });
+        policies.push({ group: g.identityId, entry: p.entry, document: decoded.value, sha256: p.sha256 });
       }
     }
     return { ok: true, policies };

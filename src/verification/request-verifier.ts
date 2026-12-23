@@ -64,7 +64,7 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.8.0';
+export const REQUEST_VERIFIER_VERSION = '0.9.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
 const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
@@ -305,6 +305,19 @@ function reduced(document: unknown, policy: number, held: ReadonlySet<string>): 
   };
 }
 
+/**
+ * Whether a claim calls a policy by its name. The policies of groups are
+ * numbered, as two groups may each have one of the same name: every number is
+ * used once and is below how many there are. It says nothing else.
+ */
+function calls(entryId: string, p: VPolicy, groupPolicies: number, numbers: Set<string>): boolean {
+  if (p.policyClass !== 'identity-group') return entryId === p.entry;
+  const n = /^group:(0|[1-9][0-9]{0,5}):/u.exec(entryId)?.[1];
+  if (n === undefined || Number(n) >= groupPolicies || numbers.has(n) || entryId !== `group:${n}:${p.entry}`.slice(0, 256)) return false;
+  numbers.add(n);
+  return true;
+}
+
 /** The verifier's own call: policies by their place in the claim, no condition and so no context. */
 function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], held: ReadonlySet<string>): EvaluatorCall {
   const of = (policyClass: VPolicy['policyClass'], level: number | null = null): { name: string; document: unknown }[] =>
@@ -492,16 +505,17 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
       checks.add('policies', 'inconclusive', `groups: ${inherited.reason}`);
       return verdict();
     }
-    for (const [i, p] of inherited.policies.entries()) own.push({ policyClass: 'identity-group', level: null, name: `v:identity-group:${String(i)}`, document: p.document, sha256: p.sha256 });
+    for (const [i, p] of inherited.policies.entries()) own.push({ policyClass: 'identity-group', level: null, name: `v:identity-group:${String(i)}`, entry: p.entry, document: p.document, sha256: p.sha256 });
   }
-  // The same policies, in the order of the claim.
+  // The same policies under their own names, in the order of the claim.
+  const numbers = new Set<string>();
   const left = [...set.value.policies, ...own];
   const order: VPolicy[] = [];
   for (const p of claim.policies) {
-    const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256);
+    const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256 && calls(p.entryId, q, own.length, numbers));
     if (i >= 0) order.push(...left.splice(i, 1));
   }
-  checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies are those the evidence establishes');
+  checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies, and their names, are those the evidence establishes');
   checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
   if (!checks.clean()) return verdict();
 

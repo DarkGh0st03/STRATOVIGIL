@@ -264,6 +264,31 @@ describe('an altered classification is never VERIFIED', () => {
     }
   });
 
+  it('a policy under another name, whatever its class', async () => {
+    const [limit, own] = [`arn:aws:iam::${MEMBER}:policy/limit`, `arn:aws:iam::${MEMBER}:policy/own`];
+    const all = doc({ Effect: 'Allow', Action: '*', Resource: '*' });
+    const organization = inOrganization({ 'p-extraextra': all }, { 'p-rcpextra00': doc({ Effect: 'Deny', Principal: '*', Action: 's3:*', Resource: '*' }) });
+    const { input, claim } = await classify({
+      world: {
+        ...organization,
+        principals: [
+          { arn: CALLER, type: 'role', trust: doc(trusts()), inline: { ask: doc(allow()), again: doc(allow()) }, managed: [own], boundary: limit },
+          { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null },
+        ],
+        managedPolicies: [{ arn: limit, doc: all }, { arn: own, doc: doc(allow(undefined, { Action: 's3:GetObject' })) }],
+      },
+    });
+    expect(claim.policies.map((p) => p.entryId).sort()).toEqual([`boundary:${limit}`, 'identity:inline:again', 'identity:inline:ask', `identity:managed:${own}`, 'rcp:1:p-rcpextra00', 'scp:0:p-FullAWSAccess', 'scp:1:p-FullAWSAccess', 'scp:1:p-extraextra', 'trust'].sort());
+    expect(failing(await verify(claim, input))).toEqual(['VERIFIED', 'VALIDATED']);
+    for (const [i, { entryId }] of claim.policies.entries()) {
+      for (const name of ['reviewed-and-approved', `${entryId}x`, claim.policies[i === 0 ? 1 : 0]?.entryId ?? '']) {
+        const copy = structuredClone(claim);
+        (copy.policies[i] as { entryId: string }).entryId = name;
+        expect(failing(await verify(copy, input)), `${entryId} as ${name}`).toEqual(['FAILED', 'UNKNOWN', 'policies']);
+      }
+    }
+  });
+
   it('rules this verifier does not rebuild are INCONCLUSIVE', async () => {
     const { input, claim } = await classify(CASE);
     for (const field of ['classifier', 'catalog', 'registry', 'keyApplicability', 'evaluationContract', 'resolver', 'contextBuilder', 'conclusionRules'] as const) {

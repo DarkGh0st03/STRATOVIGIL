@@ -51,8 +51,9 @@ makes it `INCONCLUSIVE`. Only `VERIFIED` exposes an outcome other than
 evaluator did not answer, a stored record that differs is inconclusive too: it
 shows no alteration.
 
-A run of another build, semantic profile or configuration is refused with
-`other-build`, `other-profile` or `other-configuration`. Nothing was checked,
+A run of another build, semantic profile or configuration, or one that names
+other versions than this build has, is refused with `other-build`,
+`other-profile`, `other-configuration` or `other-versions`. Nothing was checked,
 so it is not called `FAILED`, and no run is published. Classify the request
 again with the present build.
 

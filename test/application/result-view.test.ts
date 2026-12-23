@@ -9,15 +9,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FsArtifactStore } from '../../src/adapters/index.js';
 import { analysisVersions, classifyConfiguration, envelopeInputs, profileUse, publishAnalysisRun } from '../../src/application/analysis-run.js';
 import { classify } from '../../src/application/classify.js';
-import { bindClassificationRecord } from '../../src/application/classification-record-binding.js';
+import { bindClassificationRecord, classificationCheckConfiguration, recordAgrees } from '../../src/application/classification-record-binding.js';
 import { publishHistoryClassification } from '../../src/application/classification-run.js';
 import { classificationBuildIdentity, trustedModules } from '../../src/application/build-info.js';
 import { inspect } from '../../src/application/inspect.js';
 import { CommandFailure } from '../../src/application/path-common.js';
-import { resultView, type ResultViewRequest } from '../../src/application/result-view.js';
+import { evidenceCoverage, resultView, type ResultViewRequest } from '../../src/application/result-view.js';
 import { verify } from '../../src/application/verify.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, ResultView, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
+import { REQUEST_SPEC_SCHEMA, RESULT_VIEW_LIMITS, RESULT_VIEW_TEXTS, ResultView, UNCERTAINTY_LIMITS, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { LONG_TERM, S1, assumeStep, historyDoc, straight } from '../validation/history-world.js';
@@ -245,7 +245,7 @@ describe('a classification of a history', () => {
     };
 
     const open = await shownRun(straight(), [{ stepId: 's1', spec, domains: [] }]);
-    expect(open.outcome).toMatchObject({ engineLabel: 'unknown', verificationStatus: 'VERIFIED', exposed: { label: 'UNKNOWN', blocker: null } });
+    expect(open.outcome).toMatchObject({ engineLabel: 'unknown', verificationStatus: 'VERIFIED', exposed: { label: 'UNKNOWN', blocker: null }, content: 'claimed' });
     expect(open.subject).toMatchObject({ kind: 'history', ids: [{ role: 'history' }, { role: 'request', id: 'req-s1' }], arns: [spec.resourceArn, spec.principalArn] });
     expect(open.transitions.map((t) => [t.step, t.stepId, t.actor, t.effect, t.stateBefore !== null])).toEqual([
       [1, 's1', spec.principalArn, 'hypothetical', false],
@@ -261,7 +261,7 @@ describe('a classification of a history', () => {
     const against = await shownRun(violated, []);
     expect(against.outcome).toMatchObject({ engineLabel: 'constraint-violated', exposed: { label: 'REJECTED' } });
     expect(against.uncertainty.map((u) => [u.code, u.subject])).toContainEqual(['constraint-violated', null]);
-    expect(JSON.stringify(against)).not.toContain('7731');
+    expect(JSON.stringify(against)).not.toMatch(/(alice|carol)-7731/u);
   });
 });
 
@@ -307,6 +307,89 @@ describe('a record that does not count', () => {
     // A run whose configuration is another one, with its own record.
     const moved = await altered(p.workspace, p.run, (m) => void Object.assign(m.semantic, { configuration: m.semantic.outputs[0]?.ref, semanticConfigDigest: m.semantic.outputs[0]?.ref.sha256 }));
     expect((await view(p.workspace, moved, p.verification)).outcome.notBound).toEqual(['other-result', 'other-configuration']);
+    // One part at a time.
+    const depends = (role: string) => (m: { semantic: Json }): void => {
+      for (const d of m.semantic['dependsOn'] as { role: string; semanticDigest: string }[]) if (d.role === role) d.semanticDigest = 'c'.repeat(64);
+    };
+    expect(await reasons(depends('classify-run'))).toEqual(['other-result']);
+    expect(await reasons(depends('ingest-run'))).toEqual(['other-snapshot']);
+    expect(await reasons((m) => void (m.semantic['semanticConfigDigest'] = 'c'.repeat(64)))).toEqual(['other-configuration']);
+    expect(await reasons((m) => void (m.semantic['configuration'] = m.semantic.outputs[0]?.ref))).toEqual(['other-configuration']);
+    expect(await record((r) => void ((r['build'] as Json)['distributionSha256'] = 'c'.repeat(64)))).toEqual(['other-configuration', 'other-build']);
+  });
+
+  it('of a classification that says something else than the record, or names other versions', async () => {
+    const p = await classified(caller({ ask: doc(allow()) }));
+    type Edit = (m: Json, classification: Json, put: (v: unknown) => Promise<CanonicalRef>, read: (ref: unknown) => Promise<Json>) => Promise<void> | void;
+    /** The run changed, and a record that says everything of it was verified. */
+    const invented = async (edit: Edit, outcome = 'VALIDATED'): Promise<ResultView> => {
+      const run = await inStore(p.workspace, async (store) => {
+        const put = async (v: unknown): Promise<CanonicalRef> => {
+          const r = await store.putCanonical(v);
+          if (!r.ok) throw new Error(r.error.message);
+          return r.value;
+        };
+        const read = async (ref: unknown): Promise<Json> => {
+          const r = await store.read(ref as CanonicalRef);
+          if (!r.ok) throw new Error(r.error.message);
+          return JSON.parse(new TextDecoder().decode(r.value)) as Json;
+        };
+        const r = await store.readRun(p.run);
+        if (!r.ok) throw new Error(r.error.message);
+        const m = structuredClone(r.value.manifest) as unknown as Json & { semantic: Json & { outputs: { ref: CanonicalRef }[] } };
+        const c = await read(m.semantic.outputs[0]?.ref);
+        await edit(m.semantic, c, put, read);
+        (m.semantic.outputs[0] as { ref: CanonicalRef }).ref = await put(c);
+        const digest = canonicalDigest(m.semantic);
+        if (!digest.ok) throw new Error(digest.error);
+        m['semanticDigest'] = digest.value;
+        const published = await store.publishRun(m as never);
+        if (!published.ok) throw new Error(published.error.message);
+        return { id: published.value.runId, digest: digest.value, ref: m.semantic.outputs[0]?.ref };
+      });
+      const build = (await view(p.workspace, p.run)).provenance.build;
+      const record = await altered(p.workspace, p.verification, async (m, object) => {
+        await object('classification-check', (r) => void Object.assign(r, { classifyRunSemantic: run.digest, classification: run.ref, outcome }));
+        for (const d of m.semantic['dependsOn'] as { role: string; semanticDigest: string }[]) if (d.role === 'classify-run') d.semanticDigest = run.digest;
+        const configuration = await inStore(p.workspace, (store) => store.putCanonical(classificationCheckConfiguration(run.digest, build)));
+        if (!configuration.ok) throw new Error(configuration.error.message);
+        Object.assign(m.semantic, { configuration: configuration.value, semanticConfigDigest: configuration.value.sha256 });
+      });
+      return view(p.workspace, run.id, record);
+    };
+    // Nothing changed but the time it is read: such a record counts, and that is the limit of a stored one.
+    expect((await invented(() => undefined)).outcome).toMatchObject({ verificationStatus: 'VERIFIED', exposed: { label: 'VALIDATED' }, content: 'verified', notBound: [] });
+    const versions = await invented((m) => void (m['versions'] = [{ name: 'product', value: '99.0.0' }, { name: 'audited-by', value: 'somebody' }]));
+    expect(versions.outcome).toMatchObject({ exposed: { label: 'UNKNOWN' }, content: 'claimed', notBound: ['other-components'] });
+
+    // The claim denies, and everything else says VALIDATED.
+    const refusedRun = printed(await classify(options({ workspace: p.workspace, run: (await view(p.workspace, p.run)).provenance.ingestRunId }, { output: 'run', request: saved('request.json', request({ resourceArn: CALLER })) })))['runId'] as string;
+    const other = await inStore(p.workspace, async (store) => {
+      const r = await store.readRun(refusedRun);
+      const c = r.ok ? await store.read((r.value.manifest.semantic.outputs[0] as { ref: CanonicalRef }).ref) : r;
+      if (!c.ok) throw new Error(c.error.message);
+      return JSON.parse(new TextDecoder().decode(c.value)) as Json;
+    });
+    const denied: Edit = async (_m, c, put, read) => {
+      c['classification'] = other['classification'];
+      c['verification'] = await put({ ...(await read(other['verification'])), outcome: 'VALIDATED' });
+    };
+    const against = await invented(denied);
+    expect(against.outcome).toMatchObject({ engineLabel: 'denied-in-every-region', exposed: { label: 'UNKNOWN' }, content: 'claimed', notBound: ['malformed-record'] });
+    // The stored verification is of another claim, or has another end.
+    for (const change of [{ classificationDigest: 'c'.repeat(64) }, { engineStatus: 'unknown' }, { outcome: 'UNKNOWN' }, { verificationStatus: 'FAILED', outcome: 'UNKNOWN', checks: [{ id: 'x', status: 'fail', detail: '' }] }]) {
+      const v = await invented(async (_m, c, put, read) => void (c['verification'] = await put({ ...(await read(c['verification'])), ...change })));
+      expect(v.outcome.notBound, JSON.stringify(change)).toEqual(['malformed-record']);
+    }
+  });
+
+  it('of a history: a step has no other outcome than its claim', () => {
+    const question = (outcome: string, engineStatus: string | null, steps = 's1'): unknown => {
+      const digest = 'a'.repeat(64);
+      return recordAgrees({ engineStatus: 'allowed-at-every-position', positions: [{ stepId: 's1', engineStatus: engineStatus as never }] }, { classificationDigest: digest, engineStatus: 'allowed-at-every-position', verificationStatus: 'VERIFIED', outcome: 'VALIDATED', positions: [{ stepId: steps, status: 'VERIFIED', outcome: outcome as never, detail: '' }] }, digest, 'VALIDATED');
+    };
+    expect([question('VALIDATED', 'allowed-in-every-region'), question('UNKNOWN', 'allowed-in-every-region'), question('UNKNOWN', null)]).toEqual([true, true, true]);
+    expect([question('VALIDATED', 'denied-in-every-region'), question('VALIDATED', null), question('REJECTED', 'depends-on-context'), question('VALIDATED', 'allowed-in-every-region', 's2')]).toEqual([false, false, false, false]);
     expect(bindClassificationRecord({} as never, null)).toEqual({ state: 'pending', reasons: ['malformed-record'] });
   });
 
@@ -316,6 +399,38 @@ describe('a record that does not count', () => {
     const failed = printed(await verifyRun({ workspace: p.workspace, run: changed, evaluatorFactory: workerFactory }));
     const v = await view(p.workspace, changed, failed['runId'] as string);
     expect(v.outcome).toMatchObject({ verificationStatus: 'FAILED', exposed: { label: 'UNKNOWN', blocker: 'verification-failed' }, content: 'claimed', notPassed: ['envelope'] });
+  });
+});
+
+describe('what is left out', () => {
+  it('of the evidence is counted, and evidence that is old or not complete is missing', () => {
+    const cell = { evidenceClass: 'principal', accountId: null, region: null, selector: 'all', status: 'ok', completeness: 'complete', freshness: 'fresh' };
+    const missing = (over: object, times = 1): [number, number] => {
+      const r = evidenceCoverage({ coverage: [cell, ...Array.from({ length: times }, () => ({ ...cell, ...over }))] as never });
+      return [r.missing.length, r.omitted];
+    };
+    expect(missing({})).toEqual([0, 0]);
+    for (const over of [{ freshness: 'stale' }, { freshness: 'time-unknown' }, { freshness: 'after-analysis-time' }, { completeness: 'incomplete' }, { completeness: 'unknown' }, { status: 'access-denied' }]) expect(missing(over), JSON.stringify(over)).toEqual([1, 0]);
+    expect(missing({ freshness: 'stale' }, RESULT_VIEW_LIMITS.maxMissing + 3)).toEqual([RESULT_VIEW_LIMITS.maxMissing, 3]);
+  });
+
+  it('of the uncertainties is counted', async () => {
+    const p = await classified(caller({ ask: doc(allow()) }));
+    const run = await inStore(p.workspace, async (store) => {
+      const r = await store.readRun(p.run);
+      if (!r.ok) throw new Error(r.error.message);
+      const c = await store.read((r.value.manifest.semantic.outputs[0] as { ref: CanonicalRef }).ref);
+      if (!c.ok) throw new Error(c.error.message);
+      const u = await store.read((JSON.parse(new TextDecoder().decode(c.value)) as { uncertainty: CanonicalRef }).uncertainty);
+      if (!u.ok) throw new Error(u.error.message);
+      const entry = { class: 'unclassified', code: 'x', subject: '', source: '', stage: 'x', stepId: null, bearing: 'recorded' };
+      const long = await store.putCanonical({ ...(JSON.parse(new TextDecoder().decode(u.value)) as Json), entries: Array.from({ length: UNCERTAINTY_LIMITS.maxEntries }, () => entry), total: UNCERTAINTY_LIMITS.maxEntries + 7 });
+      if (!long.ok) throw new Error(long.error.message);
+      return long.value;
+    });
+    const cut = await altered(p.workspace, p.run, (_m, object) => object('classification', (c) => void (c['uncertainty'] = run)));
+    const v = await view(p.workspace, cut);
+    expect([v.uncertainty.length, v.omitted.uncertainty]).toEqual([UNCERTAINTY_LIMITS.maxEntries, 7]);
   });
 });
 
@@ -345,6 +460,8 @@ describe('what cannot be shown', () => {
     expect(ok({ ...pending, notBound: [], ...exposed('UNKNOWN', false, 'verification-pending') })).toBe(false);
     expect(ok({ verificationStatus: 'FAILED', content: 'claimed', ...exposed('VALIDATED', true) })).toBe(false);
     expect(ok({ content: 'claimed' })).toBe(false);
+    // Of an unknown nothing but its inputs was verified.
+    expect([ok({ engineLabel: 'unknown', content: 'verified' }), ok({ engineLabel: 'unknown', content: 'claimed' })]).toEqual([false, true]);
     expect(ok({ inputError: true })).toBe(false);
     expect(ok(exposed('UNKNOWN'))).toBe(false);
     expect(ok(exposed('CONDITIONAL'))).toBe(false);

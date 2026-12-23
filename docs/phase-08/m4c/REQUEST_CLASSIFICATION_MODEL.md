@@ -150,8 +150,10 @@ or classifier of the engine, it rebuilds:
 
 1. the bindings to request, snapshot, domains, group evidence and semantic
    profile;
-2. the participating policies, all of them, and the table of sources with
-   what is known of each;
+2. the participating policies, all of them and each under its name in the
+   evidence, and the table of sources with what is known of each. The policies
+   of groups carry a number too, as two groups may each have one of the same
+   name; it only has to be the number of no other;
 3. the states of every key, and the regions;
 4. the cells: every combination, once, in order;
 5. the decision of every cell, the statements that decide it, and for a

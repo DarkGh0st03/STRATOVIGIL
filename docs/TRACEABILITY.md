@@ -104,6 +104,7 @@ separate commit after it.
 | `evidence/a1a543ea7bd479308662d73fac20b6f53c9ea40d/` | final source commit of the commands that classify one supplied request, and of the verification of stored classifications without the engine | evidence of that change |
 | `evidence/bb71aa37aa3beb0c87ee9ad199fffd42c792a169/` | final source commit of the binding of a declared path to a supplied history | evidence of that change |
 | `evidence/18ab09c2ab0d07e0a900f081ad5e15b35a41f288/` | final source commit of the runs of a classification and of the view of a stored run | evidence of that change |
+| `evidence/fcee7a6515e2fbd108e1cdfe2080866c5f455c78/` | final source commit of two corrections of the verification and of the reports of a stored run | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

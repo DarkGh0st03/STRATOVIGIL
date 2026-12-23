@@ -44,7 +44,9 @@ import {
   type BuildIdentity,
   type CanonicalRef,
   type ClassificationCheck,
+  type ClassificationStatus,
   type ComponentVersions,
+  type HistoryStatus,
   type HistoryStepRecord,
   type RunManifest,
   type ValidationSpec,
@@ -120,8 +122,8 @@ async function ingestOf(store: ArtifactStore, named: { readonly dependsOnRuns: r
   return { runId, manifest: manifest as RunManifest, snapshot: await object(store, snapshot, Snapshot, 'snapshot'), config: config.data };
 }
 
-/** The coverage of the evidence by class, and every cell of it that is not complete and fresh. */
-function evidenceCoverage({ coverage }: Snapshot): Pick<View['coverage'], 'evidence' | 'missing'> & { readonly omitted: number } {
+/** The coverage of the evidence by class, and every cell of it that is not complete and fresh; those over the bound are counted. */
+export function evidenceCoverage({ coverage }: Pick<Snapshot, 'coverage'>): Pick<View['coverage'], 'evidence' | 'missing'> & { readonly omitted: number } {
   const tally = <T extends string>(values: readonly T[]): { value: T; count: number }[] => unique(values).map((value) => ({ value, count: values.filter((v) => v === value).length }));
   const evidence = unique(coverage.map((c) => c.evidenceClass)).map((evidenceClass) => {
     const of = coverage.filter((c) => c.evidenceClass === evidenceClass);
@@ -372,26 +374,29 @@ interface Position {
 }
 interface Positions {
   readonly list: readonly Position[];
-  readonly engineStatus: View['outcome']['engineLabel'];
+  readonly engineStatus: ClassificationStatus | HistoryStatus;
   readonly ids: View['subject']['ids'];
   readonly maxCells: Budget;
+  /** The verification the run names; it counts only with a record. */
+  readonly verification: ClassificationVerification | HistoryClassificationVerification;
 }
 
 async function requestPosition(store: ArtifactStore, m: ClassificationRunManifest, spec: CanonicalRef, domains: CanonicalRef): Promise<Positions> {
   const s = await object(store, spec, RequestSpec, 'request');
   const c = await object(store, m.classification, RequestClassification, 'classification');
   const position: Position = { stepId: null, spec: s, domains: await listOf(store, domains, DeclaredKeyDomain, 'domains'), classification: c, transition: { effect: null, stateBefore: null, stateAfter: null, outcome: null } };
-  return { list: [position], engineStatus: c.engineStatus, ids: [{ role: 'request', id: s.requestId }], maxCells: { name: 'maxCells', value: c.limits.maxCells, default: REQUEST_CLASSIFICATION_LIMITS.maxCells } };
+  return { list: [position], engineStatus: c.engineStatus, ids: [{ role: 'request', id: s.requestId }], maxCells: { name: 'maxCells', value: c.limits.maxCells, default: REQUEST_CLASSIFICATION_LIMITS.maxCells }, verification: await object(store, m.verification, ClassificationVerification, 'verification') };
 }
 
-async function historyPositions(store: ArtifactStore, m: ClassificationRunManifest & { readonly inputs: { readonly scope: 'history' } }, verified: boolean): Promise<Positions> {
+async function historyPositions(store: ArtifactStore, m: ClassificationRunManifest & { readonly inputs: { readonly scope: 'history' } }): Promise<Positions> {
   const c = await object(store, m.classification, HistoryClassification, 'classification');
   const requests = await listOf(store, m.inputs.requests, PositionRequest, 'requests');
   await object(store, m.inputs.suppliedHistory, SuppliedHistoryManifest, 'supplied-history');
   const structure = await object(store, m.inputs.historyVerification, HistoryVerificationRecord, 'history-verification');
   const { conclusion } = await object(store, structure.engineRecord, TransitionHistoryRecord, 'history-record');
   const steps = new Map<string, HistoryStepRecord>(conclusion.outcome === 'refused' ? [] : conclusion.steps.map((s) => [s.stepId, s]));
-  const outcomes = new Map((await object(store, m.verification, HistoryClassificationVerification, 'verification')).positions.map((x) => [x.stepId, x.outcome]));
+  const verification = await object(store, m.verification, HistoryClassificationVerification, 'verification');
+  const outcomes = new Map(verification.positions.map((x) => [x.stepId, x.outcome]));
   const list = c.positions.map((x): Position => {
     const supplied = requests.find((r) => r.stepId === x.stepId);
     const spec = RequestSpec.safeParse(supplied?.spec);
@@ -402,11 +407,11 @@ async function historyPositions(store: ArtifactStore, m: ClassificationRunManife
       spec: spec.success ? spec.data : null,
       domains: supplied?.domains ?? [],
       classification: x.classification,
-      transition: { effect: step === undefined ? null : 'hypothetical', stateBefore: operation?.preOverlay ?? null, stateAfter: operation?.postOverlay ?? null, outcome: verified ? (outcomes.get(x.stepId) ?? 'UNKNOWN') : null },
+      transition: { effect: step === undefined ? null : 'hypothetical', stateBefore: operation?.preOverlay ?? null, stateAfter: operation?.postOverlay ?? null, outcome: outcomes.get(x.stepId) ?? 'UNKNOWN' },
     };
   });
   const ids: View['subject']['ids'] = [...(conclusion.outcome === 'refused' ? [] : [{ role: 'history' as const, id: conclusion.historyId }]), ...list.flatMap((x) => (x.spec === null ? [] : [{ role: 'request' as const, id: x.spec.requestId }]))];
-  return { list, engineStatus: c.engineStatus, ids, maxCells: { name: 'maxCells', value: c.limits.maxCells, default: null } };
+  return { list, engineStatus: c.engineStatus, ids, maxCells: { name: 'maxCells', value: c.limits.maxCells, default: null }, verification };
 }
 
 /** The statements the decisions of a position rest on. For a decision that depends on the context only their number is given: which statement decides would tell apart the states. */
@@ -446,17 +451,17 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
   const ingest = await ingestOf(store, manifest.provenance, semantic.dependsOn.find((d) => d.role === 'ingest-run')?.semanticDigest, m.inputs.snapshot);
   const build = p.build ?? (await classificationBuildIdentity());
 
+  const { inputs } = m;
+  const at = inputs.scope === 'request' ? await requestPosition(store, m, inputs.spec, inputs.domains) : await historyPositions(store, { ...m, inputs });
   let binding: Bound<ClassificationCheck> = { ...NO_RECORD, named: false };
   if (p.verification !== null) {
     const v = await readAnalysisRun(store, p.verification, 'verify-classification');
     const [own] = v.semantic.outputs;
-    const question = { manifest, classificationRef: output.ref, classification: m, ingestSemanticConfigDigest: ingest.manifest.semantic.semanticConfigDigest, verifyManifest: v, build };
+    const question = { manifest, classificationRef: output.ref, classification: m, ingestSemanticConfigDigest: ingest.manifest.semantic.semanticConfigDigest, verifyManifest: v, build, claimed: { engineStatus: at.engineStatus, positions: at.list.map((x) => ({ stepId: x.stepId, engineStatus: x.classification?.engineStatus ?? null })) }, verification: at.verification };
     binding = { ...(v.semantic.outputs.length !== 1 || own?.role !== 'classification-check' ? NO_RECORD : bindClassificationRecord(question, await readJson(store, own.ref, 'classification-check'))), named: true };
   }
   const status: VerificationStatus = binding.state === 'bound' ? binding.record.verificationStatus : 'PENDING';
   const verified = status === 'VERIFIED';
-  const { inputs } = m;
-  const at = inputs.scope === 'request' ? await requestPosition(store, m, inputs.spec, inputs.domains) : await historyPositions(store, { ...m, inputs }, verified);
   const report = await object(store, m.uncertainty, UncertaintyReport, 'uncertainty-report');
   const { decisive, omitted: withheld } = decisiveOf(at.list);
   const { evidence, missing, omitted } = evidenceCoverage(ingest.snapshot);
@@ -466,7 +471,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
   const [only] = at.list;
   const conditional =
     verified && outcome === 'CONDITIONAL' && inputs.scope === 'request' && only !== undefined && only.classification !== null
-      ? await object(store, m.verification, ClassificationVerification, 'verification').then((verification) => conditionalStatement({ outcome, dependsOn: verification.dependsOn, classification: only.classification as RequestClassification, verification }))
+      ? conditionalStatement({ outcome, dependsOn: at.verification.dependsOn, classification: only.classification, verification: at.verification as ClassificationVerification })
       : null;
   return finished({
     schema: RESULT_VIEW_SCHEMA,
@@ -476,7 +481,8 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
       verificationStatus: status,
       exposed: { label: outcome, provisional: false, blocker: status === 'PENDING' ? 'verification-pending' : status === 'FAILED' ? 'verification-failed' : status === 'INCONCLUSIVE' ? 'verification-inconclusive' : null },
       inputError: false,
-      content: verified ? 'verified' : 'claimed',
+      // Of an unknown only the inputs were verified: its reasons are those the engine gives.
+      content: verified && at.engineStatus !== 'unknown' ? 'verified' : 'claimed',
       verification: binding.named ? 'stored-record' : 'none',
       notBound: reasonsOf(binding),
       notPassed: binding.state === 'bound' ? binding.record.checks.filter((c) => c.status !== 'pass').map((c) => c.id) : [],
@@ -492,7 +498,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
       { digest: semantic.semanticConfigDigest, profile: semantic.profile, domains: domainsOf(at.list), budgets: [{ name: 'evaluationDeadlineMs', value: CLASSIFICATION_EVALUATION_DEADLINE_MS, default: null }, at.maxCells] },
       ingest,
     ),
-    transitions: at.list.map(({ stepId, spec, transition }, i) => ({ step: i + 1, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: [], ...transition })),
+    transitions: at.list.map(({ stepId, spec, transition }, i) => ({ step: i + 1, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: [], ...transition, outcome: verified ? transition.outcome : null })),
     rules: { decisive, registry: registryOf(specs.map((s) => s.action)), catalog: [] },
     coverage: { evidence, missing, policySources: at.list.flatMap(({ stepId, classification }) => (classification?.coverage ?? []).map((c) => ({ stepId, ...c }))) },
     uncertainty: report.entries.map(shown),

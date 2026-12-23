@@ -149,6 +149,39 @@ describe('a classification as a run', () => {
     });
     expect(brief(await verified(g.at.workspace, swapped))).toEqual(['FAILED', 'UNKNOWN', ['group-evidence'], []]);
   });
+
+  it('does not take evidence about groups that it cannot reproduce, or that is about something else', async () => {
+    const g = await groupRun();
+    const ws = g.at.workspace;
+    const publish = async (over: Json = {}): Promise<string> => printed(await classify(options(g.at, { request: g.request, groups: g.groups, output: 'run', ...over })))['runId'] as string;
+    const run = await publish();
+    const source = (m: Loose): { ref: unknown } => m.semantic.inputs.find((i) => i.role === 'group-evidence-manifest') as { ref: unknown };
+    const { ref } = source(structuredClone(await manifestOf(ws, run)));
+    const manifest = (await objectOf(ws, ref as CanonicalRef)) as Json;
+
+    // Made by a version this build has not: nothing can be said of it, and that is no pass.
+    const later = await altered(ws, run, async (m) => void (source(m).ref = await put(ws, { ...manifest, schema: String(manifest['schema']).replace(/v[\d.]+$/u, 'v9.9') })));
+    expect(brief(await verified(ws, later))).toEqual(['INCONCLUSIVE', 'UNKNOWN', [], ['group-evidence']]);
+
+    // A request without groups, next to a source of groups.
+    const without = printed(await classify(options(g.at, { request: g.request, output: 'run' })))['runId'] as string;
+    const added = await altered(ws, without, (m) => void (m.semantic.inputs = [...m.semantic.inputs, { role: 'group-evidence-manifest', ref }].sort((a, b) => (a.role < b.role ? -1 : 1))));
+    expect(brief(await verified(ws, added))).toEqual(['FAILED', 'UNKNOWN', ['group-evidence'], []]);
+
+    // The same evidence, read by another ingest run than the one the classification rests on.
+    const again = await inStore(ws, async (store) => {
+      const r = await store.readRun(g.at.run);
+      if (!r.ok) throw new Error(r.error.message);
+      const m = structuredClone(r.value.manifest) as unknown as { execution: Json };
+      m.execution['startedAt'] = '2020-01-01T00:00:00.000Z';
+      const p = await store.publishRun(m as never);
+      if (!p.ok) throw new Error(p.error.message);
+      return p.value.runId;
+    });
+    expect(again).not.toBe(g.at.run);
+    const moved = await altered(ws, run, (m) => void (m.provenance.dependsOnRuns = [{ role: 'ingest-run', runId: again }]));
+    expect(brief(await verified(ws, moved))).toEqual(['FAILED', 'UNKNOWN', ['group-evidence'], []]);
+  });
 });
 
 describe('a run that says something else', () => {
@@ -224,6 +257,8 @@ describe('what this build cannot judge', () => {
     expect(await codes(await withClassification(ws, run, (x) => ({ ...x, profile: { ...x.profile, digest: 'c'.repeat(64) } })))).toEqual(['other-profile']);
     const configuration = await put(ws, { schema: 'another' });
     expect(await codes(await altered(ws, run, (m) => void Object.assign(m.semantic, { configuration, semanticConfigDigest: configuration.sha256 })))).toEqual(['other-configuration']);
+    expect(await codes(await altered(ws, run, (m) => void (m.semantic['semanticConfigDigest'] = 'c'.repeat(64))))).toEqual(['other-configuration']);
+    expect(await codes(await altered(ws, run, (m) => void (m.semantic['versions'] = [{ name: 'product', value: '99.0.0' }, { name: 'audited-by', value: 'somebody' }])))).toEqual(['other-versions']);
     expect(await codes(at.run)).toEqual(['wrong-run-kind']);
     const v = await verified(ws, run);
     expect(await codes(v['runId'] as string)).toEqual(['wrong-run-kind']);

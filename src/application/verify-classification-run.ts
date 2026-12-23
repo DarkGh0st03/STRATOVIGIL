@@ -17,20 +17,19 @@ import {
   CLASSIFICATION_CHECK_SCHEMA,
   ClassificationCheck,
   ClassificationRunManifest,
-  VERIFY_CLASSIFICATION_CONFIG_SCHEMA,
   type BuildIdentity,
   type CanonicalRef,
   type ClassificationCheckId,
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { CLASSIFICATION_EVALUATION_DEADLINE_MS, classifyConfiguration, envelopeInputs, profileUse, publishAnalysisRun, readAnalysisRun } from './analysis-run.js';
+import { analysisVersions, classifyConfiguration, envelopeInputs, profileUse, publishAnalysisRun, readAnalysisRun } from './analysis-run.js';
 import { profileOfThisBuild } from './classification-objects.js';
 import { repeatClassification } from './classification-use.js';
 import { verifyGroupAdapterLineage } from './group-lineage.js';
 import { verifyPublishedRun } from './integrity.js';
 import { fail, readJson, storeCanonical } from './path-common.js';
-import { classificationCheckVersions } from './classification-record-binding.js';
+import { classificationCheckConfiguration, classificationCheckVersions } from './classification-record-binding.js';
 
 type Check = ClassificationCheck['checks'][number];
 const equal = (a: unknown, b: unknown): boolean => {
@@ -61,6 +60,7 @@ export async function verifyClassificationRun(store: ArtifactStore, runId: strin
     ...(equal(m.build, build) ? [] : ['other-build']),
     ...(equal(m.profile, profileOfThisBuild()) ? [] : ['other-profile']),
     ...(semantic.configuration.sha256 === configuration.value && semantic.semanticConfigDigest === configuration.value ? [] : ['other-configuration']),
+    ...(equal(semantic.versions, analysisVersions()) ? [] : ['other-versions']),
   ];
   if (other.length > 0) return fail('input-error', 'classify-run', ...other.map((code) => ({ code, message: 'not verified: this build has another one; classify the request again' })));
 
@@ -100,7 +100,7 @@ export async function verifyClassificationRun(store: ArtifactStore, runId: strin
   });
   const versions = classificationCheckVersions();
   const recordRef = await storeCanonical(store, record, null, 'classification-check');
-  const configRef = await storeCanonical(store, { schema: VERIFY_CLASSIFICATION_CONFIG_SCHEMA, classifyRunSemantic: run.semanticDigest, build, evaluationDeadlineMs: CLASSIFICATION_EVALUATION_DEADLINE_MS, versions }, null, 'configuration');
+  const configRef = await storeCanonical(store, classificationCheckConfiguration(run.semanticDigest, build), null, 'configuration');
   const published = await publishAnalysisRun(
     store,
     { command: 'verify-classification', inputs: [], configuration: configRef, profile: semantic.profile, versions, outputs: [{ role: 'classification-check', ref: recordRef }], outcome: verificationStatus },

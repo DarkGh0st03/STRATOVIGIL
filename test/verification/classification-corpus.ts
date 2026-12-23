@@ -153,6 +153,7 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('state-digest-mismatch', 'allowed', 's05-other-profile', 'binding:profile', 'the digest of another semantic profile', (c) => { c.binding.profileDigest = OTHER; }),
   request('state-digest-mismatch', 'allowed', 's06-other-document', 'policies', 'the digest of another policy document', (c) => { must(c.policies[0]).sha256 = OTHER; }),
   request('state-digest-mismatch', 'allowed', 's07-older-rules', 'versions', 'rules this verifier does not know', (c) => { c.versions.classifier = '0.0.1'; }, 'INCONCLUSIVE'),
+  request('state-digest-mismatch', 'allowed', 's13-other-policy-name', 'policies', 'a policy that takes part has the name of no policy of the evidence', (c) => { must(c.policies[0]).entryId = 'reviewed-and-approved'; }),
   history('state-digest-mismatch', 'walk', 's08-claim-of-another-position', 'position:states', 'the claim of one position is given to another one', (c) => { positionOf(c, 's3').classification = structuredClone(claimAt(c, 's2')); c.cells = c.positions.reduce((n, p) => n + (p.classification?.cells.length ?? 0), 0); }),
   history('state-digest-mismatch', 'history', 's09-state-before-the-change', 'position:states', 'the last request is bound to the state before the change', (c) => { claimAt(c, 's2').binding.snapshotDigest = c.binding.snapshotDigest; }),
   history('state-digest-mismatch', 'history', 's10-other-written-document', 'binding:requests', 'the digest of other written documents', (c) => { c.binding.documentsDigest = OTHER; }),

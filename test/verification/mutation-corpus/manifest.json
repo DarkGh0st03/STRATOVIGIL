@@ -624,6 +624,14 @@
       "check": "versions"
     },
     {
+      "id": "mc4-s13-other-policy-name",
+      "category": "state-digest-mismatch",
+      "artefact": "classification/allowed/s13-other-policy-name.json",
+      "expectedVerdict": "FAILED",
+      "description": "a policy that takes part has the name of no policy of the evidence",
+      "check": "policies"
+    },
+    {
       "id": "mc4-s08-claim-of-another-position",
       "category": "state-digest-mismatch",
       "artefact": "classification/walk/s08-claim-of-another-position.json",

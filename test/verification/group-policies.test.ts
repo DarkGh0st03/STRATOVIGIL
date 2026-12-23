@@ -77,6 +77,34 @@ describe('complete evidence about the groups', () => {
   });
 });
 
+describe('the names of the policies of groups', () => {
+  it('are those of the evidence, each with a number of its own', async () => {
+    const me = [{ arn: BOB, userId: BOB_ID }];
+    const input = suppliedByUser({ groups: [OPS, DEV], opsMembers: me, devMembers: me, ops: { ask: doc(allow()), more: doc(allow()) }, dev: { ask: doc(allow()) }, managed: doc(allow()) }, evaluator);
+    const r = await classifySuppliedRequest(input);
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    const claim = r.value.classification;
+    const named = claim.policies.flatMap((p, i) => (p.policyClass === 'identity-group' ? [{ i, name: p.entryId }] : []));
+    expect(named.map((x) => x.name.replace(/^group:\d:/u, '')).sort()).toEqual(['inline:ask', 'inline:ask', 'inline:more', `managed:${ADMIN}`]);
+    expect(named.map((x) => x.name.split(':')[1]).sort()).toEqual(['0', '1', '2', '3']);
+    expect(seen(r.value)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    const said = async (name: (own: string) => string): Promise<void> => {
+      for (const { i, name: own } of named) {
+        const copy = structuredClone(claim);
+        (copy.policies[i] as { entryId: string }).entryId = name(own);
+        const v = await verifyRequestClassification({ classification: copy, spec: input.spec, domains: input.domains, snapshot: input.snapshot, profileDigest: fragmentProfileDigest(fragmentProfile()), read: async (ref) => { const x = await input.store.read(ref); return x.ok ? x.value : null; }, evaluator, groupEvidence: input.groupEvidence.evidence });
+        expect([name(own), v.status, v.checks.filter((c) => c.status !== 'pass').map((c) => c.id)]).toEqual([name(own), 'FAILED', ['policies']]);
+      }
+    };
+    await said(() => 'reviewed');
+    await said((own) => `${own}x`);
+    await said((own) => own.replace(/:\d:/u, ':4:'));
+    await said((own) => own.replace(/:(\d):/u, ':0$1:'));
+    // A number that another policy has.
+    await said((own) => own.replace(/:(\d):/u, (_m, d: string) => `:${String((Number(d) + 1) % 4)}:`));
+  });
+});
+
 describe('evidence that is not complete', () => {
   const member = [{ arn: BOB, userId: BOB_ID }];
   /** The change, and what the reason says. */
