@@ -3,15 +3,19 @@
  * CLI shell. M0: identity and usage. M1: `ingest` (offline synthetic
  * ingestion). M3: `validate`, `verify`, `inspect` (single-step path
  * validation, independent verification, MC8a exposure). IAM group evidence
- * extension: `access-review` (read-only evidence summary). Every other
+ * extension: `access-review` (read-only evidence summary). M4c: `classify`
+ * and `verify-classification` (one supplied request, read-only). Every other
  * analysis command still fails explicitly instead of pretending to run (no
  * placeholder semantics).
  */
 import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION } from '../foundation/index.js';
 import { accessReview } from './access-review.js';
+import type { ClassificationInputOptions } from './classification-inputs.js';
+import { classify } from './classify.js';
 import { ingest, type IngestOptions } from './ingest.js';
 import { inspect } from './inspect.js';
 import { validate, type CommandOutcome } from './validate.js';
+import { verifyClassification } from './verify-classification.js';
 import { verify } from './verify.js';
 
 export interface CliIo {
@@ -51,6 +55,17 @@ const USAGE = [
   '              read-only IAM group evidence review of a synthetic group bundle:',
   '              groups, members, policy attachments, documents, gaps and',
   '              conflicts. Evidence coverage only; writes nothing, no verdict.',
+  '  classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]',
+  '           [--group-fixture <dir> --group-config <file>] [--output summary|claim]',
+  '              read-only classification of one supplied request in the model,',
+  '              printed only as far as it was independently verified. Not an',
+  '              authorization; looks for no request; writes nothing. `claim`',
+  '              prints the unverified claim for `verify-classification`.',
+  '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file>',
+  '           --classification <file> [--domains <file>]',
+  '           [--group-fixture <dir> --group-config <file>]',
+  '              read-only independent verification of a saved claim over the same',
+  '              inputs; the outcome is the one obtained now. Writes nothing.',
   '',
   'Other analysis commands (report, gate, bench, score) are not implemented yet;',
   'see docs/README.md for the current scope.',
@@ -85,6 +100,22 @@ function parseFlags(args: readonly string[], known: readonly string[], required:
     values.set(flag, value);
   }
   return required.every((f) => values.has(f)) ? values : null;
+}
+
+const CLASSIFICATION_FLAGS = ['--workspace', '--run', '--request', '--domains', '--group-fixture', '--group-config'];
+const CLASSIFICATION_REQUIRED = ['--workspace', '--run', '--request'];
+
+/** The inputs both classification commands take; null when only one of the two group options is given. */
+function classificationInputs(flags: ReadonlyMap<string, string>): ClassificationInputOptions | null {
+  const [fixture, config] = [flags.get('--group-fixture'), flags.get('--group-config')];
+  if ((fixture === undefined) !== (config === undefined)) return null;
+  return {
+    workspace: flags.get('--workspace') ?? '',
+    run: flags.get('--run') ?? '',
+    request: flags.get('--request') ?? '',
+    domains: flags.get('--domains') ?? null,
+    groups: fixture === undefined || config === undefined ? null : { fixture, config },
+  };
 }
 
 function report(outcome: CommandOutcome, io: CliIo): number {
@@ -150,6 +181,19 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
     const output = flags?.get('--output') ?? 'summary';
     if (flags === null || (output !== 'summary' && output !== 'evidence')) return unsupported(args, io);
     return report(await accessReview({ fixture: flags.get('--fixture') ?? '', config: flags.get('--config') ?? '', output }), io);
+  }
+  if (command === 'classify') {
+    const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--output'], CLASSIFICATION_REQUIRED);
+    const inputs = flags === null ? null : classificationInputs(flags);
+    const output = flags?.get('--output') ?? 'summary';
+    if (inputs === null || (output !== 'summary' && output !== 'claim')) return unsupported(args, io);
+    return report(await classify({ ...inputs, output }), io);
+  }
+  if (command === 'verify-classification') {
+    const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);
+    const inputs = flags === null ? null : classificationInputs(flags);
+    if (flags === null || inputs === null) return unsupported(args, io);
+    return report(await verifyClassification({ ...inputs, classification: flags.get('--classification') ?? '' }), io);
   }
   if (command === 'inspect') {
     const flags = parseFlags(rest, ['--workspace', '--run', '--verification'], ['--workspace', '--run']);

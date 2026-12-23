@@ -44,4 +44,5 @@ was not read there may be no statement, but never a different one.
   not known whether the environment can take every state.
 - It is neither a permission nor a way to obtain one, and an allowed request
   may still fail.
-- No command uses the statement.
+- `classify` and `verify-classification` print it
+  ([CLASSIFICATION_COMMANDS.md](CLASSIFICATION_COMMANDS.md)).

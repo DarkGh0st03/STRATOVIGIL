@@ -17,7 +17,7 @@
  * A run whose manifest was never published is not listed and cannot be read.
  */
 import { randomBytes } from 'node:crypto';
-import { link, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
+import { link, mkdir, open, readdir, realpath, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import {
@@ -75,9 +75,12 @@ export class FsArtifactStore implements ArtifactStore {
   private readonly maxObjectBytes: number;
   private readonly ownedTemps = new Set<string>();
 
-  private constructor(root: string, maxObjectBytes: number) {
+  private readonly writable: boolean;
+
+  private constructor(root: string, maxObjectBytes: number, writable: boolean) {
     this.root = root;
     this.maxObjectBytes = maxObjectBytes;
+    this.writable = writable;
   }
 
   /** Opens (creating if needed) a store rooted at `workspace`. */
@@ -91,7 +94,18 @@ export class FsArtifactStore implements ArtifactStore {
       }
       await mkdir(path.join(root, ...dir), { recursive: true });
     }
-    return new FsArtifactStore(root, options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES);
+    return new FsArtifactStore(root, options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES, true);
+  }
+
+  /** Opens an existing store for reading: nothing is created, and every write is refused. */
+  static async openReadOnly(workspace: string, options: FsArtifactStoreOptions = {}): Promise<FsArtifactStore> {
+    const root = await realpath(workspace);
+    for (const dir of [['objects'], ['runs']]) {
+      const checked = await confine(root, dir, false);
+      if (!checked.ok) throw new Error(`store layout refused: ${checked.message}`);
+      if (!(await stat(checked.path).then((i) => i.isDirectory(), () => false))) throw new Error(`not a workspace: no directory ${dir.join('/')}`);
+    }
+    return new FsArtifactStore(root, options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES, false);
   }
 
   get rootPath(): string {
@@ -103,6 +117,7 @@ export class FsArtifactStore implements ArtifactStore {
   }
 
   private async writeOnce(segments: readonly string[], bytes: Uint8Array, digest: string): Promise<StoreResult<true>> {
+    if (!this.writable) return failed('io', 'the store is open for reading only');
     const parent = await confine(this.root, segments.slice(0, -1), false);
     if (!parent.ok) return failed('path-escape', parent.message);
     await mkdir(parent.path, { recursive: true });

@@ -65,7 +65,13 @@ output.
   Residuals of condition blocks, in which missing information is never a
   conclusion, over contexts read from a verified environment and bound to it
   ([CONDITION_RESIDUAL_MODEL.md](docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md)).
-  A library only: no command uses it, and it decides no request.
+  It decides no request.
+- **Request classification (M4c, one supplied request):** the decision of the
+  model over every state the context may have, exposed only when an
+  independent verifier obtains it again, with what stays uncertain
+  ([REQUEST_CLASSIFICATION_MODEL.md](docs/phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md),
+  [CLASSIFICATION_COMMANDS.md](docs/phase-08/m4c/CLASSIFICATION_COMMANDS.md)).
+  It searches for no request and no path.
 - **Policy evaluation:** an external IAM evaluator (`@actsecurity/iam-simulate`,
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors
@@ -75,7 +81,8 @@ output.
   Multi-step paths and the other transition families are not supported and
   are reported as `UNKNOWN`, never concluded.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
-  `INPUT_ERROR`. A result counts only with its verification status; missing,
+  `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
+  context key. A result counts only with its verification status; missing,
   stale or conflicting evidence and evaluator errors give `UNKNOWN` or an
   error, never a permissive default.
 
@@ -90,6 +97,10 @@ stratovigil validate --workspace <dir> --run <ingest-run-id> --spec <file>
 stratovigil verify --workspace <dir> --run <validate-run-id>
 stratovigil inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
+stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]
+            [--group-fixture <dir> --group-config <file>] [--output summary|claim]
+stratovigil verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>
+            [--domains <file>] [--group-fixture <dir> --group-config <file>]
 ```
 
 After `npm run build`, run them as `node dist/application/main.js <command>`.

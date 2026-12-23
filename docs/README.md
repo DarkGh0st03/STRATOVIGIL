@@ -155,6 +155,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   before use.
 - [CONDITIONAL_STATEMENT_MODEL.md](phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md):
   what a reader is told of an outcome that depends on one key of the context.
+- [CLASSIFICATION_COMMANDS.md](phase-08/m4c/CLASSIFICATION_COMMANDS.md):
+  the commands `classify` and `verify-classification`.
 
 ## Experiment harness (M7a)
 

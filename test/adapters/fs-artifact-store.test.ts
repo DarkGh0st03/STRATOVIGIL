@@ -151,6 +151,31 @@ describe('create-only publication', () => {
   });
 });
 
+describe('opening for reading only', () => {
+  it('reads what is there, refuses every write and creates nothing', async () => {
+    const ref = must(await store.putRaw(new TextEncoder().encode('kept')));
+    const names = async (): Promise<string[]> => (await readdir(store.rootPath, { recursive: true })).sort();
+    const before = await names();
+    const reader = await FsArtifactStore.openReadOnly(store.rootPath);
+    expect(await reader.read(ref)).toMatchObject({ ok: true });
+    expect(await reader.putRaw(new TextEncoder().encode('new'))).toMatchObject({ ok: false, error: { code: 'io' } });
+    expect(await reader.putCanonical({ a: 1 })).toMatchObject({ ok: false, error: { code: 'io' } });
+    await reader.dispose();
+    expect(await names()).toEqual(before);
+  });
+
+  it('refuses a directory that is no workspace, and does not make it one', async () => {
+    await expect(FsArtifactStore.openReadOnly(path.join(dir, 'none'))).rejects.toThrow();
+    const empty = path.join(dir, 'empty');
+    await mkdir(empty);
+    await expect(FsArtifactStore.openReadOnly(empty)).rejects.toThrow('not a workspace');
+    await mkdir(path.join(empty, 'objects'));
+    await symlink(path.join(store.rootPath, 'runs'), path.join(empty, 'runs'), 'dir');
+    await expect(FsArtifactStore.openReadOnly(empty)).rejects.toThrow('symbolic link');
+    expect((await readdir(empty)).sort()).toEqual(['objects', 'runs']);
+  });
+});
+
 describe('run manifests', () => {
   it('publishes the manifest last and reads it back fully verified', async () => {
     const manifest = await manifestFor(store);

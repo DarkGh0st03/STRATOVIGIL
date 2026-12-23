@@ -307,6 +307,14 @@ describe('what is supplied', () => {
     const v = await exposeClassification({ ...wrong.value.classification, binding: r.value.classification.binding }, input);
     expect(v.ok && [v.value.verification.verificationStatus, v.value.outcome]).toEqual(['FAILED', 'UNKNOWN']);
   });
+  it('a claim is not verified with evidence and an adapter output that do not belong together', async () => {
+    const input = suppliedByUser({ ops: ASK }, evaluator);
+    const r = await classifySuppliedRequest(input);
+    if (!r.ok) throw new Error('not classified');
+    const other = suppliedByUser({ dev: ASK }, evaluator);
+    const v = await exposeClassification(r.value.classification, { ...input, groupEvidence: { evidence: input.groupEvidence.evidence, output: other.groupEvidence.output } });
+    expect(v.ok ? '' : v.issues[0]).toMatch(/^groups: the adapter output was not made from this /u);
+  });
   it('a document that is no longer in the store gives no conclusion', async () => {
     const input = suppliedByUser({ ops: ASK }, evaluator);
     const r = await classifySuppliedRequest(input);
