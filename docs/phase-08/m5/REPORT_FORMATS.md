@@ -1,8 +1,7 @@
 # The forms of a report
 
-**Status:** JSON and text are implemented (`src/reporting/`,
-`src/application/report.ts`, `src/adapters/fs-report-writer.ts`). The static
-HTML form is not.
+**Status:** implemented (`src/reporting/`, `src/application/report.ts`,
+`src/adapters/fs-report-writer.ts`).
 
 A report shows one stored run. It is made from the
 [view](RESULT_VIEW_MODEL.md) of that run and from nothing else, so no form can
@@ -12,7 +11,7 @@ verifier. It derives no label.
 ## Commands
 
 ```
-stratovigil report  --workspace <dir> --run <id> [--verification <id>] --format json --output <new file>
+stratovigil report  --workspace <dir> --run <id> [--verification <id>] --format json|html --output <new file>
 stratovigil explain --workspace <dir> --run <id> [--verification <id>] [--step <n>]
 ```
 
@@ -50,6 +49,25 @@ reading direction or that cannot be seen. They are written as `\u{…}`, and so
 is every line break, so imported data cannot start a line of its own. A
 written `\u{` in the data becomes `\u{5c}u{`. Letters that look alike are not
 marked.
+
+## HTML
+
+One static file with the same sections. It has no script, form, frame, link or
+image, and no reference to anything outside it, local or remote. ARNs and the
+addresses of the documentation are text.
+
+- The page is a tree of elements from a closed list. The few elements with
+  attributes are written whole in the source. No function takes markup.
+- Imported data is only ever a text node: never an attribute, a style or an
+  address. It is written as in the text form, with `&`, `<`, `>`, `"` and `'`
+  as entities.
+- A `Content-Security-Policy` comes before any content. It denies everything
+  and admits the stylesheet of the page by its digest. It is a second barrier:
+  a browser applies the policy of a file only as far as it supports one there.
+- The outcome is the first line and is in the title, in words. No colour
+  carries a meaning.
+
+Equal inputs give equal bytes here too. The page has no time of creation.
 
 ## Words
 

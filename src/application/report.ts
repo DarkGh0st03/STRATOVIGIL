@@ -8,7 +8,7 @@
 import { FsArtifactStore, writeNewFile } from '../adapters/index.js';
 import type { BuildIdentity, ResultView } from '../domain/index.js';
 import { sha256Hex } from '../foundation/index.js';
-import { renderJson, renderText, reportDocument, stepDocument } from '../reporting/index.js';
+import { renderHtml, renderJson, renderText, reportDocument, stepDocument } from '../reporting/index.js';
 import { CommandFailure, fail } from './path-common.js';
 import { resultView } from './result-view.js';
 import type { CommandOutcome } from './validate.js';
@@ -20,7 +20,8 @@ export interface ViewedRunOptions {
   /** Test seam: the running build. */
   readonly build?: BuildIdentity;
 }
-export type ReportFormat = 'json';
+export const REPORT_FORMATS = ['json', 'html'] as const;
+export type ReportFormat = (typeof REPORT_FORMATS)[number];
 export interface ReportOptions extends ViewedRunOptions {
   readonly format: ReportFormat;
   /** A file that does not exist yet, outside the workspace. */
@@ -51,7 +52,7 @@ async function withView<T>(options: ViewedRunOptions, work: (view: ResultView) =
   }
 }
 
-const RENDERERS: Readonly<Record<ReportFormat, (view: ResultView) => Uint8Array>> = Object.freeze({ json: renderJson });
+const RENDERERS: Readonly<Record<ReportFormat, (view: ResultView) => Uint8Array>> = Object.freeze({ json: renderJson, html: (view) => new TextEncoder().encode(renderHtml(reportDocument(view))) });
 
 export function report(options: ReportOptions): Promise<CommandOutcome> {
   return withView<CommandOutcome>(options, async (view) => {

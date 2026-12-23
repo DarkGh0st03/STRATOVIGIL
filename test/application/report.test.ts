@@ -120,6 +120,19 @@ describe('report', () => {
   });
 });
 
+describe('the page', () => {
+  it('is written like the JSON form, with the same outcome', async () => {
+    const [one, two] = [place('one.html'), place('two.html')];
+    const first = await cli('report', ...named(VALID), '--format', 'html', '--output', one);
+    expect((await cli('report', ...named(VALID), '--format', 'html', '--output', two)).code).toBe(0);
+    const bytes = readFileSync(one);
+    expect(readFileSync(two).equals(bytes)).toBe(true);
+    expect(JSON.parse(first.out)).toMatchObject({ format: 'html', bytes: bytes.byteLength, sha256: sha256Hex(bytes), exposed: { label: 'VALIDATED' } });
+    expect(bytes.toString('utf8')).toContain('<h1>Outcome: <strong>VALIDATED</strong></h1>');
+    expect((await cli('report', ...named(VALID), '--format', 'html', '--output', one)).code).toBe(65);
+  });
+});
+
 describe('explain', () => {
   it('prints the outcome first, for a path of each kind', async () => {
     const all = await cli('explain', ...named(VALID));

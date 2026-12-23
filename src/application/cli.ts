@@ -16,7 +16,7 @@ import type { ClassificationInputOptions } from './classification-inputs.js';
 import { classify } from './classify.js';
 import { ingest, type IngestOptions } from './ingest.js';
 import { inspect } from './inspect.js';
-import { explain, report as writeReport } from './report.js';
+import { REPORT_FORMATS, explain, report as writeReport } from './report.js';
 import { validate, type CommandOutcome } from './validate.js';
 import { verifyClassification } from './verify-classification.js';
 import { verifyRun } from './verify-run.js';
@@ -59,7 +59,7 @@ const USAGE = [
   '              exposed label of a validate run (MC8a); a verification record',
   '              counts only when bound to this result and this build.',
   '  report --workspace <dir> --run <validate-run-id or classify-run-id>',
-  '           [--verification <verify-run-id>] --format json --output <new file>',
+  '           [--verification <verify-run-id>] --format json|html --output <new file>',
   '              report of a stored run in one new file outside the workspace. A',
   '              verification counts only when its record is named and bound to',
   '              this result and this build. Evaluates and verifies nothing.',
@@ -242,8 +242,8 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
   }
   if (command === 'report') {
     const flags = parseFlags(rest, ['--workspace', '--run', '--verification', '--format', '--output'], ['--workspace', '--run', '--format', '--output']);
-    const format = flags?.get('--format');
-    if (flags === null || format !== 'json') return unsupported(args, io);
+    const format = REPORT_FORMATS.find((f) => f === flags?.get('--format'));
+    if (flags === null || format === undefined) return unsupported(args, io);
     return report(await writeReport({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null, format, output: flags.get('--output') ?? '' }), io);
   }
   if (command === 'explain') {
