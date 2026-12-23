@@ -290,7 +290,7 @@ async function prove(imageFile, reportFile) {
 }
 
 /** Takes the home directory and the name of the user out of a text. @param {string} text */
-function withoutUser(text) {
+export function withoutUser(text) {
   const { username } = userInfo();
   return [homedir(), JSON.stringify(homedir()).slice(1, -1), ...(username.length > 2 && username !== 'root' ? [username] : [])].reduce((t, word) => t.replaceAll(word, '<user>'), text);
 }

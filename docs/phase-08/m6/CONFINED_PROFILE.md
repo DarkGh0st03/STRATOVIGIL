@@ -116,6 +116,33 @@ engine that starts nothing.
 | failure of the wrapper | the container of a killed wrapper is named by the next run and not used |
 | equality | same digests and same exposed result as native runs |
 
+## Hostile and large inputs
+
+`tools/confined/campaign.mjs` gives the commands synthetic inputs that are
+hostile, forged or large, natively and confined. `inputs.mjs` says how each must
+end. A case for a command that this build does not have is named as not run.
+
+| Part | What is shown |
+| --- | --- |
+| hostile inputs | 38 cases (members given twice, bytes that are not UTF-8, deep nesting, sizes past a bound, slow patterns, markup and control characters): each ends as expected, in the same way natively and confined, and the output does not repeat the hostile text, except a statement id, which comes back with its control characters escaped |
+| forged results | 6 cases: the verifier fails each result of `validate` that was changed together with every digest that names it, and accepts the one that was not changed |
+| stopped runs | `validate` and `verify` with 21 bounds of time, memory, files and size: each leaves its whole result or none |
+| large inputs | same digests and same answer natively and confined |
+
+One run on Linux with 4 CPUs and Docker Engine 29.10.1, three measurements each,
+median of the wall time of the whole command, highest peak of resident memory:
+
+| Roles added to T1a | Input | Command | Native | Confined | Peak, confined |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 18 kB | `ingest` / `validate` / `verify` | 0.5 / 0.8 / 0.8 s | 1.5 / 1.8 / 1.7 s | 146 MB |
+| 100 | 0.3 MB | `ingest` / `validate` / `verify` | 1.7 / 1.4 / 1.5 s | 3.3 / 3.3 / 3.3 s | 165 MB |
+| 750 | 2.1 MB | `ingest` / `validate` / `verify` | 10 / 6.6 / 6.5 s | 15 / 12 / 12 s | 286 MB |
+| 1200 | 3.3 MB | `ingest` | 15 s | 22 s | 243 MB |
+
+In this build a snapshot of 850 added roles is ingested and then refused by
+`validate`, and 5000 added roles are refused by `ingest`; both end with 74. A
+command that cannot write a file ends with exit code 1 and no result.
+
 ## Limits
 
 - **`validate` and `verify` get a private copy of the workspace, writable for
@@ -139,7 +166,8 @@ engine that starts nothing.
   allocation Node.js 26.14.0 did not stop a worker at its bound; the memory limit
   of the container did. Without the profile only the deadline of the evaluator is
   left in such a case.
-- The limits were set from small synthetic inputs. The peak memory of a run is
+- Inputs of more than 1200 added roles were not measured under the profile. The
+  peak memory of a run is in the manifest it publishes, as the process reports it,
   not in the record.
 - On an engine that adds variables to every container, for example through a proxy
   setting of the client, the run is refused.

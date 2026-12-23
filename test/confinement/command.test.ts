@@ -186,6 +186,7 @@ describe('a run that gives no result', () => {
     ['a file that is not of a workspace', (w) => { writeFileSync(path.join(w, 'notes.txt'), 'x'); }],
     ['a temporary file', (w) => { writeFileSync(path.join(w, 'tmp', 'x.tmp'), 'x'); }],
     ['a link', (w) => { symlinkSync('/etc/passwd', path.join(w, 'runs', `${'a'.repeat(64)}.json`)); }],
+    ['a link to a file with the right content', (w) => { const [file = ''] = objects(w); const elsewhere = scratch.fresh('elsewhere'); cpSync(file, elsewhere); rmSync(file, { force: true }); symlinkSync(elsewhere, file); }],
     ['an object with other content', (w) => { const [file = ''] = objects(w); chmodSync(file, 0o644); writeFileSync(file, 'x'); }],
     ['a manifest that is none', (w) => { const bytes = '{}'; writeFileSync(path.join(w, 'runs', `${sha256Hex(new TextEncoder().encode(bytes))}.json`), bytes); }],
   ])('is unusable when it leaves %s', async (_name, spoil) => {

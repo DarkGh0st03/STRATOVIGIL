@@ -41,6 +41,8 @@ describe.skipIf(process.platform === 'win32')('the docker client', () => {
     await expect(docker('echo broken >&2; exit 1').runtime.kill(ID)).rejects.toThrow('broken');
     await expect(docker('echo something').runtime.create([])).rejects.toThrow('container id');
     await expect(docker("echo '[]'").runtime.inspect(ID)).rejects.toThrow('exactly one');
+    // A whole answer, followed by more than a step may print.
+    await expect(docker(`echo ${ID}; head -c 20000000 /dev/zero | tr '\\0' '\\n'`).runtime.create([])).rejects.toThrow('too long');
     await expect(docker('echo no json').runtime.inspect(ID)).rejects.toThrow();
   });
 
