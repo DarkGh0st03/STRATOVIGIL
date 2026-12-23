@@ -62,7 +62,7 @@ import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.3.0';
+export const RESOLVER_VERSION = '0.4.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -596,6 +596,13 @@ function managedPolicy(ctx: ClassContext, policyArn: string, c: Collector, slot:
     c.incomplete(`managed policy ${policyArn}: document digest without retained bytes in its supporting observations`, identity.id);
     return;
   }
+  // The caller has this policy itself; group evidence may speak of the same one. Of two contents neither is known to apply.
+  for (const g of ctx.groups?.managed(policyArn) ?? []) {
+    const said = ctx.groups === undefined ? null : g.contradicted ? `managed policy ${policyArn}: the group evidence contradicts itself about it (conflict, managed policy)` : otherwise(ctx, ctx.groups, g, g.sha256);
+    if (said === null) continue;
+    c.incomplete(said, identity.id);
+    return;
+  }
   c.evidence.push(slot.slotId, identity.id);
   c.policies.push({
     entryId,
@@ -686,8 +693,8 @@ function groupPolicies(ctx: ClassContext): ClassResult {
   return { applicability: 'applicable', applicabilityReason: reason, completeness: 'unknown', reasons: [reason], evidence: [], policies: [] };
 }
 
-/** What the snapshot says of a managed policy of a group that the group evidence does not, or null. */
-function otherwise(ctx: ClassContext, groups: GroupSources, p: { readonly policyArn: string; readonly policyIdentity: string; readonly versionId: string }, sha256: string): string | null {
+/** What the snapshot says of a managed policy that the group evidence does not, or null. What the group evidence leaves open (null) is no disagreement. */
+function otherwise(ctx: ClassContext, groups: GroupSources, p: { readonly policyArn: string; readonly policyIdentity: string | null; readonly versionId: string | null }, sha256: string | null): string | null {
   const { ix } = ctx;
   if (!ix.knows('managed-policy', p.policyArn)) return null;
   const { id, reason } = ix.current('managed-policy', p.policyArn);
@@ -696,7 +703,8 @@ function otherwise(ctx: ClassContext, groups: GroupSources, p: { readonly policy
   const own = ix.snapshot.identities.find((i) => i.identityId === id)?.uniqueId ?? 'unknown';
   const other = groups.uniqueIdOf(p.policyIdentity);
   if (own !== 'unknown' && other !== 'unknown' && own !== other) return differs('its unique identifier');
-  for (const [predicate, value] of [['iam.defaultVersionId', p.versionId], ['policy.document', `sha256:${sha256}`]] as const) {
+  for (const [predicate, value] of [['iam.defaultVersionId', p.versionId], ['policy.document', sha256 === null ? null : `sha256:${sha256}`]] as const) {
+    if (value === null) continue;
     if (ix.contested(id, predicate)) return differs(predicate);
     const v = ix.value(id, predicate);
     if (v.state === 'known-absent' || (v.state === 'present' && v.value !== value)) return differs(predicate);

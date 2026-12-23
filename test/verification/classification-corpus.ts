@@ -8,11 +8,12 @@
  */
 import type { HistoryClassification, RequestClassification } from '../../src/domain/index.js';
 import type { HistoryCase } from './history-classification-world.js';
-import { CALLER, allow, assumed, deny, doc, environment, trusts, type Case } from './request-world.js';
-import { OUTSIDE } from '../validation/world.js';
+import { CALLER, TARGET, allow, assumed, deny, doc, environment, trusts, type Case } from './request-world.js';
+import { MEMBER, OUTSIDE } from '../validation/world.js';
 
 const team = 'aws:PrincipalTag/team';
 const teams = [allow({ StringEquals: { [team]: 'blue' } }), allow({ StringNotEquals: { [team]: 'blue' } })];
+const LIMIT = `arn:aws:iam::${MEMBER}:policy/limit`;
 const elsewhere = doc(deny({ StringEquals: { 'aws:PrincipalAccount': OUTSIDE } }));
 
 /**
@@ -21,7 +22,7 @@ const elsewhere = doc(deny({ StringEquals: { 'aws:PrincipalAccount': OUTSIDE } }
  * five that are unknown: one passes a session tag where the policies allow
  * only the role assumption, two leave open whether they do, by a domain and by
  * the environment, one tests a list as a single value, one has a trust policy
- * with NotPrincipal.
+ * with NotPrincipal. The last one is denied by a permissions boundary.
  */
 export const REQUEST_BASES = {
   allowed: { inline: { a: doc(...teams), b: elsewhere } },
@@ -33,6 +34,15 @@ export const REQUEST_BASES = {
   depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
   taggable: { domains: [{ key: 'aws:TagKeys', valued: 'multi', absent: true, empty: false, values: ['team'], assumptionId: 'tags' }] },
   sourced: { spec: { declaredContext: [environment('sts:SourceIdentity', 'who')] } },
+  bounded: {
+    world: {
+      principals: [
+        { arn: CALLER, type: 'role', trust: doc(trusts()), inline: { ask: doc(allow()) }, boundary: LIMIT },
+        { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null },
+      ],
+      managedPolicies: [{ arn: LIMIT, doc: doc(allow(undefined, { Action: 'sts:TagSession' })) }],
+    },
+  },
 } satisfies Record<string, Case>;
 
 /** `history`: the session writes a policy that denies its next step. */
@@ -111,6 +121,9 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('dc-without-coverage', 'denied', 'g04-other-basis', 'cell:0', 'the denial is said to come from a filter that is not there', (c) => { must(c.cells[0]).basis = 'complete-filter'; }),
   request('dc-without-coverage', 'denied', 'g05-explicit-without-a-statement', 'cell:0', 'the missing grant is said to be an explicit denial', (c) => { must(c.cells[0]).basis = 'explicit-deny'; }),
   request('dc-without-coverage', 'denied', 'g06-policy-left-out', 'policies', 'a policy that takes part is not listed', (c) => { c.policies.pop(); }),
+
+  request('dc-without-coverage', 'bounded', 'g07-boundary-left-out', 'policies', 'the permissions boundary of the caller is not listed, and is said not to apply', (c) => { c.policies = c.policies.filter((p) => p.policyClass !== 'permissions-boundary'); Object.assign(must(c.coverage.find((x) => x.policyClass === 'permissions-boundary')), { applicability: 'not-applicable', completeness: 'not-applicable' }); }),
+  request('dc-without-coverage', 'bounded', 'g08-boundary-said-to-allow', 'cell:0', 'the request is said to be allowed although the boundary has no statement for it', allowed),
 
   request('hidden-truncation', 'refused', 't01-unread-condition-hidden', 'reasons', 'a condition that was not read is not among the reasons', (c) => { c.reasons = c.reasons.filter((r) => r.code !== 'condition-not-read'); }),
   request('hidden-truncation', 'refused', 't02-unsplit-key-hidden', 'reasons', 'a key that was not split is not among the reasons', (c) => { c.reasons = c.reasons.filter((r) => r.code !== 'key-not-split'); }),

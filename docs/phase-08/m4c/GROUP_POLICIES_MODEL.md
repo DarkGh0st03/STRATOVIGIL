@@ -74,5 +74,5 @@ freshness, and the contracts.
 - Synthetic evidence only.
 - The completeness of the evidence is what its listings state. A group that
   no listing names is not found.
-- A permissions boundary on the user, or a managed policy attached to the user
-  itself, is still outside the verifier.
+- A permissions boundary on the user limits what its groups grant, as
+  [CALLER_POLICIES_MODEL.md](CALLER_POLICIES_MODEL.md) says.

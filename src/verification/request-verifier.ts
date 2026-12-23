@@ -5,7 +5,8 @@
  * role session or an IAM user; every other request is INCONCLUSIVE. For a
  * user the policies of its groups take part: they are rebuilt from the group
  * evidence (`group-policies.ts`), and without it, or with an incomplete one,
- * the request is INCONCLUSIVE.
+ * the request is INCONCLUSIVE. Managed policies attached to the caller and its
+ * permissions boundary are read from the snapshot (`reconstruct.ts`).
  *
  * From the request, the snapshot, the declared domains and the stored
  * documents, without the resolver, the context builder, the partition
@@ -59,13 +60,13 @@ import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerC
 import { NO_SET_OPERATOR, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
-import { groupPolicies } from './group-policies.js';
+import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.4.0';
+export const REQUEST_VERIFIER_VERSION = '0.5.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.4.0', resolver: '0.3.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.4.0', resolver: '0.4.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -314,8 +315,7 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
       // The evaluator knows no group policies: they grant and deny as the user's own do.
       identity: [...of('identity'), ...of('identity-group')],
       resource: trust === undefined ? null : { policyClass: 'trust', policy: trust },
-      // A boundary that is set stopped the verification before.
-      permissionsBoundary: [],
+      permissionsBoundary: of('permissions-boundary'),
       session: null,
       scp: set.scpLevels.map((l) => ({ level: l.target, policies: of('scp', l.index) })),
       rcp: set.rcpLevels.map((l) => ({ level: l.target, policies: of('rcp', l.index) })).filter((l) => l.policies.length > 0),
@@ -327,6 +327,8 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
 interface Scene {
   readonly order: readonly VPolicy[];
   readonly set: PolicySet;
+  readonly spec: RequestSpec;
+  readonly sameAccount: boolean;
   readonly user: boolean;
   /** The statements with a condition whose truth is not established. */
   readonly unread: ReadonlySet<string>;
@@ -335,11 +337,11 @@ type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: Classifica
 
 /**
  * The sources of the fragment, all of which are established here. Only a user
- * has groups, and no boundary, session policy or endpoint policy takes part,
- * or the verification stopped before.
+ * has groups, a boundary takes part when one is set, and no session policy or
+ * endpoint policy does, or the verification stopped before.
  */
 function sourcesOf(set: PolicySet, user: boolean): RequestClassification['coverage'] {
-  const applies = new Set<string>(['identity', 'trust', ...(user ? ['identity-group'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
+  const applies = new Set<string>(['identity', 'trust', ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
   return (['identity', 'identity-group', 'trust', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).map((policyClass) =>
     applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
   );
@@ -356,6 +358,26 @@ function missingGrant(denials: readonly string[], scene: Scene): ClassificationC
   }
   if (by.has('scp') || by.has('rcp')) return 'complete-filter';
   return by.has('trust') ? 'required-resource-grant' : 'complete-grant-sources';
+}
+
+/** Whether a statement of a trust policy names the caller itself: the user, the session, or everyone. A role ARN names the role, not its session. */
+function namesCaller(statement: unknown, scene: Scene): boolean {
+  const principal = rec(statement)?.['Principal'];
+  const aws = rec(principal)?.['AWS'];
+  const named: unknown[] = principal === '*' ? ['*'] : Array.isArray(aws) ? aws : [aws];
+  return named.some((n) => n === '*' || (n === scene.spec.principalArn && !ROLE_ARN.test(scene.spec.principalArn)));
+}
+
+/**
+ * Whether an Allow that rests on `by` passes the boundary: the boundary
+ * allows too, or, in one account, the trust policy grants to the caller
+ * itself, which an implicit denial of the boundary does not limit (IAM-BND).
+ */
+function withinBoundary(by: ReadonlySet<string>, scene: Scene): boolean {
+  if (!scene.order.some((p) => p.policyClass === 'permissions-boundary')) return true;
+  return scene.order.some((p, i) =>
+    statementsOf(p.document).some((s, n) => by.has(nameOf(i, n)) && (p.policyClass === 'permissions-boundary' || (p.policyClass === 'trust' && scene.sameAccount && namesCaller(s, scene)))),
+  );
 }
 
 /** The decision where exactly the statements of `held` apply. All sources are complete here, or the verification stopped before. */
@@ -384,6 +406,7 @@ function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Reb
     return basis === null ? unknown('the evaluator names a missing policy that is there') : { decision: 'deny', basis, named: new Set() };
   }
   const by = named(obs.grants.filter((g) => !(g.policyClass === 'rcp' && g.policyName === EVALUATOR_MANAGED_RCP && scene.set.rcpLevels.some((l) => l.target === g.level))), 'Allow');
+  if (by !== null && !withinBoundary(by, scene)) return unknown('nothing the evaluator names allows within the boundary of the caller');
   return by === null ? unknown('the evaluator names an Allow that does not apply') : { decision: 'allow', basis: null, named: by };
 }
 
@@ -449,9 +472,13 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     checks.add('fragment', 'inconclusive', actors.reason);
     return verdict();
   }
-  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId);
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read');
   if (!set.ok) {
     checks.add('policies', 'inconclusive', set.reason);
+    return verdict();
+  }
+  if (groups?.data !== undefined && contradictsManaged(groups.data, ev, set.value.policies.flatMap((p) => p.policyArn ?? []))) {
+    checks.add('policies', 'inconclusive', 'the snapshot and the group evidence disagree about a managed policy of the caller');
     return verdict();
   }
   const own: VPolicy[] = [];
@@ -534,7 +561,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const carries =
     spec.data.declaredContext.some((d) => needsMore(d.key) && !apart(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
     domains.data.some((d) => needsMore(d.key) && !apart(d.key) && d.values.length > 0);
-  const scene: Scene = { order, set: set.value, user: actors.value.user, unread };
+  const scene: Scene = { order, set: set.value, spec: spec.data, sameAccount: accountOf(actors.value.callerArn) === spec.data.resourceAccountId, user: actors.value.user, unread };
 
   // Every cell, asked again; cells on which the same statements apply are one question.
   const asked = new Map<string, Rebuilt>();

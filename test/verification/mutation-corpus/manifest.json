@@ -400,6 +400,22 @@
       "check": "policies"
     },
     {
+      "id": "mc4-g07-boundary-left-out",
+      "category": "dc-without-coverage",
+      "artefact": "classification/bounded/g07-boundary-left-out.json",
+      "expectedVerdict": "FAILED",
+      "description": "the permissions boundary of the caller is not listed, and is said not to apply",
+      "check": "policies"
+    },
+    {
+      "id": "mc4-g08-boundary-said-to-allow",
+      "category": "dc-without-coverage",
+      "artefact": "classification/bounded/g08-boundary-said-to-allow.json",
+      "expectedVerdict": "FAILED",
+      "description": "the request is said to be allowed although the boundary has no statement for it",
+      "check": "cell:0"
+    },
+    {
       "id": "mc4-t01-unread-condition-hidden",
       "category": "hidden-truncation",
       "artefact": "classification/refused/t01-unread-condition-hidden.json",

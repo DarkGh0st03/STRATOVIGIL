@@ -355,7 +355,7 @@ export async function verifyPath(input: VerifyPathInput): Promise<VerificationRe
   const recordedCall = evaluation.call;
 
   const callerRole = init.value.role;
-  const set = await policySet(ev, input.readCanonical, callerRole, target, accountOf(spec.initialState.session.roleArn), accountOf(targetArn));
+  const set = await policySet(ev, input.readCanonical, callerRole, target, accountOf(spec.initialState.session.roleArn), accountOf(targetArn), 'not-read');
   if (!set.ok) {
     checks.inconclusive('coverage', `policy set not established by the verifier: ${set.reason}`);
     return record(input, checks, engineLabel, evaluatorCalls);

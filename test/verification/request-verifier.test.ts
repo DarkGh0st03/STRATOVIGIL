@@ -312,7 +312,7 @@ describe('the fragment of the verifier', () => {
     expect(await why({ ...session, spec: { ...session.spec, sessionPolicy: { state: 'none', assumptionId: 'n' } }, world: {} })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
     expect(await why({ spec: { principalArn: `arn:aws:iam::${MEMBER}:role/nobody` } })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
     expect(await why({ spec: { resourceAccountId: OUTSIDE } })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
-    // A boundary that is set is not read here: it stops the verification, it is not left out.
+    // A boundary whose policy is not in the evidence stops the verification, it is not left out.
     const bounded = supplied({}, evaluator);
     expect(bounded.snapshot.policySlots.some((s) => s.slotClass === 'permissions-boundary' && s.status === 'known-absent')).toBe(true);
     expect(await why({ world: { principals: [{ arn: CALLER, type: 'role', inline: { a: doc(allow()) }, boundary: `arn:aws:iam::${MEMBER}:policy/limit` }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }] } })).toEqual(['UNKNOWN', 'policies', 'inconclusive']);

@@ -133,6 +133,27 @@ class Reading {
   }
 }
 
+/** Whether the group evidence says something else of a managed policy the caller has itself, whichever group it is attached to. */
+export function contradictsManaged(e: GroupEvidence, ev: EvidenceView, policyArns: readonly string[]): boolean {
+  return policyArns.some((arn) => {
+    const mine = ev.current('managed-policy', arn);
+    return e.policyInventories.some((i) =>
+      i.managed.some((p) => {
+        if (p.policyArn !== arn || p.policy.existence !== 'current') return false;
+        const { document: d, defaultVersion: v } = p;
+        const id = e.identities.find((x) => x.identityId === p.policy.identity)?.uniqueId ?? 'unknown';
+        return (
+          mine === null ||
+          [v.state, d.state].some((s) => s === 'conflicting' || s === 'mixed') ||
+          (id !== 'unknown' && mine.uniqueId !== 'unknown' && id !== mine.uniqueId) ||
+          (v.versionId !== null && v.versionId !== ev.text(mine.identityId, 'iam.defaultVersionId')) ||
+          (d.canonical !== null && `sha256:${d.canonical.sha256}` !== ev.text(mine.identityId, 'policy.document'))
+        );
+      }),
+    );
+  });
+}
+
 /** The complete set of group policies of `who`, with their documents, or why it is not established. */
 export async function groupPolicies(e: GroupEvidence, ev: EvidenceView, who: ScopedIdentity, read: (ref: ArtifactRef) => Promise<Uint8Array | null>): Promise<GroupPolicySet> {
   try {

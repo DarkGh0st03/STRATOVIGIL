@@ -6,8 +6,9 @@
  *
  * - the initial state s0 (declared session checked against evidence);
  * - the request specification of step 1;
- * - the applicable policy set: identity (inline; managed attachments are
- *   outside the seed), permissions boundary (evidenced absence only), the
+ * - the applicable policy set: identity and permissions boundary (for a path
+ *   inline policies and evidenced absence only, for one request the managed
+ *   policies too), the
  *   target role's trust policy, the SCPs of the caller account and the
  *   customer RCPs of the target account along their organisation paths
  *   (the AWS managed RCPFullAWSAccess is recognised by provenance and
@@ -110,6 +111,8 @@ export interface VPolicy {
   readonly name: string;
   readonly document: unknown;
   readonly sha256: string;
+  /** The ARN of a managed policy of the caller. */
+  readonly policyArn?: string;
 }
 
 export interface PolicySet {
@@ -134,7 +137,29 @@ async function load(read: Reader, ref: CanonicalRef): Promise<unknown> {
 
 type Collected = { ok: true; policies: VPolicy[] } | { ok: false; reason: string };
 
-async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIdentity): Promise<Collected> {
+/**
+ * Whether the managed policies attached to the caller, and its boundary, are
+ * read. The verification of a path does not read them: its policy set stays
+ * what it was specified for, and one of them stops it.
+ */
+export type AttachedPolicies = 'read' | 'not-read';
+
+/** The document of the default version of a managed policy, as the snapshot states both: observations that disagree about either are a conflict there. */
+async function managedDocument(ev: EvidenceView, read: Reader, policyArn: string): Promise<{ ok: true; document: unknown; sha256: string } | { ok: false; reason: string }> {
+  const fail = (what: string): { ok: false; reason: string } => ({ ok: false, reason: `managed policy ${policyArn}: ${what}` });
+  const policy = ev.current('managed-policy', policyArn);
+  if (policy === null) return fail('not one current policy');
+  const version = ev.text(policy.identityId, 'iam.defaultVersionId');
+  if (version === null || !/^v[1-9][0-9]{0,4}$/u.test(version)) return fail('its default version is not established');
+  const digest = ev.text(policy.identityId, 'policy.document');
+  if (digest?.startsWith('sha256:') !== true) return fail('its document is not established');
+  const ref = ev.acceptedDocument(digest.slice('sha256:'.length), policy.evidence);
+  if (ref === null) return fail('its document is not an accepted one');
+  const document = await load(read, ref);
+  return document === undefined ? fail('its document is not readable') : { ok: true, document, sha256: ref.sha256 };
+}
+
+async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIdentity, attached: AttachedPolicies): Promise<Collected> {
   const out: VPolicy[] = [];
   for (const slotClass of ['identity-inline', 'identity-managed-attachment'] as const) {
     if (!ev.listingComplete(owner.identityId, slotClass)) return { ok: false, reason: `${slotClass} listing of the caller role not currently complete` };
@@ -145,7 +170,16 @@ async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIde
     for (const slot of slots) {
       const status = ev.slotStatus(slot);
       if (status === 'known-absent') continue;
-      if (slotClass === 'identity-managed-attachment') return { ok: false, reason: 'managed policy attachments are outside the M3 verifier seed' };
+      if (slotClass === 'identity-managed-attachment') {
+        if (attached === 'not-read') return { ok: false, reason: 'managed policy attachments are outside the M3 verifier seed' };
+        const { slotKey, content } = slot;
+        if (slotKey.by !== 'policy-arn' || (status !== 'present' && status !== 'present-content-unknown')) return { ok: false, reason: `managed policy attachment not currently established (${status})` };
+        if (content.state === 'attached-policy' && (content.target.by !== 'policy-arn' || content.target.policyArn !== slotKey.policyArn)) return { ok: false, reason: 'a managed policy attachment names two policies' };
+        const managed = await managedDocument(ev, read, slotKey.policyArn);
+        if (!managed.ok) return managed;
+        out.push({ policyClass: 'identity', level: null, name: `v:identity:${String(out.length)}`, document: managed.document, sha256: managed.sha256, policyArn: slotKey.policyArn });
+        continue;
+      }
       if (status !== 'present' || slot.content.state !== 'document' || slot.content.document.state !== 'accepted') return { ok: false, reason: `inline policy slot not currently present with an accepted document (${status})` };
       const document = await load(read, slot.content.document.canonical);
       if (document === undefined) return { ok: false, reason: 'inline policy document not readable' };
@@ -155,12 +189,17 @@ async function identityPolicies(ev: EvidenceView, read: Reader, owner: ScopedIde
   return { ok: true, policies: out };
 }
 
-function boundary(ev: EvidenceView, owner: ScopedIdentity): Collected {
+async function boundary(ev: EvidenceView, read: Reader, owner: ScopedIdentity, attached: AttachedPolicies): Promise<Collected> {
   const slots = ev.slots(owner.identityId, 'permissions-boundary');
   const only = slots[0];
-  if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'permissions boundary of the caller role not evidenced' };
-  if (ev.slotStatus(only) === 'known-absent') return { ok: true, policies: [] };
-  return { ok: false, reason: 'a permissions boundary that is set is outside the M3 verifier seed' };
+  if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'permissions boundary of the caller not evidenced' };
+  const status = ev.slotStatus(only);
+  if (status === 'known-absent') return { ok: true, policies: [] };
+  if (attached === 'not-read') return { ok: false, reason: 'a permissions boundary that is set is outside the M3 verifier seed' };
+  if (status !== 'present' || only.content.state !== 'attached-policy' || only.content.target.by !== 'policy-arn') return { ok: false, reason: `permissions boundary of the caller not currently established (${status})` };
+  const managed = await managedDocument(ev, read, only.content.target.policyArn);
+  if (!managed.ok) return managed;
+  return { ok: true, policies: [{ policyClass: 'permissions-boundary', level: null, name: 'v:boundary', document: managed.document, sha256: managed.sha256, policyArn: only.content.target.policyArn }] };
 }
 
 async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity): Promise<Collected> {
@@ -238,10 +277,10 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
   return { ok: true, policies: out, levels };
 }
 
-export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity, callerAccount: string, targetAccount: string): Promise<Reconstructed<PolicySet>> {
-  const identity = await identityPolicies(ev, read, caller);
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity, callerAccount: string, targetAccount: string, attached: AttachedPolicies): Promise<Reconstructed<PolicySet>> {
+  const identity = await identityPolicies(ev, read, caller, attached);
   if (!identity.ok) return no(identity.reason);
-  const pb = boundary(ev, caller);
+  const pb = await boundary(ev, read, caller, attached);
   if (!pb.ok) return no(pb.reason);
   const t = await trust(ev, read, target);
   if (!t.ok) return no(t.reason);

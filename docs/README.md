@@ -145,6 +145,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [GROUP_POLICIES_MODEL.md](phase-08/m4c/GROUP_POLICIES_MODEL.md):
   when the policies of the groups of an IAM user take part, and what is
   concluded when the evidence about them is not complete.
+- [CALLER_POLICIES_MODEL.md](phase-08/m4c/CALLER_POLICIES_MODEL.md):
+  how the managed policies and the permissions boundary of the caller take
+  part, and what a boundary does not limit.
 - [UNCERTAINTY_MODEL.md](phase-08/m4c/UNCERTAINTY_MODEL.md):
   why a classification has no stronger outcome, and what bounds leave out.
 - [STORED_CLASSIFICATION_MODEL.md](phase-08/m4c/STORED_CLASSIFICATION_MODEL.md):
@@ -157,3 +160,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of
   the unmodified Prowler App may be used, and what a valid run does not show.
+
+## Confined profile (M6, first part)
+
+- [CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md): how a command runs in
+  a container without network, credentials or a writable input directory, what
+  stops a run before it starts, and what the profile does not guarantee.

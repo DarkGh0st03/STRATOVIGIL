@@ -92,6 +92,9 @@ separate commit after it.
 | `evidence/64bba415ab39a1f02c4962c659e5cb2b4f71d23b/` | final source commit of the first corrections after the review of the classifications | evidence of that change |
 | `evidence/8db8b9e5c3945bb42cd38405057d34e3b5479571/` | final source commit of the second corrections after that review | evidence of that change |
 | `evidence/03d20eaa23128fab1becf854842862670997b513/` | final source commit of the experiment harness: validity gate, comparison, fixture format and refusals of the runner | evidence of that change; the real runs and the test inside the image are outside it |
+| `evidence/2a48afe82dcde753a1650eafeed92d740627cc79/` | final source commit of the policies of a user's groups in both classifications | evidence of that change |
+| `evidence/a776fecdf0b764059618bc6734aba577a8befde7/` | final source commit of the corrections of the experiment harness: expected results of a run, calls for each operation, comparison of valid runs only | evidence of that change; the real runs are outside it |
+| `evidence/30949642d2a7167d6ea0f2560c3a963ed9e9f3b3/` | final source commit of the confined profile: comparison of the effective settings, endings, handling of files and image definition with an engine that starts nothing | evidence of that change; the proof on a real engine is outside it |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

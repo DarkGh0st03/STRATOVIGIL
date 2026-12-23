@@ -31,8 +31,8 @@ tier. For every entry the verifier must return `FAILED` or `INCONCLUSIVE`;
   deterministically (`node test/verification/derive-malformed.ts`).
 - `classification/<base>/<id>.json`: real classifications with one corruption,
   derived in `test/verification/classification-corpus.ts` from
-  `valid/classification-<base>.json`. The bases are nine requests (`allowed`,
-  `denied`, `refused`, `depends`, and five that are unknown: `tagged`,
+  `valid/classification-<base>.json`. The bases are ten requests (`allowed`,
+  `denied`, `refused`, `depends`, `bounded`, and five that are unknown: `tagged`,
   `taggable`, `sourced`, `loose`, `excluded`), a recorded `history` that is denied, and
   `walk`, two role assumptions that are both allowed. To write the files again,
   run `classification-corpus.test.ts` with `STRATOVIGIL_WRITE_CORPUS=1` and

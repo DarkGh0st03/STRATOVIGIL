@@ -50,6 +50,14 @@ export interface GroupPolicyFound {
   readonly documentSources: DocumentSource[];
   readonly evidence: readonly string[];
 }
+export interface ManagedPolicySaid {
+  readonly policyArn: string;
+  readonly policyIdentity: string | null;
+  readonly versionId: string | null;
+  readonly sha256: string | null;
+  /** The group evidence contradicts itself about the policy. */
+  readonly contradicted: boolean;
+}
 export interface GroupPoliciesOfUser {
   readonly policies: readonly GroupPolicyFound[];
   /** Why the policies are not known to be all; empty when they are. */
@@ -162,8 +170,22 @@ export class GroupSources {
     return { policies, reasons, evidence: this.#evidence.userGroups.filter((i) => i.owner.identity === who.identityId).flatMap((i) => i.evidence) };
   }
 
+  /** What the group evidence says of a managed policy, once for every attachment to a group, whoever is in it. Null: nothing is said. */
+  managed(policyArn: string): readonly ManagedPolicySaid[] {
+    return this.#evidence.policyInventories
+      .flatMap((i) => i.managed)
+      .filter((p) => p.policyArn === policyArn && p.policy.existence === 'current')
+      .map((p) => ({
+        policyArn,
+        policyIdentity: p.policy.identity,
+        versionId: p.defaultVersion.versionId,
+        sha256: p.document.canonical?.sha256 ?? null,
+        contradicted: p.defaultVersion.state === 'conflicting' || p.document.state === 'conflicting' || p.document.state === 'mixed',
+      }));
+  }
+
   /** The unique identifier the group evidence gives a managed policy. */
-  uniqueIdOf(identityId: string): string {
+  uniqueIdOf(identityId: string | null): string {
     return this.#evidence.identities.find((i) => i.identityId === identityId)?.uniqueId ?? 'unknown';
   }
 }

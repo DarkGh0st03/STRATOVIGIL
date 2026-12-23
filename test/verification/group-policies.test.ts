@@ -17,8 +17,10 @@ import { classifyHistory, classifyRequest, fragmentProfile, fragmentProfileDiges
 import { EvidenceView } from '../../src/verification/evidence-view.js';
 import { groupPolicies } from '../../src/verification/group-policies.js';
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
-import { gid, uid } from '../evidence/group-world.js';
-import { ADMIN, BOB, BOB_ID, DEV, LATER, LISTED, OPS, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
+import { U, gid, uid } from '../evidence/group-world.js';
+import { world as m1World } from '../evidence/m1-adapter-world.js';
+import { MEMBER, buildWorld } from '../validation/world.js';
+import { ADMIN, BOB, BOB_ID, DESCRIBED, DEV, LATER, LISTED, OPS, groupWorld, groupsOf, joined, suppliedByUser, type GroupCase } from './group-request-world.js';
 import { historyCase, type HistoryCase } from './history-classification-world.js';
 import { CALLER, TARGET, allow, assumed, deny, doc, environment, supplied, trusts } from './request-world.js';
 
@@ -165,15 +167,49 @@ describe('the verifier reads the evidence itself', () => {
     'the default version of a managed policy is not known': [(e) => { for (const i of e.policyInventories) for (const m of i.managed) m.defaultVersion.state = 'unknown'; }, 'a managed policy of a group, or its default version, is not established'],
     'a policy was found that its listing does not name': [(e) => { for (const i of e.policyInventories) for (const p of i.inline) p.listed = false; }, 'an inline policy of a group is not in its listing'],
     'the evidence is for another time': [(e) => { e.analysisAsOf = '2026-11-30T23:00:00Z'; }, 'the group evidence is of another time or scope'],
+    'the evidence is for another account': [(e) => { e.scope.accountIds = ['222222222222']; }, 'the group evidence is of another time or scope'],
+    'a conflict is recorded about the listing of the user': [(e) => { e.conflicts.push({ conflictId: 'x', predicate: 'user-groups-listing', subject: e.userGroups[0]?.inventoryId ?? '', values: [], resolution: 'unresolved' } as never); }, 'the evidence of the membership contradicts itself'],
+    'a document has another canonical digest': [(e) => { for (const i of e.policyInventories) for (const p of i.inline) Object.assign(p.document.canonical ?? {}, { sha256: 'a'.repeat(64) }); }, 'the document of a group policy cannot be read'],
     'the evidence is of an earlier normalizer': [(e) => { e.component.version = '0.1.0'; }, 'the group evidence is of a version not read here'],
   };
   it.each(Object.entries(edits))('%s: no complete set', async (_name, [edit, why]) => {
     const c = { ops: ASK, managed: doc(allow()) };
     expect([await reading(c, () => undefined), await reading(c, edit)]).toEqual([2, why]);
   });
+  it('a user who was described only after the listing may have joined a group later', async () => {
+    // Without its identifier the listing may be about an earlier user of the same name.
+    const described = (at: string): GroupCase => ({
+      groups: [],
+      opsMembers: [],
+      devMembers: [],
+      more: (w) => {
+        for (const o of w.observations as { subject: { kind: string; user?: { userId: string } }; observedAt: string; collectedAt: string }[]) {
+          if (o.subject.kind === 'user') o.observedAt = o.collectedAt = at;
+          if (o.subject.kind === 'user-groups' && o.subject.user !== undefined) o.subject.user.userId = 'unknown';
+        }
+      },
+    });
+    const none = (): void => undefined;
+    expect([await reading(described(DESCRIBED), none), await reading(described(LATER), none)]).toEqual([0, 'a group may have been created, or joined, after the listing']);
+  });
   it('a document with other bytes than the evidence names is not read', async () => {
     const spaced = new TextEncoder().encode(` ${JSON.stringify(ASK.ask)}`);
     expect([await reading({ ops: ASK }, () => undefined), await reading({ ops: ASK }, () => undefined, spaced)]).toEqual([1, 'the document of a group policy cannot be read']);
+  });
+});
+
+describe('two complete listings of the members of one group', () => {
+  it('that differ about another user leave nothing confirmed', async () => {
+    const [alice, id] = [U('alice'), uid(99)];
+    const twice = (members: readonly { arn: string; userId: string }[]): GroupCase => ({
+      ops: ASK,
+      more: (w) => {
+        w.user(alice, id, { at: DESCRIBED });
+        w.members(OPS.arn, [{ arn: BOB, userId: BOB_ID }, ...members], { groupId: OPS.groupId, at: LATER });
+      },
+    });
+    expect(seen(await ask(twice([])))).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    expect(seen(await ask(twice([{ arn: alice, userId: id }])))).toEqual(['allowed-in-every-region', 'INCONCLUSIVE', 'UNKNOWN']);
   });
 });
 
@@ -194,6 +230,17 @@ describe('the snapshot and the group evidence', () => {
     if (!good.ok) throw new Error('not classified');
     const v = await exposeClassification({ ...good.value.classification, binding: e.classification.binding }, input);
     expect(v.ok && [v.value.outcome, v.value.verification.checks.filter((x) => x.status !== 'pass').map((x) => `${x.id} ${x.detail}`)]).toEqual(['UNKNOWN', ['policies groups: the snapshot and the group evidence disagree about a managed policy']]);
+  });
+
+  it('a policy that the snapshot did not find gives the engine nothing', async () => {
+    const b = buildWorld({ accounts: [{ id: MEMBER, membership: 'not-member' }], principals: [{ arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }], managedPolicies: [policy] });
+    const read = b.observations.find((o) => (o['subject'] as { kind: string }).kind === 'managed-policy');
+    Object.assign(read ?? {}, { transport: { outcome: 'not-found', code: 'NoSuchEntity' }, content: null });
+    const named = JSON.stringify(b.observations);
+    const m1 = m1World(b.observations, Object.fromEntries(Object.entries(b.files).filter(([k]) => named.includes(k))), b.config);
+    const { groupEvidence, ...input } = suppliedByUser({ managed: doc(allow()) }, evaluator);
+    const r = await classifySuppliedRequest({ ...input, snapshot: m1.snapshot, groupEvidence: joined(m1, groupWorld({ managed: doc(allow()) })) });
+    expect(r.ok ? [groupEvidence.evidence.schema, r.value.classification.engineStatus, r.value.outcome] : r.issues).toEqual(['stratovigil.group-evidence/v0.2', 'unknown', 'UNKNOWN']);
   });
 
   it('a snapshot that contradicts itself about the policy agrees with nothing', async () => {
@@ -302,6 +349,12 @@ describe('a history that begins with a user', () => {
     expect((await walk({ groups: groups({}), inline: { ask: doc(allow(inside)) }, trust: doc(trusts(inside)), requests: network })).brief).toEqual(['depends-on-context', 's2', 'VERIFIED', 'CONDITIONAL', 'aws:sourceip']);
     // The session writes a denial of its next step; the groups of the user do not matter to it.
     expect((await walk({ groups: groups({}), changes: [{ op: 'put', name: 'stop', document: doc(deny()) }] })).claim.decidedBy).toBe('s2');
+  });
+
+  it('is not classified with groups prepared for another snapshot', async () => {
+    const groups = groupsOf({}, ID);
+    const [a, b] = [historyCase({ groups }, evaluator), historyCase({ groups, inline: { ask: doc(allow()), more: doc(allow()) } }, evaluator)];
+    expect(await classifyHistory({ ...a, groups: b.groups })).toEqual({ ok: false, issues: ['groups: joined to another snapshot'] });
   });
 
   it('stays unknown without the evidence, with a gap in it, or for another user of the same name', async () => {

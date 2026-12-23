@@ -2,7 +2,7 @@
 
 Contracts: `stratovigil.request-classification/v0.2` and
 `stratovigil.classification-verification/v0.2`. Classifier 0.4.0, verifier
-0.4.0.
+0.5.0.
 
 ## What it answers
 
@@ -116,6 +116,8 @@ itself. The case of a resource policy is in the
 
 The verifier covers `sts:AssumeRole` on a role, asked by a user, a role or a
 role session, without VPC endpoint policy, session policy or service-linked role.
+A permissions boundary and managed policies of the caller are read as
+[CALLER_POLICIES_MODEL.md](CALLER_POLICIES_MODEL.md) says.
 From the inputs, and without the resolver, context builder, partition builder
 or classifier of the engine, it rebuilds:
 
