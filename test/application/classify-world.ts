@@ -47,8 +47,8 @@ export async function ingested(fixture: string, config = path.join(fixture, 'ing
   const r = printed(await ingest({ fixture, config, candidates: null, workspace }));
   return { workspace, run: r['runId'] as string };
 }
-/** The bundle, the configuration and the documents of a synthetic world as files, ingested. */
-export async function worldRun(spec: Partial<WorldSpec>): Promise<Pick<ClassifyOptions, 'workspace' | 'run'>> {
+/** The bundle, the configuration and the documents of a synthetic world as files. */
+export function worldFixture(spec: Partial<WorldSpec>): string {
   const w = buildWorld({
     accounts: [{ id: MEMBER, membership: 'not-member' }],
     principals: [
@@ -62,8 +62,10 @@ export async function worldRun(spec: Partial<WorldSpec>): Promise<Pick<ClassifyO
   for (const [name, content] of Object.entries(w.files)) writeFileSync(path.join(dir, name), content);
   writeFileSync(path.join(dir, 'bundle.json'), m1World(w.observations, w.files, w.config).bundleBytes);
   writeFileSync(path.join(dir, 'ingest-config.json'), JSON.stringify(w.config));
-  return ingested(dir);
+  return dir;
 }
+/** The same, ingested. */
+export const worldRun = (spec: Partial<WorldSpec>): Promise<Pick<ClassifyOptions, 'workspace' | 'run'>> => ingested(worldFixture(spec));
 export const options = (at: Pick<ClassifyOptions, 'workspace' | 'run'>, over: Partial<ClassifyOptions> = {}): ClassifyOptions => ({ ...at, request: saved('request.json', request()), domains: null, groups: null, output: 'summary', evaluatorFactory: workerFactory, ...over });
 
 /** Every path below a directory with its content, so that any write shows. */

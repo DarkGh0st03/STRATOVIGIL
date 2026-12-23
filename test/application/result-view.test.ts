@@ -4,6 +4,7 @@
  * shows is what was verified, for this build, and nothing in it repeats a
  * policy, a condition or a value. Synthetic evidence, real evaluator.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FsArtifactStore } from '../../src/adapters/index.js';
@@ -17,7 +18,7 @@ import { CommandFailure } from '../../src/application/path-common.js';
 import { evidenceCoverage, resultView, type ResultViewRequest } from '../../src/application/result-view.js';
 import { verify } from '../../src/application/verify.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { REQUEST_SPEC_SCHEMA, RESULT_VIEW_LIMITS, RESULT_VIEW_TEXTS, ResultView, UNCERTAINTY_LIMITS, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
+import { PATH_LIMITS, REQUEST_SPEC_SCHEMA, RESULT_VIEW_LIMITS, RESULT_VIEW_TEXTS, ResultView, UNCERTAINTY_LIMITS, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { LONG_TERM, S1, assumeStep, historyDoc, straight } from '../validation/history-world.js';
@@ -148,6 +149,19 @@ describe('a path of one step', () => {
     expect([v.rules.registry.map((r) => r.entryId), v.rules.catalog.map((c) => c.familyId)]).toEqual([['sts-assume-role'], ['assume-role']]);
     expect([v.scope.authorization, v.conditional, v.configuration.nonDefault, v.uncertainty]).toEqual(['not-established', null, [], []]);
     expect(v.configuration).toMatchObject({ analysisAsOf: '2026-12-01T00:00:00Z', profile: { state: 'not-used' }, freshness: { policyVersion: 'm3-t1-1', defaultMaxAgeSeconds: 604_800 } });
+  });
+
+  it('shows every limit, and what differs from its default', async () => {
+    const fixture = fixtureCopy(PATHS, 't1a');
+    const file = path.join(fixture, 'ingest-config.json');
+    const config = JSON.parse(readFileSync(file, 'utf8')) as Json & { freshness: Json };
+    config.freshness['perClass'] = [{ evidenceClass: 'principal', maxAgeSeconds: 604_000 }];
+    config['consistencyWindowSeconds'] = 301;
+    writeFileSync(file, JSON.stringify(config));
+    const v = await ingestAndValidate(PATHS, fixture);
+    const { configuration } = await view(v.workspace, summaryOf(v.outcome).runId);
+    expect(Object.fromEntries(configuration.budgets.map((b) => [b.name, b.value]))).toEqual({ ...PATH_LIMITS, evaluationDeadlineMs: 10_000 });
+    expect([configuration.consistencyWindowSeconds, configuration.nonDefault]).toEqual([301, [{ name: 'freshness.principal', value: 604_000, default: 604_800 }]]);
   });
 
   it('a refutation speaks of this candidate only, and an unknown says why', async () => {

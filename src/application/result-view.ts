@@ -248,7 +248,8 @@ function shown(u: Pick<ViewUncertainty, 'class' | 'code' | 'stage' | 'stepId' | 
 // ---------------------------------------------------------------------------
 // Paths
 
-const PATH_BUDGETS = ['maxSpecBytes', 'maxArtefactBytes', 'maxParameters', 'maxAssumptions', 'maxSessions', 'maxPreconditions', 'maxBlockers', 'maxChecks'] as const;
+/** Every limit of the configuration, so that a later one is shown too. */
+const PATH_BUDGETS = Object.keys(PATH_LIMITS) as (keyof typeof PATH_LIMITS)[];
 
 function pathAssumptions(spec: ValidationSpec, ingest: Ingest): View['assumptions'] {
   const { session, possession } = spec.initialState;

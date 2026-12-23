@@ -93,6 +93,30 @@
       "statement": "Justify each classification with evidence and rules."
     },
     {
+      "id": "FR21",
+      "kind": "FR",
+      "title": "Consult paths and classifications",
+      "statement": "Let a reader consult the result of an analysed path, request or history."
+    },
+    {
+      "id": "FR22",
+      "kind": "FR",
+      "title": "Consult transitions and reasons",
+      "statement": "Show each step of a result with its preconditions, its effect in the model and the statements it rests on."
+    },
+    {
+      "id": "FR23",
+      "kind": "FR",
+      "title": "Consult coverage and limits",
+      "statement": "Show what evidence was collected, what is missing and the limits of a result."
+    },
+    {
+      "id": "FR24",
+      "kind": "FR",
+      "title": "Export structured results",
+      "statement": "Export a result in a documented, structured format."
+    },
+    {
       "id": "FR36",
       "kind": "FR",
       "title": "Declare candidate path structure",
@@ -249,6 +273,12 @@
       "statement": "Repeated runs with fixed inputs and versions give identical results."
     },
     {
+      "id": "AC09",
+      "kind": "AC",
+      "title": "Follow a result back",
+      "statement": "From a result a reader can reach the single transitions, rules, evidence and limits."
+    },
+    {
       "id": "AC10",
       "kind": "AC",
       "title": "Hostile or malformed input",
@@ -259,6 +289,12 @@
       "kind": "AC",
       "title": "Missing relevant Allow or Deny sources",
       "statement": "Missing relevant Allow or Deny sources prevent a conclusive result."
+    },
+    {
+      "id": "AC13",
+      "kind": "AC",
+      "title": "Offline replay and verification",
+      "statement": "The artefact of every outcome can be verified again automatically and offline, with its evidence and versions."
     },
     {
       "id": "AC15",
