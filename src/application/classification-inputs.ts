@@ -3,23 +3,28 @@
  * What `classify` and `verify-classification` read: one ingest run of a
  * workspace, one supplied request, the declared domains of its context keys
  * and, for a request by an IAM user, a group evidence bundle. Both commands
- * read the same inputs in the same way, and neither writes: the workspace is
- * opened for reading, and the group documents stay in memory. The engine is
+ * read the same inputs in the same way. They do not write: the workspace is
+ * opened for reading, and the group documents stay in memory. Only
+ * `classify --output run` opens it for writing, and then the group evidence
+ * is stored with the manifest that says where it comes from. The engine is
  * not reachable from this module.
  */
 import { FsArtifactStore, WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
-import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type RunManifest } from '../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
 import { adaptGroupEvidence, classifyDocument, type GroupEvidenceSupply } from '../evidence/index.js';
-import { canonicalDigest, sha256Hex } from '../foundation/index.js';
+import { canonicalDigest, decodeJson, sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
+import { CLASSIFICATION_EVALUATION_DEADLINE_MS } from './analysis-run.js';
 import { decodeOrFail, readGroupInput, readOrFail, type GroupInput } from './group-input.js';
+import { publishGroupEvidence } from './group-lineage.js';
 import { verifyPublishedRun } from './integrity.js';
 import { CommandFailure, fail, readJson } from './path-common.js';
 import type { SuppliedRequestInput } from './request-exposure.js';
 import type { CommandOutcome } from './validate.js';
+import { workspaceProblem } from './workspace.js';
 
-/** Deadline of one evaluator call. */
-export const CLASSIFICATION_EVALUATION_DEADLINE_MS = 10_000;
+/** Whether the command only reads its workspace or publishes a run in it. */
+export type WorkspaceMode = 'read' | 'write';
 
 export interface ClassificationInputOptions {
   readonly workspace: string;
@@ -80,13 +85,30 @@ async function groupSupply(store: ArtifactStore, manifest: RunManifest, snapshot
   return joined.ok ? { evidence: group.evidence, output: joined.value } : fail('input-error', 'groups', ...joined.issues.slice(0, 20));
 }
 
+/** Stores the group evidence with its source and the manifest that links the two to the ingest run. */
+async function storeGroups(store: ArtifactStore, runId: string, group: GroupInput): Promise<CanonicalRef> {
+  const r = await publishGroupEvidence({ store, runId, bundleBytes: group.bundleBytes, configBytes: group.configBytes, documents: group.documents });
+  if (!r.ok) return fail(r.issues.some((i) => i.code === 'store') ? 'store-error' : 'input-error', 'groups', ...r.issues);
+  // The classification reads policies in their canonical form.
+  for (const bytes of group.documents.values()) {
+    const d = decodeJson(bytes, POLICY_DOCUMENT_LIMITS);
+    const put = d.ok ? await store.putCanonical(d.value) : null;
+    if (put?.ok === false) return fail('store-error', 'groups', { code: put.error.code, message: put.error.message });
+  }
+  return r.value.ref;
+}
+
 export interface ClassificationInputs {
   readonly input: SuppliedRequestInput;
   /** What the answer is about, for the reader. */
   readonly about: { readonly ingestRun: string; readonly snapshotDigest: string; readonly requestDigest: string; readonly domains: number; readonly groupEvidence: boolean };
+  /** The ingest run everything rests on. */
+  readonly ingest: { readonly runId: string; readonly manifest: RunManifest };
+  /** Where the group evidence comes from; null when there is none, or when nothing is stored. */
+  readonly groupManifest: CanonicalRef | null;
 }
 
-async function load(options: ClassificationInputOptions, workspace: ArtifactStore, evaluator: Evaluator): Promise<ClassificationInputs> {
+async function load(options: ClassificationInputOptions, workspace: ArtifactStore, evaluator: Evaluator, mode: WorkspaceMode): Promise<ClassificationInputs> {
   const { manifest, snapshot } = await ingestRun(workspace, options.run);
   const file = async (stage: string, path: string): Promise<unknown> => decodeOrFail(stage, await readOrFail(stage, readOperatorFile(path, SPEC_JSON_LIMITS.maxBytes)), SPEC_JSON_LIMITS);
   const spec = await file('request', options.request);
@@ -94,28 +116,33 @@ async function load(options: ClassificationInputOptions, workspace: ArtifactStor
   if (!Array.isArray(domains)) return fail('input-error', 'domains', { code: 'not-a-list', message: 'the domains are a list, one entry for each key' });
   const group = options.groups === null ? null : await readGroupInput(options.groups);
   const groupEvidence = group === null ? undefined : await groupSupply(workspace, manifest, snapshot, group);
+  const groupManifest = group === null || mode === 'read' ? null : await storeGroups(workspace, options.run, group);
   const digest = (v: unknown, stage: string): string => {
     const d = canonicalDigest(v);
     return d.ok ? d.value : fail('input-error', stage, { code: 'not-canonical', message: d.error });
   };
   return {
-    input: { snapshot, spec, domains: domains as readonly unknown[], store: group === null ? workspace : withDocuments(workspace, group.documents.values()), evaluator, groupEvidence },
+    input: { snapshot, spec, domains: domains as readonly unknown[], store: group === null || mode === 'write' ? workspace : withDocuments(workspace, group.documents.values()), evaluator, groupEvidence },
     about: { ingestRun: options.run, snapshotDigest: digest(snapshot, 'snapshot'), requestDigest: digest(spec, 'request'), domains: domains.length, groupEvidence: group !== null },
+    ingest: { runId: options.run, manifest },
+    groupManifest,
   };
 }
 
-/** Runs a read-only command over its inputs; every failure is an outcome, and the evaluator is always released. */
-export async function withClassificationInputs(options: ClassificationInputOptions, work: (inputs: ClassificationInputs) => Promise<Record<string, unknown>>): Promise<CommandOutcome> {
+/** Runs a command over its inputs; every failure is an outcome, and the evaluator is always released. */
+export async function withClassificationInputs(options: ClassificationInputOptions, work: (inputs: ClassificationInputs) => Promise<Record<string, unknown>>, mode: WorkspaceMode = 'read'): Promise<CommandOutcome> {
   try {
+    const problem = mode === 'write' ? await workspaceProblem(options.workspace) : null;
+    if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
     let store: FsArtifactStore;
     try {
-      store = await FsArtifactStore.openReadOnly(options.workspace);
+      store = await (mode === 'write' ? FsArtifactStore.open(options.workspace) : FsArtifactStore.openReadOnly(options.workspace));
     } catch (error) {
       return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
     }
     const evaluator = options.evaluatorFactory === undefined ? new WorkerEvaluator({ deadlineMs: CLASSIFICATION_EVALUATION_DEADLINE_MS }) : options.evaluatorFactory(CLASSIFICATION_EVALUATION_DEADLINE_MS);
     try {
-      return { kind: 'published', summary: await work(await load(options, store, evaluator)) };
+      return { kind: 'published', summary: await work(await load(options, store, evaluator, mode)) };
     } finally {
       await evaluator.dispose();
       await store.dispose();

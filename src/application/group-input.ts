@@ -19,6 +19,7 @@ export const GROUP_BUNDLE_FILE = 'group-bundle.json';
 export interface GroupInput {
   readonly evidence: GroupEvidence;
   readonly config: GroupEvidenceConfig;
+  readonly configBytes: Uint8Array;
   readonly bundleBytes: Uint8Array;
   /** The bytes of every document that was retained, by file name. */
   readonly documents: ReadonlyMap<string, Uint8Array>;
@@ -84,5 +85,5 @@ export async function readGroupInput(options: { readonly fixture: string; readon
   }
   const evidence = GroupEvidence.safeParse(normalizeGroupEvidence({ config: parsedConfig.data, validated: validated.value, bundleRaw: rawRef(bundleBytes), documents }));
   if (!evidence.success) throw new Error('internal: group evidence violates its schema');
-  return { evidence: evidence.data, config: parsedConfig.data, bundleBytes, documents: bytesOf };
+  return { evidence: evidence.data, config: parsedConfig.data, configBytes, bundleBytes, documents: bytesOf };
 }

@@ -50,7 +50,7 @@ export const HISTORY_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['appl
  * relative to `dist`. The engine is not reachable from them: the claim is an
  * input, and a stored outcome is what the verifiers obtain again.
  */
-export const CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['application/classification-use.js', 'application/build-info.js', 'adapters/iam-evaluator/worker.js']);
+export const CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES: readonly string[] = Object.freeze(['application/classification-use.js', 'application/verify-classification-run.js', 'application/build-info.js', 'adapters/iam-evaluator/worker.js']);
 
 /** Upper bound on the number of modules of the closure (a guard, not a policy). */
 const MAX_TCB_MODULES = 1_000;

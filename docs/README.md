@@ -161,6 +161,11 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   when a declared path of several steps is the path of a supplied history and
   of its requests, and what outcome it then has.
 
+## Reports (M5)
+
+- [ANALYSIS_RUN_MODEL.md](phase-08/m5/ANALYSIS_RUN_MODEL.md): classifications
+  as published runs, what `verify` checks of them, and the exit codes.
+
 ## Experiment harness (M7a)
 
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of

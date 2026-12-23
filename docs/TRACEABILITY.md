@@ -102,6 +102,7 @@ separate commit after it.
 | `evidence/ae3b891c8251db646c5ff46f72e44fe74d42f830/` | final source commit of principals named without their ARN | evidence of that change |
 | `evidence/333e53052f304828e1c9317e4f540b018549eb28/` | final source commit of the refusal of holdout names and of the watch on the disk in the confined profile | evidence of that change; the runs on a real engine are outside it |
 | `evidence/a1a543ea7bd479308662d73fac20b6f53c9ea40d/` | final source commit of the commands that classify one supplied request, and of the verification of stored classifications without the engine | evidence of that change |
+| `evidence/bb71aa37aa3beb0c87ee9ad199fffd42c792a169/` | final source commit of the binding of a declared path to a supplied history | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

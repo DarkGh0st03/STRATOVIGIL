@@ -117,6 +117,17 @@ describe('a chain of confined commands', () => {
     for (const file of before) expect(tree(verified.workspace)).toContain(file);
   });
 
+  it('keeps the run of a verification that failed, and its exit code', async () => {
+    const validated = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', path.join(FIXTURE, 'validation-spec.json')]);
+    const verify = ['verify', '--workspace', validated.workspace, '--run', String(parse(validated.out)['runId'])];
+    const failed = await confined(verify, { behaviour: async (s) => ({ ...(await product(s)), code: 76 }) });
+    expect([failed.code, failed.report['workspace']]).toEqual([76, failed.workspace]);
+    expect(failed.records).toEqual([expect.objectContaining({ ending: 'exited', exitCode: 76, outputs: expect.objectContaining({ run: parse(failed.out)['runId'] }) as unknown })]);
+    expect(existsSync(path.join(failed.workspace, 'runs', `${String(parse(failed.out)['runId'])}.json`))).toBe(true);
+    // The code without a published run is no result.
+    expect((await confined(verify, { behaviour: () => Promise.resolve({ code: 76 }) })).code).toBe(75);
+  });
+
   it('records the run without a path of the host', () => {
     expect(ingested.records).toHaveLength(1);
     const [record = {}] = ingested.records;

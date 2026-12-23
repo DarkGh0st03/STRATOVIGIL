@@ -96,7 +96,7 @@ model. It is not a guarantee about a real AWS account.
 ```text
 stratovigil ingest --fixture <dir> --config <file> --workspace <dir> [--candidates <file>]
 stratovigil validate --workspace <dir> --run <ingest-run-id> --spec <file>
-stratovigil verify --workspace <dir> --run <validate-run-id>
+stratovigil verify --workspace <dir> --run <validate-run-id or classify-run-id>
 stratovigil inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]

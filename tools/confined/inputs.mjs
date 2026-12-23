@@ -275,7 +275,7 @@ const ASKED = {
   schema: 'stratovigil.request-spec/v0.1', requestId: 'req-1', principalArn: `arn:aws:iam::${ACCOUNT}:role/t1-caller`, action: 'sts:AssumeRole', resourceArn: TARGET, resourceAccountId: ACCOUNT,
   sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [],
 };
-const CLASSIFY = ['classify', '--workspace', '@workspace', '--run', '@ingest', '--request', `@input/${REQUEST}`];
+const CLASSIFY = ['classify', '--workspace', '@workspace', '--run', '@ingest', '--request', `@input/${REQUEST}`, '--output', 'run'];
 /** @param {Files} files */
 const markup = (files) => { HOSTILE.find((c) => c.name === MARKUP)?.change(files); };
 /** @type {readonly LaterCase[]} */

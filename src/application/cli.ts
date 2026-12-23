@@ -4,7 +4,8 @@
  * ingestion). M3: `validate`, `verify`, `inspect` (single-step path
  * validation, independent verification, MC8a exposure). IAM group evidence
  * extension: `access-review` (read-only evidence summary). M4c: `classify`
- * and `verify-classification` (one supplied request, read-only). Every other
+ * and `verify-classification` (one supplied request). M5: `classify --output
+ * run` publishes a run and `verify` takes it as well. Every other
  * analysis command still fails explicitly instead of pretending to run (no
  * placeholder semantics).
  */
@@ -16,7 +17,7 @@ import { ingest, type IngestOptions } from './ingest.js';
 import { inspect } from './inspect.js';
 import { validate, type CommandOutcome } from './validate.js';
 import { verifyClassification } from './verify-classification.js';
-import { verify } from './verify.js';
+import { verifyRun } from './verify-run.js';
 
 export interface CliIo {
   readonly out: (line: string) => void;
@@ -28,8 +29,12 @@ export const EXIT_OK = 0;
 export const EXIT_USAGE = 64;
 /** Input data rejected (malformed, out of bound, inconsistent); no run published. */
 export const EXIT_DATAERR = 65;
+/** Internal failure: a defect, or a state this build does not foresee. Nothing is concluded from it. */
+export const EXIT_INTERNAL = 70;
 /** Artefact store failure (integrity, confinement, I/O); no run published. */
 export const EXIT_IOERR = 74;
+/** The verification was carried out and its status is FAILED. It says nothing about risk. */
+export const EXIT_VERIFICATION_FAILED = 76;
 
 const USAGE = [
   `Usage: ${PRODUCT_NAME} <command>`,
@@ -45,9 +50,9 @@ const USAGE = [
   '              single-step AssumeRole path validation of one candidate against a',
   '              validation specification (M3 scope). Publishes an engine label and',
   '              a certificate; the label is provisional until `verify` runs.',
-  '  verify --workspace <dir> --run <validate-run-id>',
-  '              independent verification of a validate run: VERIFIED, FAILED or',
-  '              INCONCLUSIVE, published as a verification record.',
+  '  verify --workspace <dir> --run <validate-run-id or classify-run-id>',
+  '              independent verification of a published run: VERIFIED, FAILED or',
+  '              INCONCLUSIVE, published as a run of its own.',
   '  inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]',
   '              exposed label of a validate run (MC8a); a verification record',
   '              counts only when bound to this result and this build.',
@@ -56,16 +61,20 @@ const USAGE = [
   '              groups, members, policy attachments, documents, gaps and',
   '              conflicts. Evidence coverage only; writes nothing, no verdict.',
   '  classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]',
-  '           [--group-fixture <dir> --group-config <file>] [--output summary|claim]',
-  '              read-only classification of one supplied request in the model,',
-  '              printed only as far as it was independently verified. Not an',
-  '              authorization; looks for no request; writes nothing. `claim`',
-  '              prints the unverified claim for `verify-classification`.',
+  '           [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]',
+  '              classification of one supplied request in the model, given only as',
+  '              far as it was independently verified. Not an authorization; looks',
+  '              for no request; writes nothing. `claim` prints the unverified claim',
+  '              for `verify-classification`; `run` publishes a run for `verify`.',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file>',
   '           --classification <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>]',
   '              read-only independent verification of a saved claim over the same',
   '              inputs; the outcome is the one obtained now. Writes nothing.',
+  '',
+  'Exit codes: 0 completed, whatever the outcome; 64 wrong arguments; 65 input',
+  'refused; 70 internal failure; 74 store failure; 76 a verification completed',
+  'with status FAILED. No exit code says anything about risk.',
   '',
   'Other analysis commands (report, gate, bench, score) are not implemented yet;',
   'see docs/README.md for the current scope.',
@@ -132,13 +141,33 @@ function report(outcome: CommandOutcome, io: CliIo): number {
   }
 }
 
+/** The exit code of a command that verifies: a completed verification with status FAILED has one of its own. */
+function reportVerification(outcome: CommandOutcome, io: CliIo): number {
+  const code = report(outcome, io);
+  return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
+}
+
+const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'verify-classification'];
+
+/** Names a known command only: arguments may hold paths, or a secret pasted by mistake. */
 function unsupported(args: readonly string[], io: CliIo): number {
-  io.error(`${PRODUCT_NAME}: unsupported command or arguments: ${args.join(' ')}`);
+  const known = COMMANDS.find((c) => c === args[0]);
+  io.error(`${PRODUCT_NAME}: unsupported command or arguments${known === undefined ? '' : ` for ${known}`}`);
   io.error(`Run "${PRODUCT_NAME} --help" for the commands available in this build.`);
   return EXIT_USAGE;
 }
 
+/** Runs one command. An unforeseen failure is reported without its text, which may hold data of the input. */
 export async function runCli(args: readonly string[], io: CliIo): Promise<number> {
+  try {
+    return await dispatch(args, io);
+  } catch {
+    io.error(JSON.stringify({ result: 'internal-failure', message: 'the command stopped on an unforeseen condition; nothing is concluded from it' }, null, 2));
+    return EXIT_INTERNAL;
+  }
+}
+
+async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
   const [command, ...rest] = args;
   if (command === '--version' && rest.length === 0) {
     io.out(`${PRODUCT_NAME} ${PRODUCT_VERSION} (${PRODUCT_LICENSE})`);
@@ -174,7 +203,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
   if (command === 'verify') {
     const flags = parseFlags(rest, ['--workspace', '--run'], ['--workspace', '--run']);
     if (flags === null) return unsupported(args, io);
-    return report(await verify({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '' }), io);
+    return reportVerification(await verifyRun({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '' }), io);
   }
   if (command === 'access-review') {
     const flags = parseFlags(rest, ['--fixture', '--config', '--output'], ['--fixture', '--config']);
@@ -186,14 +215,14 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
     const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--output'], CLASSIFICATION_REQUIRED);
     const inputs = flags === null ? null : classificationInputs(flags);
     const output = flags?.get('--output') ?? 'summary';
-    if (inputs === null || (output !== 'summary' && output !== 'claim')) return unsupported(args, io);
+    if (inputs === null || (output !== 'summary' && output !== 'claim' && output !== 'run')) return unsupported(args, io);
     return report(await classify({ ...inputs, output }), io);
   }
   if (command === 'verify-classification') {
     const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);
     const inputs = flags === null ? null : classificationInputs(flags);
     if (flags === null || inputs === null) return unsupported(args, io);
-    return report(await verifyClassification({ ...inputs, classification: flags.get('--classification') ?? '' }), io);
+    return reportVerification(await verifyClassification({ ...inputs, classification: flags.get('--classification') ?? '' }), io);
   }
   if (command === 'inspect') {
     const flags = parseFlags(rest, ['--workspace', '--run', '--verification'], ['--workspace', '--run']);

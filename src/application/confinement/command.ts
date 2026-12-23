@@ -34,6 +34,8 @@ export const EXIT_NOT_CONFINED = 69;
 const EXIT_IOERR = 74;
 /** Stopped by a bound, or ended in a way that says nothing: no result of the run may be used. */
 export const EXIT_STOPPED = 75;
+/** A verification was completed and its status is FAILED: the command published a run, as with 0. */
+const EXIT_VERIFICATION_FAILED = 76;
 
 type FlagKind = 'directory' | 'file' | 'workspace' | 'run' | 'text';
 
@@ -306,7 +308,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
 
     let outputs: Record<string, unknown> | null = null;
     let unusable: string | null = null;
-    if (run.ending === 'exited' && run.exitCode === 0 && newWorkspace !== null) {
+    if (run.ending === 'exited' && (run.exitCode === 0 || run.exitCode === EXIT_VERIFICATION_FAILED) && newWorkspace !== null) {
       await mkdir(path.dirname(path.resolve(newWorkspace)), { recursive: true });
       pending = await mkdtemp(`${path.resolve(newWorkspace)}.incomplete-`);
       try {

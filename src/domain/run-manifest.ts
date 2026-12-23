@@ -9,6 +9,7 @@
  * last, after every referenced object has been verified in the store.
  */
 import { z } from 'zod';
+import { AnalysisRunManifest } from './analysis-run.js';
 import { ConditionRunManifest } from './condition-run.js';
 import { CanonicalRef, RawRef } from './refs.js';
 import { NameValue, Sha256Hex } from './primitives.js';
@@ -69,7 +70,7 @@ export const PathRunManifest = z.strictObject({
 });
 
 /** Any published run manifest. */
-export const AnyRunManifest = z.union([RunManifest, PathRunManifest, ConditionRunManifest]);
+export const AnyRunManifest = z.union([RunManifest, PathRunManifest, ConditionRunManifest, AnalysisRunManifest]);
 
 export type RunSemantic = z.infer<typeof RunSemantic>;
 export type PathRunSemantic = z.infer<typeof PathRunSemantic>;

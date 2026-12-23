@@ -36,6 +36,8 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 
 **Candidate paths of several steps (M4d):** `path-classification.ts`, `classifySuppliedPath`, and `path-exposure.ts`, `exposePath` (the caller supplies the candidate, the stored history and its requests; the outcome is the one of the verified history when a verified binding says that they are about the same path, and `UNKNOWN` otherwise). The exposure does not import the engine. Library only; see `docs/phase-08/m4d/PATH_BINDING_MODEL.md`.
 
+**Classifications as runs (M5):** `analysis-run.ts` (the envelope `analysis-run/v0.1`: built, published and read), `classify.ts` with `--output run`, `verify-run.ts` (`verify` over a validate or a classify run; the kind comes from the stored manifest) and `verify-classification-run.ts` (the ingest run, the envelope, the lineage of the group evidence and the classification, all checked again from the store). The verification does not reach the engine. See `docs/phase-08/m5/ANALYSIS_RUN_MODEL.md`.
+
 **Uncertainty reports:** `uncertainty.ts`, `requestUncertainty` and `historyUncertainty` (every reason of an exposed classification with its class, source and step, and the bounds that were reached). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.
 
 **Stored classifications:** `classification-run.ts`, `publishRequestClassification` and `publishHistoryClassification`, and `classification-use.ts`, `requireClassification` (a classification stored with every input, the record and the report; it is used only for the consumer's own inputs, profile and build, and after it was verified again). The modules that expose or use a classification do not reach the engine. No CLI command. See `docs/phase-08/m4c/STORED_CLASSIFICATION_MODEL.md`.

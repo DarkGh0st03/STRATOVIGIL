@@ -69,6 +69,7 @@ its place.
 | 69 | the profile could not be applied; nothing was started |
 | 74 | the results could not be written (or the command reported a store error) |
 | 75 | stopped by a bound, or ended abnormally |
+| 76 | a verification was completed and its status is `FAILED`; its run is in the new workspace |
 
 None of them is a verdict. A stopped run leaves no workspace and prints none of
 the output of the command, so it cannot be mistaken for a rejection. The record
@@ -141,8 +142,8 @@ median of the wall time of the whole command, highest peak of resident memory:
 | 1200 | 3.3 MB | `ingest` | 15 s | 22 s | 243 MB |
 
 In this build a snapshot of 850 added roles is ingested and then refused by
-`validate`, and 5000 added roles are refused by `ingest`; both end with 74. A
-command that cannot write a file ends with exit code 1 and no result.
+`validate`, and 5000 added roles are refused by `ingest`; both end with 74. So
+does a command that cannot write a file; it leaves no result.
 
 ## Limits
 

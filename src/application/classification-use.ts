@@ -54,34 +54,54 @@ async function verifiedAgain(p: ClassificationRequirement, m: ClassificationRunM
   return r.ok ? { scope: 'history', exposed: r.value } : fail('not-classified', r.issues.join('; '));
 }
 
+/** What a stored classification is when it is verified again now, and in what the stored one is not that. */
+export interface RepeatedClassification {
+  readonly manifest: ClassificationRunManifest;
+  readonly now: Exposed;
+  readonly uncertainty: UncertaintyReport;
+  readonly notReproduced: readonly ('verification' | 'uncertainty report' | 'outcome')[];
+}
+
+async function repeated(p: ClassificationRequirement): Promise<RepeatedClassification> {
+  const same = (a: unknown, b: unknown): boolean => sameRef(held(a, 'manifest').ref, held(b, 'request').ref);
+  const wanted = {
+    inputs: parsed(ClassificationInputs, p.inputs, 'invalid-request', 'inputs'),
+    profile: parsed(SemanticProfileName, p.profile, 'invalid-request', 'semantic profile name'),
+    build: parsed(BuildIdentity, p.build, 'invalid-request', 'build identity'),
+  };
+  const raw = await read(p.store, p.manifest, 'manifest', CLASSIFICATION_RUN_LIMITS.maxManifestBytes);
+  const schema = (raw as { readonly schema?: unknown } | null)?.schema;
+  if (typeof schema === 'string' && schema !== CLASSIFICATION_RUN_SCHEMA && schema.startsWith('stratovigil.classification-run/')) fail('manifest-version', `${schema.slice(0, 80)} is not supported`);
+  const manifest = parsed(ClassificationRunManifest, raw, 'malformed-manifest', 'manifest');
+  if (!same(manifest.inputs, wanted.inputs)) fail('other-inputs', 'the classification is about other inputs');
+  if (!same(manifest.profile, wanted.profile) || !same(manifest.profile, profileOfThisBuild())) fail('other-profile', 'the classification is of another semantic profile');
+  if (!same(manifest.build, wanted.build)) fail('other-build', 'the classification was made by another build');
+
+  const snapshot = parsed(Snapshot, await read(p.store, manifest.inputs.snapshot, 'snapshot'), 'object', 'snapshot');
+  const now = await verifiedAgain(p, manifest, snapshot);
+  const uncertainty = reportOf(now, snapshot);
+  const notReproduced: RepeatedClassification['notReproduced'][number][] = [];
+  for (const [what, value, ref] of [
+    ['verification', now.exposed.verification, manifest.verification],
+    ['uncertainty report', uncertainty, manifest.uncertainty],
+  ] as const) {
+    await read(p.store, ref, what);
+    if (!sameRef(held(value, what).ref, ref)) notReproduced.push(what);
+  }
+  if (now.exposed.outcome !== manifest.outcome) notReproduced.push('outcome');
+  return { manifest, now, uncertainty, notReproduced };
+}
+
+/** Verifies a stored classification again and says what was not reproduced. It is no classification to use: see `requireClassification`. Reads only. */
+export function repeatClassification(p: ClassificationRequirement): Promise<ClassificationRunResult<RepeatedClassification>> {
+  return typed(() => repeated(p));
+}
+
 /** A stored classification for a consumer, verified again now, or the reason why it cannot be used. Reads only. */
 export function requireClassification(p: ClassificationRequirement): Promise<ClassificationRunResult<RequiredClassification>> {
   return typed(async () => {
-    const same = (a: unknown, b: unknown): boolean => sameRef(held(a, 'manifest').ref, held(b, 'request').ref);
-    const wanted = {
-      inputs: parsed(ClassificationInputs, p.inputs, 'invalid-request', 'inputs'),
-      profile: parsed(SemanticProfileName, p.profile, 'invalid-request', 'semantic profile name'),
-      build: parsed(BuildIdentity, p.build, 'invalid-request', 'build identity'),
-    };
-    const raw = await read(p.store, p.manifest, 'manifest', CLASSIFICATION_RUN_LIMITS.maxManifestBytes);
-    const schema = (raw as { readonly schema?: unknown } | null)?.schema;
-    if (typeof schema === 'string' && schema !== CLASSIFICATION_RUN_SCHEMA && schema.startsWith('stratovigil.classification-run/')) fail('manifest-version', `${schema.slice(0, 80)} is not supported`);
-    const manifest = parsed(ClassificationRunManifest, raw, 'malformed-manifest', 'manifest');
-    if (!same(manifest.inputs, wanted.inputs)) fail('other-inputs', 'the classification is about other inputs');
-    if (!same(manifest.profile, wanted.profile) || !same(manifest.profile, profileOfThisBuild())) fail('other-profile', 'the classification is of another semantic profile');
-    if (!same(manifest.build, wanted.build)) fail('other-build', 'the classification was made by another build');
-
-    const snapshot = parsed(Snapshot, await read(p.store, manifest.inputs.snapshot, 'snapshot'), 'object', 'snapshot');
-    const now = await verifiedAgain(p, manifest, snapshot);
-    const uncertainty = reportOf(now, snapshot);
-    for (const [what, value, ref] of [
-      ['verification', now.exposed.verification, manifest.verification],
-      ['uncertainty report', uncertainty, manifest.uncertainty],
-    ] as const) {
-      await read(p.store, ref, what);
-      if (!sameRef(held(value, what).ref, ref)) fail('not-reproduced', `the ${what} is not the one obtained now`);
-    }
-    if (now.exposed.outcome !== manifest.outcome) fail('not-reproduced', 'the outcome is not the one obtained now');
+    const { manifest, now, uncertainty, notReproduced } = await repeated(p);
+    if (notReproduced[0] !== undefined) fail('not-reproduced', `the ${notReproduced[0]} is not the one obtained now`);
     return Object.freeze({ ...now, outcome: now.exposed.outcome, manifest, uncertainty });
   });
 }

@@ -8,7 +8,7 @@ not do.
 ```text
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file>
     [--domains <file>] [--group-fixture <dir> --group-config <file>]
-    [--output summary|claim]
+    [--output summary|claim|run]
 stratovigil verify-classification --workspace <dir> --run <ingest-run-id>
     --request <file> --classification <file>
     [--domains <file>] [--group-fixture <dir> --group-config <file>]
@@ -33,6 +33,9 @@ the verification and the checks that did not pass, the
 its [statement](CONDITIONAL_STATEMENT_MODEL.md). It does not print the states
 the context was split into. `--output claim` prints the claim of the engine,
 which has them because the verifier replays them. A claim is not an outcome.
+`--output run` publishes the classification and everything it rests on as a
+run of the workspace, for `verify`
+([ANALYSIS_RUN_MODEL.md](../m5/ANALYSIS_RUN_MODEL.md)).
 
 `verify-classification` takes a claim as untrusted input. It verifies it over
 the inputs it is given and prints the summary of what it obtained. A claim
@@ -41,15 +44,16 @@ with a failed verification. No module of the engine is reachable from this
 command; a test follows its imports.
 
 The exit code is 0 for every outcome, 64 for wrong arguments, 65 for refused
-input and 74 for a workspace that cannot be read. It says nothing about the
-outcome or the verification: read `verificationStatus`.
+input, 70 for an internal failure and 74 for a workspace that cannot be read or
+written. `verify-classification` ends with 76 when the verification was
+completed and its status is `FAILED`. No code says anything about the outcome.
 
 ## What they do not do
 
 - They look for no request. There is no option for a set, a pattern or a goal,
   and an incomplete request is refused, not completed.
-- They write nothing. The workspace is opened for reading, is not created when
-  it is missing, and no run is published.
+- They write nothing, except with `--output run`. The workspace is opened for
+  reading, is not created when it is missing, and no run is published.
 - They contact no AWS account.
 - They classify no history: that is available as a library only
   ([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md)).
@@ -60,6 +64,6 @@ outcome or the verification: read `verificationStatus`.
   authorization nor a statement that a call would succeed.
 - A session policy given by reference is read from the workspace only. One that
   is not there makes the outcome `UNKNOWN`.
-- The printed summary is not stored evidence. A
-  [stored classification](STORED_CLASSIFICATION_MODEL.md) is, and is verified
-  again before use.
+- The printed summary is not stored evidence. A published run is, and is
+  verified again before use
+  ([STORED_CLASSIFICATION_MODEL.md](STORED_CLASSIFICATION_MODEL.md)).

@@ -151,6 +151,20 @@ describe('create-only publication', () => {
   });
 });
 
+describe('a store that can no longer be written', () => {
+  it('answers with a typed failure when a directory or a temporary file cannot be made', async () => {
+    const bytes = new TextEncoder().encode('new');
+    const root = store.rootPath;
+    await rm(path.join(root, 'tmp'), { recursive: true });
+    expect(await store.putRaw(bytes)).toMatchObject({ ok: false, error: { code: 'io' } });
+    await mkdir(path.join(root, 'tmp'));
+    await rm(path.join(root, 'objects', 'raw'), { recursive: true });
+    await writeFile(path.join(root, 'objects', 'raw'), '');
+    expect(await store.putRaw(bytes)).toMatchObject({ ok: false });
+    expect(await readdir(path.join(root, 'tmp'))).toEqual([]);
+  });
+});
+
 describe('opening for reading only', () => {
   it('reads what is there, refuses every write and creates nothing', async () => {
     const ref = must(await store.putRaw(new TextEncoder().encode('kept')));

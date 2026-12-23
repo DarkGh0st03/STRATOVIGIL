@@ -34,6 +34,8 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 
 **M4d path binding (contracts v0.1):** `path-binding.ts` (the binding of a declared candidate path to a supplied history and its requests, its issues and its verification record). See `docs/phase-08/m4d/PATH_BINDING_MODEL.md`.
 
+**M5 analysis runs (contracts v0.1):** `analysis-run.ts` (the run manifest of a classification and of its verification, and the record of that verification). See `docs/phase-08/m5/ANALYSIS_RUN_MODEL.md`.
+
 **M4c uncertainty (contract v0.1):** `uncertainty.ts` (the classes, the table of codes and the report). See `docs/phase-08/m4c/UNCERTAINTY_MODEL.md`.
 
 **M4c stored classifications (contract v0.1):** `classification-run.ts` (the manifest and its inputs). See `docs/phase-08/m4c/STORED_CLASSIFICATION_MODEL.md`.

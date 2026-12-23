@@ -120,7 +120,11 @@ export class FsArtifactStore implements ArtifactStore {
     if (!this.writable) return failed('io', 'the store is open for reading only');
     const parent = await confine(this.root, segments.slice(0, -1), false);
     if (!parent.ok) return failed('path-escape', parent.message);
-    await mkdir(parent.path, { recursive: true });
+    try {
+      await mkdir(parent.path, { recursive: true });
+    } catch (error) {
+      return failed('io', `creating ${segments.slice(0, -1).join('/')}: ${describeError(error)}`);
+    }
     const target = await confine(this.root, segments, false);
     if (!target.ok) return failed('path-escape', target.message);
 
@@ -147,6 +151,8 @@ export class FsArtifactStore implements ArtifactStore {
         }
       }
       return succeeded(true);
+    } catch (error) {
+      return failed('io', `writing ${segments.join('/')}: ${describeError(error)}`);
     } finally {
       await this.removeTemp(temp);
     }
