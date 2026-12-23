@@ -5,6 +5,7 @@
  * failures are never decisions. Synthetic inputs only.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EVALUATOR_VERSION, WorkerEvaluator } from '../../src/adapters/index.js';
@@ -96,6 +97,8 @@ describe('operational failures are errors, never decisions', () => {
     ['an uncaught exception', "throw new Error('boom');", {}, 'worker-crash'],
     ['an exit', 'process.exit(3);', {}, 'worker-exit'],
     ['heap exhaustion', 'const a = []; for (;;) a.push(new Array(1e5).fill(Math.random()));', { resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 4 }, deadlineMs: 30_000 }, 'resource-limit'],
+    // Arrays of this size pass the heap limits; a bounded loop, so that a missing check fails the test and not the machine.
+    ['memory that the heap limits miss', 'const a = []; for (let i = 0; i < 150000; i++) { const x = new Array(1024); for (let j = 0; j < 1024; j++) x[j] = j + 0.5; a.push(x); }', { maxResidentGrowthBytes: 200 * 1024 * 1024, deadlineMs: 30_000 }, 'resource-limit'],
     ['an oversized reply', "parentPort.postMessage({ id: m.id, ok: true, response: 'x'.repeat(2 * 1024 * 1024) });", {}, 'oversize-response'],
     ['a non-JSON reply', "parentPort.postMessage({ id: m.id, ok: true, response: '{' });", {}, 'malformed-response'],
     ['a reply to another call', `parentPort.postMessage({ id: m.id + 1, ok: true, response: ${JSON.stringify(VALID)} });`, {}, 'malformed-response'],
@@ -103,6 +106,14 @@ describe('operational failures are errors, never decisions', () => {
     ['a worker claiming an operational result', `parentPort.postMessage({ id: m.id, ok: true, response: JSON.stringify({ kind: 'operational-error', code: 'timeout', message: '' }) });`, {}, 'malformed-response'],
     ['a reply that is not an object', 'parentPort.postMessage(42);', {}, 'malformed-response'],
   ];
+
+  it('counts the growth during the call and not what the process already had', async () => {
+    const bound = 80 * 1024 * 1024;
+    expect(process.memoryUsage.rss()).toBeGreaterThan(bound);
+    const evaluator = new WorkerEvaluator({ workerUrl: fakeWorker(`setTimeout(() => parentPort.postMessage({ id: m.id, ok: true, response: ${JSON.stringify(VALID)} }), 200);`), maxResidentGrowthBytes: bound });
+    expect((await evaluator.evaluate(call([ALLOW]))).observation).toMatchObject({ kind: 'evaluated' });
+    await evaluator.dispose();
+  });
 
   it.each(cases)('%s', async (_name, body, options, code) => {
     const evaluator = new WorkerEvaluator({ workerUrl: fakeWorker(body), ...options });

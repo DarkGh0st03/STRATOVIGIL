@@ -80,6 +80,7 @@ definitive conclusion even when the statement could not match (UNK-04).
 | Response size | 1 MiB | ERROR `oversize-response`, worker replaced |
 | Deadline | 15 s per call (configurable) | ERROR `timeout`, worker terminated and replaced |
 | Heap | old generation 256 MiB, young 32 MiB, code 64 MiB, stack 4 MiB | ERROR `resource-limit` |
+| Growth of the process during a call | 512 MiB, checked every 25 ms; for what the heap limits miss | ERROR `resource-limit` |
 | Crash, exit, malformed or contract-violating reply | – | ERROR `worker-crash`, `worker-exit`, `malformed-response` (OPS2-01..05) |
 | Context entries, policies per class, org levels, statements, patterns | `EVALUATION_LIMITS` in `src/domain/evaluation.ts` | ERROR or UNKNOWN, never a decision |
 

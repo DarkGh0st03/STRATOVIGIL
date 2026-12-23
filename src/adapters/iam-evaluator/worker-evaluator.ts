@@ -20,10 +20,15 @@
  * serialised: one evaluation at a time per adapter.
  *
  * `resourceLimits` bound the worker's heap and stack; they are a resource
- * boundary, not a sandbox. Inputs must be synthetic.
+ * boundary, not a sandbox. Inputs must be synthetic. They miss some
+ * allocations: with Node 26.14.0 a worker that keeps arrays of numbers of 8 KB
+ * passes them by gigabytes. So the adapter also watches how much the memory of
+ * the process has grown since the call was sent, and ends the worker past a
+ * bound. That bound is above every other one: it decides only when they fail.
  */
 import { Worker, type ResourceLimits } from 'node:worker_threads';
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { canonicalDigest } from '../../foundation/index.js';
 import {
   EVALUATION_LIMITS,
@@ -45,12 +50,17 @@ export const DEFAULT_RESOURCE_LIMITS: Readonly<Required<Pick<ResourceLimits, 'ma
   stackSizeMb: 4,
 });
 
+/** Growth of the resident memory of the process during one call, above the sum of the limits of the worker. */
+export const MAX_RESIDENT_GROWTH_BYTES = 512 * 1024 * 1024;
+const MEMORY_CHECK_MS = 25;
+
 export interface WorkerEvaluatorOptions {
   /** Worker module (ESM). Default: the built `worker.js` next to this module. */
   readonly workerUrl?: URL;
   /** Deadline of one evaluation, including a worker start (ms). */
   readonly deadlineMs?: number;
   readonly resourceLimits?: ResourceLimits;
+  readonly maxResidentGrowthBytes?: number;
   readonly maxCallBytes?: number;
   readonly maxResponseBytes?: number;
 }
@@ -61,6 +71,7 @@ export class WorkerEvaluator implements Evaluator {
   private readonly workerUrl: URL;
   private readonly deadlineMs: number;
   private readonly resourceLimits: ResourceLimits;
+  private readonly maxResidentGrowthBytes: number;
   private readonly maxCallBytes: number;
   private readonly maxResponseBytes: number;
   private worker: Worker | null = null;
@@ -74,6 +85,7 @@ export class WorkerEvaluator implements Evaluator {
     this.workerUrl = options.workerUrl ?? new URL('./worker.js', import.meta.url);
     this.deadlineMs = options.deadlineMs ?? 15_000;
     this.resourceLimits = { ...DEFAULT_RESOURCE_LIMITS, ...(options.resourceLimits ?? {}) };
+    this.maxResidentGrowthBytes = options.maxResidentGrowthBytes ?? MAX_RESIDENT_GROWTH_BYTES;
     this.maxCallBytes = Math.min(options.maxCallBytes ?? EVALUATION_LIMITS.maxCallBytes, EVALUATION_LIMITS.maxCallBytes);
     this.maxResponseBytes = Math.min(options.maxResponseBytes ?? EVALUATION_LIMITS.maxResponseBytes, EVALUATION_LIMITS.maxResponseBytes);
   }
@@ -151,6 +163,7 @@ export class WorkerEvaluator implements Evaluator {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearInterval(memory);
         worker.off('message', onMessage);
         worker.off('error', onError);
         worker.off('exit', onExit);
@@ -175,6 +188,10 @@ export class WorkerEvaluator implements Evaluator {
       const timer = setTimeout(() => {
         finish({ ok: false, code: 'timeout', message: `no reply within ${String(this.deadlineMs)} ms` }, true);
       }, this.deadlineMs);
+      const before = process.memoryUsage.rss();
+      const memory = setInterval(() => {
+        if (process.memoryUsage.rss() - before > this.maxResidentGrowthBytes) finish({ ok: false, code: 'resource-limit', message: `the process grew by more than ${String(this.maxResidentGrowthBytes)} bytes during the call` }, true);
+      }, MEMORY_CHECK_MS);
       worker.on('message', onMessage);
       worker.on('error', onError);
       worker.on('exit', onExit);
