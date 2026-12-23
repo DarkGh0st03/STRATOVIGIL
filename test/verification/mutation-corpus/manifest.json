@@ -352,6 +352,30 @@
       "check": "assumptions"
     },
     {
+      "id": "mc4-j10-assumption-in-other-words",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j10-assumption-in-other-words.json",
+      "expectedVerdict": "FAILED",
+      "description": "the text of an assumption says that the call will succeed",
+      "check": "assumptions"
+    },
+    {
+      "id": "mc4-j11-assumption-about-something-else",
+      "category": "wrong-context-justification",
+      "artefact": "classification/depends/j11-assumption-about-something-else.json",
+      "expectedVerdict": "FAILED",
+      "description": "an assumption is said to be about another source",
+      "check": "assumptions"
+    },
+    {
+      "id": "mc4-j12-assumption-listed-twice",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j12-assumption-listed-twice.json",
+      "expectedVerdict": "FAILED",
+      "description": "an assumption is listed twice",
+      "check": "assumptions"
+    },
+    {
       "id": "mc4-g01-source-incomplete",
       "category": "dc-without-coverage",
       "artefact": "classification/denied/g01-source-incomplete.json",
@@ -518,6 +542,30 @@
       "expectedVerdict": "INCONCLUSIVE",
       "description": "the request is said to be allowed, with nothing left open, although the environment decides whether it passes a source identity",
       "check": "cell:0"
+    },
+    {
+      "id": "mc4-t14-reason-for-an-unsplit-key-changed",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t14-reason-for-an-unsplit-key-changed.json",
+      "expectedVerdict": "FAILED",
+      "description": "a key that was not split is given another reason",
+      "check": "reasons"
+    },
+    {
+      "id": "mc4-t15-reason-at-another-stage",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t15-reason-at-another-stage.json",
+      "expectedVerdict": "FAILED",
+      "description": "a condition that was not read is said to be a matter of the budget",
+      "check": "reasons"
+    },
+    {
+      "id": "mc4-t16-reason-listed-twice",
+      "category": "hidden-truncation",
+      "artefact": "classification/refused/t16-reason-listed-twice.json",
+      "expectedVerdict": "FAILED",
+      "description": "a condition that was not read is listed twice",
+      "check": "reasons"
     },
     {
       "id": "mc4-s01-other-snapshot",

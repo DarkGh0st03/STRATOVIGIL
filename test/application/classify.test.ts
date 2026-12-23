@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { trustedModules } from '../../src/application/build-info.js';
 import { OUTCOME_MEANING } from '../../src/application/classification-summary.js';
 import { classify, type ClassifyOptions } from '../../src/application/classify.js';
-import { EXIT_DATAERR, EXIT_IOERR, EXIT_OK, EXIT_USAGE, runCli } from '../../src/application/cli.js';
+import { EXIT_DATAERR, EXIT_IOERR, EXIT_OK, EXIT_USAGE, EXIT_VERIFICATION_FAILED, runCli } from '../../src/application/cli.js';
 import { verifyClassification } from '../../src/application/verify-classification.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
 import { ConditionalStatement, RequestClassification, UncertaintyReport, type DeclaredKeyDomain } from '../../src/domain/index.js';
@@ -128,6 +128,11 @@ describe('verify-classification', () => {
     expect(r['failed']).not.toEqual([]);
     // The claim of one request for another request.
     expect(printed(await check(claim, { request: saved('request.json', request({ requestId: 'req-2' })) }))).toMatchObject({ outcome: 'UNKNOWN', verificationStatus: 'FAILED' });
+    // A check that stays open is named, and is not one that failed.
+    expect(printed(await check({ ...claim, versions: { ...claim.versions, resolver: '0.0.1' } }))).toMatchObject({ outcome: 'UNKNOWN', verificationStatus: 'INCONCLUSIVE', failed: [], inconclusive: ['versions'] });
+    // The words of an assumption are not taken from the claim.
+    const sure = await check({ ...claim, assumptions: claim.assumptions.map((a) => ({ ...a, subject: 'The call is authorized and will succeed.' })) });
+    expect(printed(sure)).toMatchObject({ outcome: 'UNKNOWN', verificationStatus: 'FAILED', failed: ['assumptions'] });
     // What classify prints is not a claim.
     expect(await check(summary)).toMatchObject({ kind: 'input-error', stage: 'classification', issues: expect.arrayContaining([expect.objectContaining({ path: 'schema' })]) as unknown });
     expect(await check('{')).toMatchObject({ kind: 'input-error', stage: 'classification' });
@@ -191,6 +196,14 @@ describe('the command line', () => {
       if (/is allowed/iu.test(text)) expect(text).toMatch(/not an authorization/u);
     }
     expect(OUTCOME_MEANING.UNKNOWN).toContain('neither an allowance nor a denial');
+  });
+
+  it('ends with a code of its own when a verification was completed and failed', async () => {
+    const at = await worldRun({});
+    const claim = saved('claim.json', printed(await classify(options(at, { output: 'claim' }))));
+    // The claim of one request, given with another one: no evaluation is needed to refuse it.
+    const r = await cli(['verify-classification', '--workspace', at.workspace, '--run', at.run, '--request', saved('request.json', request({ requestId: 'req-2' })), '--classification', claim]);
+    expect([r.code, (JSON.parse(r.out) as Json)['verificationStatus'], r.err]).toEqual([EXIT_VERIFICATION_FAILED, 'FAILED', '']);
   });
 
   it('refuses what it cannot read, and creates no workspace', async () => {

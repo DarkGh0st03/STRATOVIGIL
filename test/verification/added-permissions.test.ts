@@ -35,6 +35,7 @@ afterAll(async () => {
 
 const PROFILE = fragmentProfileDigest(fragmentProfile());
 const ASSUMPTION = 'model-no-undeclared-session-elements';
+const UNDECLARED = 'session tags, source identity and provided contexts that the request does not declare are neither passed nor inherited';
 const PROVIDER = 'arn:aws:iam::aws:contextProvider/IdentityCenter';
 const reader = (store: { read: MemoryStore['read'] }) => async (ref: Parameters<MemoryStore['read']>[0]) => {
   const r = await store.read(ref);
@@ -72,7 +73,7 @@ const allowedNow = (claim: RequestClassification): void => {
   Object.assign(cell, { decision: 'allow', basis: null, decisive: [{ policy: 0, statement: 0 }] });
   claim.engineStatus = 'allowed-in-every-region';
   claim.reasons = [];
-  claim.assumptions.push({ assumptionId: ASSUMPTION, subject: 'x' });
+  claim.assumptions.push({ assumptionId: ASSUMPTION, subject: UNDECLARED });
 };
 const declares = (...declaredContext: ReturnType<typeof assumed>[]): Case => ({ spec: { declaredContext } });
 
@@ -204,7 +205,7 @@ describe('an element that needs a permission of its own', () => {
     expect(e.assumptions.map((a) => a.assumptionId)).toContain(ASSUMPTION);
     expect((await run({ inline: {} })).assumptions.map((a) => a.assumptionId)).not.toContain(ASSUMPTION);
     expect((await forged({}, (c) => { c.assumptions = c.assumptions.filter((a) => a.assumptionId !== ASSUMPTION); })).brief).toEqual(['FAILED', 'UNKNOWN', 'assumptions']);
-    expect((await forged({ inline: {} }, (c) => { c.assumptions.push({ assumptionId: ASSUMPTION, subject: 'x' }); })).brief).toEqual(['FAILED', 'UNKNOWN', 'assumptions']);
+    expect((await forged({ inline: {} }, (c) => { c.assumptions.push({ assumptionId: ASSUMPTION, subject: UNDECLARED }); })).brief).toEqual(['FAILED', 'UNKNOWN', 'assumptions']);
   });
 
   it('property: no combination of elements is ever allowed, and the engine and the verifier know the same ones', async () => {

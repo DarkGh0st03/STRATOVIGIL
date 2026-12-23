@@ -64,7 +64,7 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.7.0';
+export const REQUEST_VERIFIER_VERSION = '0.8.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
 const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
@@ -176,6 +176,9 @@ export function needsMore(key: string): boolean {
 }
 /** The assumption of every Allow: the request passes and inherits nothing of the kind that it does not declare. */
 const NOTHING_UNDECLARED = 'model-no-undeclared-session-elements';
+/** One listed assumption, with what it is about. The words are written here again: those of a claim are shown to whoever reads the outcome. */
+const listing = (assumptionId: string, subject: string): string => JSON.stringify([assumptionId, subject]);
+const NOTHING_UNDECLARED_LISTED = listing(NOTHING_UNDECLARED, 'session tags, source identity and provided contexts that the request does not declare are neither passed nor inherited');
 
 const single = (classification: PossibleStates['classification'], value: string | null): PossibleStates => ({ valued: 'single', classification, absent: value === null, empty: false, values: value === null ? [] : [value] });
 
@@ -261,14 +264,14 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: A
       }
     }
     if (!keys.includes(key)) continue;
-    if (used !== null) assumptions.add(used);
+    if (used !== null && d !== undefined) assumptions.add(listing(used, `context key ${d.key}`));
     const domain = given.get(key);
     if (one !== null) {
       if (domain !== undefined) return no(`a domain is declared for ${key}, which is determined`);
       all.set(key, one);
       fixed.add(key);
     } else if (domain !== undefined) {
-      assumptions.add(domain.assumptionId);
+      assumptions.add(listing(domain.assumptionId, `values of context key ${domain.key}`));
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {
       const multi = quantified.has(key);
@@ -429,7 +432,8 @@ function decidingKeys(cells: readonly { readonly regions: readonly number[]; rea
   });
 }
 
-const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => JSON.stringify([...new Set(a)].sort()) === JSON.stringify([...new Set(b)].sort());
+const sameList = (a: Iterable<string>, b: Iterable<string>): boolean => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const repeats = (a: readonly string[]): boolean => new Set(a).size !== a.length;
 
 /** Verifies the classification of one supplied request. */
 export async function verifyRequestClassification(input: RequestVerificationInput): Promise<RequestVerification> {
@@ -620,23 +624,24 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   if (status !== 'unknown') {
     checks.equal('status', status === claim.engineStatus, `the status rebuilt from the cells is ${status}`);
     // What the conclusion does not need and leaves open is said, and nothing else.
-    const split = claim.reasons.filter((r) => r.code === 'key-not-split').map((r) => r.subject);
+    const split = claim.reasons.filter((r) => r.code === 'key-not-split');
+    const why = new Map(claim.regions?.keys.map((k) => [k.key, k.status === 'unsplit' ? k.reason : null]));
     const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split');
     const places = conditions.map((r) => (r.code !== 'condition-not-read' ? undefined : claim.regions?.unread.find((u) => (u.pointer === '' ? 'the whole policy' : u.pointer) === r.subject && claim.policies[u.policy]?.entryId === r.source)));
     const hidden = regions.unread.some((u) => (u.key === null || u.why === NO_SET_OPERATOR || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
-    checks.equal('reasons', !hidden && !places.includes(undefined) && sameSet(split, regions.unsplit.filter(open)), 'the conclusion lists what it leaves open');
+    checks.equal('reasons', !hidden && !places.includes(undefined) && sameList(split.map((r) => r.subject), regions.unsplit.filter(open)) && split.every((r) => r.source === why.get(r.subject)) && claim.reasons.every((r) => r.stage === 'regions') && !repeats(conditions.map((r) => JSON.stringify([r.subject, r.source]))), 'the conclusion lists what it leaves open');
   }
 
   // Every declaration the conclusion rests on is listed, and no other.
   const required = new Set(assumptions);
-  if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(spec.data.sessionPolicy.assumptionId);
-  if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(spec.data.network.assumptionId);
-  if (keys.some((k) => k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence'))) required.add('model-typed-values');
-  if (decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED);
+  if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(listing(spec.data.sessionPolicy.assumptionId, 'policy class session'));
+  if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
+  for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));
+  if (decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);
   // Whether a cell that could not be rebuilt is allowed is open, and so is what an Allow there would rest on.
-  const listed = claim.assumptions.map((a) => a.assumptionId);
-  if (status === 'unknown' && listed.includes(NOTHING_UNDECLARED)) required.add(NOTHING_UNDECLARED);
-  checks.equal('assumptions', sameSet(required, listed), 'the listed assumptions are those the conclusion rests on');
+  const listed = claim.assumptions.map((a) => listing(a.assumptionId, a.subject));
+  if (status === 'unknown' && listed.includes(NOTHING_UNDECLARED_LISTED)) required.add(NOTHING_UNDECLARED_LISTED);
+  checks.equal('assumptions', sameList(required, listed), 'the listed assumptions, and what each is about, are those the conclusion rests on');
 
   if (status === 'allowed-in-every-region') return verdict('VALIDATED');
   if (status === 'denied-in-every-region') return verdict('REJECTED');

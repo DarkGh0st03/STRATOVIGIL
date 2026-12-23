@@ -157,8 +157,9 @@ or classifier of the engine, it rebuilds:
 5. the decision of every cell, the statements that decide it, and for a
    denial its basis: an explicit Deny, a filter or a trust policy without an
    Allow, or no Allow in all sources together;
-6. the status, the list of assumptions, and for a conclusion everything it
-   leaves open: conditions that were not read and keys that were not split.
+6. the status, the list of assumptions with what each is about, and for a
+   conclusion everything it leaves open: conditions that were not read and
+   keys that were not split. An entry in other words, or listed twice, fails.
 
 For step 5 it does not leave conditions to the evaluator. It decides each
 condition by its own reading, and asks the pinned evaluator about the policies

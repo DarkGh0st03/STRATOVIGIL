@@ -85,7 +85,7 @@ describe('the exposure of a candidate path', () => {
 describe('trusted computing base of stored classifications', () => {
   it('has both verifiers and the evaluator worker, without the engine and the producers', async () => {
     const list = (await trustedModules(ROOT, CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES)) ?? [];
-    for (const m of [...CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES, 'application/request-exposure.js', 'application/history-exposure.js', 'application/uncertainty.js', 'application/supplied-history.js', 'domain/condition-semantics.js', 'evidence/group-supply.js', 'verification/request-verifier.js', 'verification/history-classification-verifier.js']) expect(list).toContain(m);
+    for (const m of [...CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES, 'adapters/iam-evaluator/worker.js', 'application/request-exposure.js', 'application/history-exposure.js', 'application/uncertainty.js', 'application/supplied-history.js', 'domain/condition-semantics.js', 'evidence/group-supply.js', 'verification/request-verifier.js', 'verification/history-classification-verifier.js']) expect(list).toContain(m);
     expect(list.filter((m) => m.startsWith('validation/'))).toEqual([]);
     for (const m of ['application/classification-run.js', 'application/request-classification.js', 'application/history-classification.js', 'application/cli.js']) expect(list).not.toContain(m);
     expect(await trustedModules(ROOT, HISTORY_TCB_ENTRY_MODULES)).not.toContain('application/classification-use.js');

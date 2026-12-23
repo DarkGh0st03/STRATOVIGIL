@@ -80,12 +80,13 @@ const regionsOf = (c: RequestClassification, key: string) => {
 };
 const TEAM = 'aws:principaltag/team';
 const NOTHING_UNDECLARED = 'model-no-undeclared-session-elements';
+const UNDECLARED = 'session tags, source identity and provided contexts that the request does not declare are neither passed nor inherited';
 /** The claim about one cell the engine leaves unknown, turned into an Allow. */
 const allowed = (c: RequestClassification): void => {
   Object.assign(must(c.cells[0]), { decision: 'allow', basis: null, decisive: [{ policy: 0, statement: 0 }] });
   c.engineStatus = 'allowed-in-every-region';
   c.reasons = [];
-  c.assumptions.push({ assumptionId: NOTHING_UNDECLARED, subject: 'x' });
+  c.assumptions.push({ assumptionId: NOTHING_UNDECLARED, subject: UNDECLARED });
 };
 const OTHER = '0'.repeat(64);
 /** One cell fewer in the declared count. */
@@ -114,6 +115,9 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('wrong-context-justification', 'allowed', 'j07-unknown-called-assumed', 'regions', 'the states of an unknown key are said to be assumed', (c) => { must(c.regions?.keys.find((k) => k.key === TEAM)).states.classification = 'D'; }),
   request('wrong-context-justification', 'tagged', 'j08-tag-without-its-permission', 'cell:0', 'a request that passes a session tag is said to be allowed by policies that allow only the role assumption', allowed, 'INCONCLUSIVE'),
   request('wrong-context-justification', 'allowed', 'j09-assumption-hidden', 'assumptions', 'an Allow does not list that undeclared session elements are supposed absent', (c) => { c.assumptions = c.assumptions.filter((a) => a.assumptionId !== NOTHING_UNDECLARED); }),
+  request('wrong-context-justification', 'allowed', 'j10-assumption-in-other-words', 'assumptions', 'the text of an assumption says that the call will succeed', (c) => { must(c.assumptions.find((a) => a.assumptionId === NOTHING_UNDECLARED)).subject = 'The call is authorized and will succeed.'; }),
+  request('wrong-context-justification', 'depends', 'j11-assumption-about-something-else', 'assumptions', 'an assumption is said to be about another source', (c) => { must(c.assumptions.find((a) => a.assumptionId === 'no-endpoint')).subject = 'policy class scp'; }),
+  request('wrong-context-justification', 'allowed', 'j12-assumption-listed-twice', 'assumptions', 'an assumption is listed twice', (c) => { c.assumptions.push(structuredClone(must(c.assumptions[0]))); }),
 
   request('dc-without-coverage', 'denied', 'g01-source-incomplete', 'coverage', 'a denial for want of a grant although the identity policies are said to be incomplete', (c) => { must(c.coverage.find((x) => x.policyClass === 'identity')).completeness = 'unknown'; }),
   request('dc-without-coverage', 'denied', 'g02-source-not-applicable', 'coverage', 'the trust policy is said not to apply', (c) => { Object.assign(must(c.coverage.find((x) => x.policyClass === 'trust')), { applicability: 'not-applicable', completeness: 'not-applicable' }); }),
@@ -138,6 +142,9 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('hidden-truncation', 'excluded', 't11-notprincipal-ignored', 'policies', 'a trust policy with NotPrincipal, which AWS does not allow there, is said to allow the request', allowed, 'INCONCLUSIVE'),
   request('hidden-truncation', 'taggable', 't12-possible-tag-hidden', 'cell:0', 'the request is said to be allowed, with nothing left open, although its declared domain lets it pass a session tag', allowed, 'INCONCLUSIVE'),
   request('hidden-truncation', 'sourced', 't13-environmental-identity-hidden', 'cell:0', 'the request is said to be allowed, with nothing left open, although the environment decides whether it passes a source identity', allowed, 'INCONCLUSIVE'),
+  request('hidden-truncation', 'refused', 't14-reason-for-an-unsplit-key-changed', 'reasons', 'a key that was not split is given another reason', (c) => { must(c.reasons.find((r) => r.code === 'key-not-split')).source = 'nothing is left open'; }),
+  request('hidden-truncation', 'refused', 't15-reason-at-another-stage', 'reasons', 'a condition that was not read is said to be a matter of the budget', (c) => { must(c.reasons.find((r) => r.code === 'condition-not-read')).stage = 'budget'; }),
+  request('hidden-truncation', 'refused', 't16-reason-listed-twice', 'reasons', 'a condition that was not read is listed twice', (c) => { c.reasons.push(structuredClone(must(c.reasons.find((r) => r.code === 'condition-not-read')))); }),
 
   request('state-digest-mismatch', 'allowed', 's01-other-snapshot', 'binding:snapshot', 'the digest of another snapshot', (c) => { c.binding.snapshotDigest = OTHER; }),
   request('state-digest-mismatch', 'allowed', 's02-other-configuration', 'binding:snapshot', 'the digest of another configuration', (c) => { c.binding.semanticConfigDigest = OTHER; }),

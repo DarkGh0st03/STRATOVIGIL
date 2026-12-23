@@ -43,10 +43,18 @@ about another request, another snapshot or other evidence gives `UNKNOWN`
 with a failed verification. No module of the engine is reachable from this
 command; a test follows its imports.
 
+A claim that is already `unknown` concludes nothing, so there is nothing to
+rebuild: the request, the snapshot and the rules it names are checked, and it
+is repeated. `verificationStatus` is then `VERIFIED` beside the outcome
+`UNKNOWN`, and its reasons and assumptions are the words of whoever wrote the
+claim. For every other claim they are rebuilt and compared.
+
 The exit code is 0 for every outcome, 64 for wrong arguments, 65 for refused
 input, 70 for an internal failure and 74 for a workspace that cannot be read or
-written. `verify-classification` ends with 76 when the verification was
-completed and its status is `FAILED`. No code says anything about the outcome.
+written, a run identifier that names no run included. A damaged object of the
+workspace gives 65 or 74, by the check that finds it. `verify-classification`
+ends with 76 when the verification was completed and its status is `FAILED`. No
+code says anything about the outcome.
 
 ## What they do not do
 
