@@ -501,8 +501,12 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     else if (!truth) never.add(nameOf(t.policy, t.statement));
   }
   const candidates = documents.flatMap((d, p) => statementsOf(d).map((_s, i) => nameOf(p, i))).filter((n) => !unread.has(n) && !never.has(n));
-  // A call that is said to carry something needs more than this action, whether or not a condition names it.
-  const carries = spec.data.declaredContext.some((d) => needsMore(d.key) && d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0));
+  // A call that is said to carry something, or is left free to, needs more than this action, whether or not a condition names it.
+  // Where the regions of a key are apart, each cell says for itself whether the key is there.
+  const apart = (key: string): boolean => keys.some((k) => k.key === foldKey(key));
+  const carries =
+    spec.data.declaredContext.some((d) => needsMore(d.key) && !apart(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
+    domains.data.some((d) => needsMore(d.key) && !apart(d.key) && d.values.length > 0);
   const scene: Scene = { order, set: set.value, unread };
 
   // Every cell, asked again; cells on which the same statements apply are one question.

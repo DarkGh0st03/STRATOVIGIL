@@ -18,9 +18,10 @@ const elsewhere = doc(deny({ StringEquals: { 'aws:PrincipalAccount': OUTSIDE } }
 /**
  * One request each: allowed in three regions, denied for want of a grant,
  * denied by a statement with conditions left open, dependent on one key; and
- * three that are unknown: one passes a session tag where the policies allow
- * only the role assumption, one tests a list as a single value, one has a
- * trust policy with NotPrincipal.
+ * five that are unknown: one passes a session tag where the policies allow
+ * only the role assumption, two leave open whether they do, by a domain and by
+ * the environment, one tests a list as a single value, one has a trust policy
+ * with NotPrincipal.
  */
 export const REQUEST_BASES = {
   allowed: { inline: { a: doc(...teams), b: elsewhere } },
@@ -30,6 +31,8 @@ export const REQUEST_BASES = {
   loose: { inline: { a: doc(allow(), deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' }, StringLike: { 'aws:PrincipalOrgPaths': 'o-1/b*' } })) } },
   excluded: { trust: doc(trusts(), { Effect: 'Deny', NotPrincipal: { AWS: CALLER }, Action: 'sts:AssumeRole' }) },
   depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
+  taggable: { domains: [{ key: 'aws:TagKeys', valued: 'multi', absent: true, empty: false, values: ['team'], assumptionId: 'tags' }] },
+  sourced: { spec: { declaredContext: [environment('sts:SourceIdentity', 'who')] } },
 } satisfies Record<string, Case>;
 
 /** `history`: the session writes a policy that denies its next step. */
@@ -120,6 +123,8 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('hidden-truncation', 'loose', 't09-list-read-as-one-value', 'regions', 'a list tested without a set operator is said to be read, and the request to be allowed', (c) => { allowed(c); must(c.regions).unread = []; }),
   request('hidden-truncation', 'loose', 't10-unread-list-ignored', 'cell:0', 'the conditions on a list are declared unread, and the request is said to be allowed all the same', allowed, 'INCONCLUSIVE'),
   request('hidden-truncation', 'excluded', 't11-notprincipal-ignored', 'policies', 'a trust policy with NotPrincipal, which AWS does not allow there, is said to allow the request', allowed, 'INCONCLUSIVE'),
+  request('hidden-truncation', 'taggable', 't12-possible-tag-hidden', 'cell:0', 'the request is said to be allowed, with nothing left open, although its declared domain lets it pass a session tag', allowed, 'INCONCLUSIVE'),
+  request('hidden-truncation', 'sourced', 't13-environmental-identity-hidden', 'cell:0', 'the request is said to be allowed, with nothing left open, although the environment decides whether it passes a source identity', allowed, 'INCONCLUSIVE'),
 
   request('state-digest-mismatch', 'allowed', 's01-other-snapshot', 'binding:snapshot', 'the digest of another snapshot', (c) => { c.binding.snapshotDigest = OTHER; }),
   request('state-digest-mismatch', 'allowed', 's02-other-configuration', 'binding:snapshot', 'the digest of another configuration', (c) => { c.binding.semanticConfigDigest = OTHER; }),

@@ -350,7 +350,7 @@ export function concludeRequest(input: Input): RequestConclusion {
     const open = notPrincipalOpen(resolved, documents);
     if (open.length > 0) blockers.push({ code: 'notprincipal-not-established', message: 'a Deny with NotPrincipal does not name the account of the caller, or the caller may have a boundary: whether it denies the caller is not documented as certain', evidence: open.slice(0, 64) });
     for (const a of addedPermissions(resolved.facts?.action ?? '', resolved.context.entries)) {
-      blockers.push({ code: 'additional-permission-not-modelled', message: `the request carries ${a.key} and needs ${a.permission} as well, which is not evaluated`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [a.key] });
+      blockers.push({ code: 'additional-permission-not-modelled', message: `the request ${a.open ? 'may carry' : 'carries'} ${a.key} and needs ${a.permission} as well, which is not evaluated`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [a.key] });
     }
     if (blockers.length > 0) return unknown(blockers);
     return finish({ kind: 'conclusion', conclusion: 'ALLOW', denyBasis: null, decisive: grants }, []);

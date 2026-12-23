@@ -88,6 +88,48 @@ const CARRIED: Readonly<Record<string, Case>> = {
   'an environmental source identity': { spec: { declaredContext: [{ key: 'sts:SourceIdentity', value: { state: 'present', value: 'alice' }, justification: { kind: 'environment', variable: 'who', scope: 'per-request' } }] } },
 };
 
+const may = (key: string, valued: 'single' | 'multi', values: string[], absent = false): DeclaredKeyDomain => ({ key, valued, absent, empty: false, values, assumptionId: 'may' });
+/** The same elements, left open by the caller and named by no policy. */
+const LEFT_OPEN: Readonly<Record<string, Case>> = {
+  'tag keys by a domain': { domains: [may('aws:TagKeys', 'multi', ['team'])] },
+  'tag keys by a domain that may be absent': { domains: [may('aws:TagKeys', 'multi', ['team'], true)] },
+  'transitive tag keys by a domain': { domains: [may('sts:TransitiveTagKeys', 'multi', ['team'], true)] },
+  'a tag by a domain, in another case': { domains: [may('AWS:requestTAG/team', 'single', ['blue'])] },
+  'a source identity by a domain': { domains: [may('sts:SourceIdentity', 'single', ['alice'], true)] },
+  'the source identity of the calling session by a domain': { ...asSession(), domains: [may('aws:SourceIdentity', 'single', ['alice'], true)] },
+  'a provided context by a domain': { domains: [may('sts:RequestContextProviders', 'multi', [PROVIDER])] },
+  'a key of a provided context by a domain': { domains: [may('sts:RequestContext/identitycenter:UserId', 'single', ['u-1'], true)] },
+  'tag keys by the environment': declares(environment('aws:TagKeys', 'who')),
+  'a source identity by the environment': declares(environment('sts:SourceIdentity', 'who')),
+};
+
+describe('an element the caller leaves open', () => {
+  it.each(Object.entries(LEFT_OPEN))('%s: the request is not allowed by its action alone', async (_name, c) => {
+    const e = await run(c);
+    expect([e.classification.engineStatus, e.verification.verificationStatus, e.outcome]).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
+    expect(e.classification.reasons.map((r) => r.code)).toEqual(['additional-permission-not-modelled']);
+    if (c.domains === undefined) expect(await concrete(c)).toEqual(['UNKNOWN', ['additional-permission-not-modelled']]);
+    expect(await brief({ ...c, inline: { a: doc(allow(), deny()) } })).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+  });
+
+  it.each(Object.entries(LEFT_OPEN))('%s: the verifier does not confirm a claim that allows it', async (_name, c) => {
+    expect((await forged(c, allowedNow)).brief).toEqual(['INCONCLUSIVE', 'UNKNOWN', 'cell:0']);
+  });
+
+  it('a condition on another key changes nothing', async () => {
+    const inline = { a: doc(allow({ StringEquals: { 'aws:RequestedRegion': 'eu-west-1' } })) };
+    const declared = [assumed('aws:RequestedRegion', 'eu-west-1')];
+    expect(await brief({ inline, spec: { declaredContext: declared } })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    expect(await brief({ inline, spec: { declaredContext: declared }, domains: [may('aws:TagKeys', 'multi', ['team'], true)] })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
+  });
+
+  it('a domain without a value, or of a key that needs nothing, leaves the Allow', async () => {
+    for (const domains of [[{ ...may('aws:TagKeys', 'multi', [], true), empty: true }], [may('sts:SourceIdentity', 'single', [], true)], [may('aws:PrincipalTag/team', 'single', ['blue'], true)], [may('sts:ExternalId', 'single', ['x-1'])]]) {
+      expect(await brief({ domains })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    }
+  });
+});
+
 describe('an element that needs a permission of its own', () => {
   it.each(Object.entries(CARRIED))('%s: an allowed action is not an allowed request', async (_name, c) => {
     const e = await run(c);

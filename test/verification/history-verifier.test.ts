@@ -13,7 +13,7 @@ import { TRANSITION_HISTORY_RECORD_LIMITS, type TransitionHistoryRecord } from '
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { recordTransitionHistory } from '../../src/validation/index.js';
 import { HISTORY_VERIFIER_VERSION, verifyTransitionHistoryRecord, verifyTransitionHistoryRecordBytes, type HistoryVerification } from '../../src/verification/index.js';
-import { ANON, APP, BOB, GHOST, M1, M1_OTHER_STATE, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented } from '../validation/operation-world.js';
+import { ANON, APP, BOB, GHOST, M1, M1_OTHER_STATE, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented, removeOf, slotOf, transitionDoc } from '../validation/operation-world.js';
 import { created } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
 import { CTX, HENV, HW, LONG_TERM, O, S1, assumeStep, historyDoc, opClaim, opStep, straight } from '../validation/history-world.js';
@@ -297,6 +297,16 @@ describe('the evidence state and the starting overlay of a history are those of 
     const [fresh, expired] = [recordTransitionHistory(h, CTX), recordTransitionHistory(h, stale)];
     expect([silent(fresh), silent(expired)]).toEqual([false, true]);
     expect([status(fresh, h), status(expired, h, stale), status(expired, h), status(fresh, h, stale)]).toEqual(['VERIFIED', 'VERIFIED', 'FAILED', 'FAILED']);
+  });
+
+  it('a prior state the history itself wrote is known, whatever the evidence says', () => {
+    // The policy that the first operation puts is in no evidence, and the second one removes it.
+    const added = slotOf(APP, 'identity-inline', { by: 'name', name: 'added' });
+    const t = transitionDoc(HENV, [removeOf('e-1', added)], [{ op: 'remove', slot: added }], O[1], 2, 't-2');
+    const h = historyDoc([assumeStep('s1', LONG_TERM(BOB)), opStep('o1', S1, opClaim(1)), opStep('o2', S1, claimDoc('iam:DeleteRolePolicy', APP, { PolicyName: 'added' }, {}, t, { claimId: 'c-2' }))]);
+    const honest = recordTransitionHistory(h, CTX);
+    expect(honest.conclusion).toMatchObject({ outcome: 'consistent', undischarged: ['authorization', 'call-succeeds', 'visibility'] });
+    expect(status(honest, h)).toBe('VERIFIED');
   });
 
   it('a record of the earlier checker is INCONCLUSIVE, an unknown checker FAILS', () => {

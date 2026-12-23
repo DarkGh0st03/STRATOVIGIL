@@ -76,6 +76,11 @@ and the
 - A cell in which one of these keys is present is never an Allow. Its reason
   is `additional-permission-not-modelled`. A key that is absent, or a list
   that is empty, passes nothing.
+- A declared domain with a value for one of these keys, or a declaration of the
+  environment, says that the key may be there. It counts also when no policy
+  names the key: such a request is never an Allow. When a condition does name
+  the key, each region says for itself whether the key is there. Before
+  classifier 0.3.0 a key that no condition named was not looked at.
 - A denial is not affected: a second permission cannot undo it.
 - A key that nobody declared may still have been passed. Every classification
   with an allowed cell lists the assumption

@@ -30,7 +30,8 @@
  *
  * A cell in which the request carries session tags, a source identity or a
  * provided context is not allowed: the call needs another permission, which
- * is not evaluated (`added-permissions.ts`). An Allow of a role assumption
+ * is not evaluated (`added-permissions.ts`). So does one in which a domain or
+ * an environmental declaration leaves open that it is there. An Allow of a role assumption
  * rests on the listed assumption that nothing undeclared is passed.
  *
  * No request is made, changed or compared with another, and the result is a
@@ -58,7 +59,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
-import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption } from './added-permissions.js';
+import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
 import { extractAtoms, normalizeKey } from './atoms.js';
 import { buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
@@ -303,6 +304,9 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     return finish('unknown');
   }
 
+  // A key that no cell decides, and that by its declared domain may hold a value.
+  const mayCarry = isRoleAssumption(prepared.spec.action) ? domains.data.filter((d) => d.values.length > 0 && permissionFor(d.key) !== null && !split.some((k) => k.key === normalizeKey(d.key))) : [];
+
   for (let n = 0; n < cellCount; n++) {
     const at: number[] = [];
     let rest = n;
@@ -324,7 +328,11 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     const run: EvaluatorRun | null = call.ok ? await input.evaluator.evaluate(call.call) : null;
     if (run !== null) evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
     const conclusion = concludeRequest({ resolved: cell, run, documents: prepared.documents, ...(call.ok ? {} : { preEvaluationError: { code: call.code, message: call.message } }) });
-    parts.cells.push({ regions: at, ...decide(conclusion, resolved, unread, reasons) });
+    const decided = decide(conclusion, resolved, unread, reasons);
+    if (decided.decision === 'allow' && mayCarry.length > 0) {
+      for (const d of mayCarry) reasons.add('additional-permission-not-modelled', 'evaluation', `the request may carry ${d.key} and then needs ${permissionFor(d.key) ?? ''} as well, which is not evaluated`, d.assumptionId);
+      parts.cells.push({ regions: at, decision: 'unknown', basis: null, decisive: [] });
+    } else parts.cells.push({ regions: at, ...decided });
   }
   if (isRoleAssumption(prepared.spec.action) && parts.cells.some((c) => c.decision === 'allow')) parts.assumptions.push({ assumptionId: UNDECLARED_ELEMENTS_ASSUMPTION, subject: UNDECLARED_ELEMENTS_SUBJECT });
   return finish(statusOf(parts.cells));

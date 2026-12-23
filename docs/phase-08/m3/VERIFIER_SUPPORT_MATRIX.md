@@ -66,6 +66,10 @@ INCONCLUSIVE.
 
 - more than one step, composition, partitions and omitted regions (M4, M4c);
 - `CONDITIONAL` results and guard sufficiency (reserved in contract v0.1; rejected);
+- the conclusion rules that classifications rebuild (a permission beside
+  `sts:AssumeRole`, lists tested as single values, `NotPrincipal`): for a
+  stored path only the engine applies them. A record made before the engine
+  had a rule is not found out here; the versions in the certificate say so;
 - refutations by complete filter or complete grant sources (INCONCLUSIVE);
 - IAM users and groups (separate evidence-backed extension before M4);
 - managed identity policies, present permissions boundaries, session policies, session tags, source identity, external id;

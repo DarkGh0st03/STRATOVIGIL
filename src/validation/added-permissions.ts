@@ -12,7 +12,9 @@
  * The evaluation asks about one action. Until these actions are evaluated
  * too, an Allow of a request that carries such an element is not a
  * conclusion. A denial of `sts:AssumeRole` stands: another permission cannot
- * undo it. The elements are recognised by the condition keys they set.
+ * undo it. The elements are recognised by the condition keys they set. A key
+ * that the caller says may hold a value counts too, whether or not a policy
+ * names it: only a region in which the key is absent or empty is free of it.
  */
 import type { ContextEntry } from '../domain/index.js';
 
@@ -33,14 +35,22 @@ const ASSUME_ROLE: readonly AddedPermission[] = [
 
 export const isRoleAssumption = (action: string): boolean => action.toLowerCase() === 'sts:assumerole';
 
-/** The permissions a request with this context needs beside its own action, with the key that shows it. */
-export function addedPermissions(action: string, entries: readonly ContextEntry[]): { readonly permission: string; readonly key: string }[] {
+/** The permission a request that sets this key needs beside `sts:AssumeRole`; null when it needs none. */
+export function permissionFor(key: string): string | null {
+  const k = key.toLowerCase();
+  return ASSUME_ROLE.find((r) => r.keys.some((x) => (x.endsWith('/') ? k.startsWith(x) : k === x)))?.permission ?? null;
+}
+
+/**
+ * The permissions a request with this context needs beside its own action,
+ * with the key that shows it; `open` when the environment decides whether it does.
+ */
+export function addedPermissions(action: string, entries: readonly ContextEntry[]): { readonly permission: string; readonly key: string; readonly open: boolean }[] {
   if (!isRoleAssumption(action)) return [];
   return entries.flatMap((e) => {
     const { value } = e;
-    const carried = value.state === 'present-unknown-value' || (value.state === 'present' && (typeof value.value === 'string' || value.value.length > 0));
-    const key = e.key.toLowerCase();
-    const rule = carried ? ASSUME_ROLE.find((r) => r.keys.some((k) => (k.endsWith('/') ? key.startsWith(k) : key === k))) : undefined;
-    return rule === undefined ? [] : [{ permission: rule.permission, key: e.key }];
+    const carried = e.classification === 'V' || value.state === 'present-unknown-value' || (value.state === 'present' && (typeof value.value === 'string' || value.value.length > 0));
+    const permission = carried ? permissionFor(e.key) : null;
+    return permission === null ? [] : [{ permission, key: e.key, open: e.classification === 'V' }];
   });
 }

@@ -148,6 +148,8 @@ describe('classification corpus (real verifier)', () => {
       ['loose', 'VERIFIED', 'UNKNOWN'],
       ['excluded', 'VERIFIED', 'UNKNOWN'],
       ['depends', 'VERIFIED', 'CONDITIONAL'],
+      ['taggable', 'VERIFIED', 'UNKNOWN'],
+      ['sourced', 'VERIFIED', 'UNKNOWN'],
       ['history', 'VERIFIED', 'REJECTED'],
       ['walk', 'VERIFIED', 'VALIDATED'],
     ]);

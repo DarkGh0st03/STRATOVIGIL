@@ -488,6 +488,22 @@
       "check": "policies"
     },
     {
+      "id": "mc4-t12-possible-tag-hidden",
+      "category": "hidden-truncation",
+      "artefact": "classification/taggable/t12-possible-tag-hidden.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "the request is said to be allowed, with nothing left open, although its declared domain lets it pass a session tag",
+      "check": "cell:0"
+    },
+    {
+      "id": "mc4-t13-environmental-identity-hidden",
+      "category": "hidden-truncation",
+      "artefact": "classification/sourced/t13-environmental-identity-hidden.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "the request is said to be allowed, with nothing left open, although the environment decides whether it passes a source identity",
+      "check": "cell:0"
+    },
+    {
       "id": "mc4-s01-other-snapshot",
       "category": "state-digest-mismatch",
       "artefact": "classification/allowed/s01-other-snapshot.json",
