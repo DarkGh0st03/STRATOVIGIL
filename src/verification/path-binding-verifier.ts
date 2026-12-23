@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Independent verification of a path binding, and the outcome of a candidate
+ * path (M4d; MC4). It imports no engine code.
+ *
+ * It does not compare step by step as the engine does. It writes down the one
+ * path the verified history and its requests describe, in the form of a
+ * candidate, and asks whether the declared candidate is that path. Who acts
+ * is what the last role assumption gave, not what a step says of itself.
+ *
+ * The outcome of a bound path is the one the verified classification of the
+ * whole history has. The states between the steps were rebuilt there; labels
+ * of single steps are not combined here. A path that is not bound has no
+ * outcome, whatever its history has.
+ */
+import {
+  AssumeRoleStep,
+  CandidatePath,
+  DeclaredKeyDomain,
+  LONG_TERM_CAPABILITY,
+  OperationClaim,
+  OperationStep,
+  PATH_BINDING_LIMITS,
+  PathBinding,
+  PositionRequest,
+  RequestSpec,
+  type CanonicalRef,
+  type ExposedOutcome,
+  type HistoryContextBinding,
+  type PathBindingIssue,
+  type PathBindingVerification,
+  type Snapshot,
+  type TransitionHistory,
+} from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
+import { operationEntry } from '../transitions/index.js';
+
+export const PATH_BINDING_VERIFIER_VERSION = '0.1.0';
+
+export interface PathBindingVerificationInput {
+  readonly binding: unknown;
+  readonly candidate: unknown;
+  /** The history whose verification the caller required, and what its verified context says of its start. */
+  readonly history: TransitionHistory;
+  readonly suppliedHistory: CanonicalRef;
+  readonly startOverlay: HistoryContextBinding['startOverlay'];
+  /** The digest of the seed overlay of the adapter output of the snapshot. */
+  readonly seedOverlayDigest: string;
+  readonly snapshot: Snapshot;
+  readonly requests: readonly unknown[];
+  /** What the classification of the history was verified as, now and for the same inputs. */
+  readonly classified: { readonly outcome: ExposedOutcome; readonly dependsOn: string | null };
+}
+export type PathBindingVerdict = Pick<PathBindingVerification, 'verificationStatus' | 'bound' | 'outcome' | 'dependsOn' | 'checks'>;
+
+type Difference = readonly [code: PathBindingIssue['code'], stepId: string | null];
+/** One step of the path the history describes. */
+interface Described {
+  readonly stepId: string;
+  readonly family: string | null;
+  readonly actor: string | null;
+  readonly target: string | null;
+  readonly action: string | null;
+  /** `name=value` of every parameter; `complete` is false when the step has one whose value is not known as text. */
+  readonly parameters: readonly string[];
+  readonly complete: boolean;
+}
+
+/** The path of the history, with the acting principal followed from the first one. */
+function describe(h: TransitionHistory, arn: (id: string) => string | null, externalId: (stepId: string) => readonly string[]): Described[] {
+  let acting = h.initial.identityId;
+  return h.steps.map((raw): Described => {
+    const actor = arn(acting);
+    const role = AssumeRoleStep.safeParse(raw);
+    if (role.success) {
+      const { stepId, target, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = role.data;
+      acting = target.identityId;
+      const named = [`RoleSessionName=${sessionName}`, ...(sourceIdentity === null ? [] : [`SourceIdentity=${sourceIdentity}`]), ...externalId(stepId).map((v) => `ExternalId=${v}`)];
+      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named.sort(), complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy };
+    }
+    const stepId = String((raw as { readonly stepId?: unknown }).stepId);
+    const operation = OperationStep.safeParse(raw);
+    const claim = OperationClaim.safeParse(operation.data?.claim);
+    const entry = claim.success ? operationEntry(claim.data.operation) : null;
+    if (!claim.success) return { stepId, family: null, actor, target: null, action: null, parameters: [], complete: false };
+    const { parameters, values } = claim.data;
+    return {
+      stepId,
+      family: entry?.effect === undefined ? null : entry.family === 'boundary-removal' ? 'remove-permissions-boundary' : 'modify-iam-policy',
+      actor,
+      target: arn(claim.data.target.identityId),
+      action: claim.data.operation,
+      parameters: Object.entries(parameters)
+        .map(([n, v]) => `${n}=${v}`)
+        .sort(),
+      complete: Object.keys(values).every((n) => Object.hasOwn(parameters, n)),
+    };
+  });
+}
+
+/** Everything in which the declared candidate is not the path the history describes. */
+function differences(p: PathBindingVerificationInput, c: CandidatePath, requests: readonly PositionRequest[]): Difference[] {
+  const found: Difference[] = [];
+  const check = (same: boolean, code: Difference[0], stepId: string | null = null): void => {
+    if (!same) found.push([code, stepId]);
+  };
+  const arn = (id: string): string | null => p.snapshot.identities.find((i) => i.identityId === id)?.arn ?? null;
+  const specs = new Map<string, RequestSpec>();
+  for (const r of requests) {
+    const spec = RequestSpec.safeParse(r.spec);
+    if (spec.success && r.domains.every((d) => DeclaredKeyDomain.safeParse(d).success)) specs.set(r.stepId, spec.data);
+  }
+  const path = describe(p.history, arn, (stepId) => (specs.get(stepId)?.declaredContext ?? []).flatMap((k) => (k.key.toLowerCase() === 'sts:externalid' && k.value.state === 'present' && typeof k.value.value === 'string' ? [k.value.value] : [])));
+
+  check(p.startOverlay.overlayDigest === p.seedOverlayDigest && c.initialState.abstractState.length === 0, 'initial-state');
+  const first = c.initialState.foothold;
+  check(first.kind === 'principal' && first.arn === arn(p.history.initial.identityId) && c.initialState.capabilities.length === 1 && c.initialState.capabilities[0] === LONG_TERM_CAPABILITY, 'foothold');
+  check(c.controlledParameters.length === 0, 'free-parameter');
+  check(c.transitions.map((t) => t.step).join() === path.map((_, i) => i + 1).join(), 'steps');
+
+  const declared = new Set(c.assumptions.map((a) => a.assumptionId));
+  for (const [i, d] of path.entries()) {
+    const spec = specs.get(d.stepId);
+    const own = requests.filter((r) => r.stepId === d.stepId);
+    if (d.action === null) {
+      check(false, 'family', d.stepId);
+      continue;
+    }
+    check(own.length === 1 && spec !== undefined, 'request', d.stepId);
+    if (own.length === 1 && spec !== undefined) {
+      // Every identifier of an assumption anywhere in the request and its domains.
+      const named = [...JSON.stringify([spec, own[0]?.domains]).matchAll(/"assumptionId":"([^"]*)"/gu)].map((m) => m[1] ?? '');
+      check(
+        named.every((id) => declared.has(id)),
+        'assumption',
+        d.stepId,
+      );
+    }
+    const t = c.transitions[i];
+    if (t === undefined) continue;
+    check(t.family === d.family, 'family', d.stepId);
+    check(t.actor.kind === 'principal' && t.actor.arn === d.actor, 'actor', d.stepId);
+    check(t.target.kind === 'principal' && t.target.arn === d.target, 'target', d.stepId);
+    check(d.complete && JSON.stringify(t.parameters.map((x) => `${x.name}=${x.value}`).sort()) === JSON.stringify(d.parameters), 'parameter', d.stepId);
+  }
+  check(
+    requests.every((r) => path.some((d) => d.stepId === r.stepId)),
+    'request',
+  );
+  const end = path.at(-1);
+  check(end !== undefined && c.goal.resource.kind === 'principal' && c.goal.action === end.action && c.goal.resource.arn === end.target, 'goal');
+
+  const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null ? [] : [d.target]))];
+  const inside = arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
+  check(inside && path.length <= c.bounds.maxSteps, 'domain');
+  return found;
+}
+
+/** Verifies a binding and gives the outcome of the candidate path. */
+export function verifyPathBinding(input: PathBindingVerificationInput): PathBindingVerdict {
+  const checks: PathBindingVerification['checks'] = [];
+  const equal = (id: string, same: boolean, detail: string): void => {
+    checks.push({ id, status: same ? 'pass' : 'fail', detail });
+  };
+  const failed = (): PathBindingVerdict => ({ verificationStatus: 'FAILED', bound: false, outcome: 'UNKNOWN', dependsOn: null, checks });
+  const digest = (v: unknown): string | null => {
+    const d = canonicalDigest(v);
+    return d.ok ? d.value : null;
+  };
+  const claim = PathBinding.safeParse(input.binding);
+  const candidate = CandidatePath.safeParse(input.candidate);
+  const requests = PositionRequest.array().safeParse(input.requests);
+  equal('structure', claim.success && candidate.success && requests.success, 'the binding, the candidate and the requests follow their contracts');
+  if (!claim.success || !candidate.success || !requests.success) return failed();
+  const b = claim.data;
+  equal('binding:candidate', b.candidateDigest === digest(candidate.data) && b.candidateId === candidate.data.candidateId, 'the binding is about this candidate');
+  equal('binding:history', digest(b.suppliedHistory) === digest(input.suppliedHistory) && b.snapshotDigest === digest(input.snapshot), 'the binding is about this history and its snapshot');
+  equal('binding:requests', b.requestsDigest === digest(requests.data), 'the binding is about these requests');
+  equal('steps', JSON.stringify(b.steps.map((s) => [s.stepId, s.family])) === JSON.stringify(input.history.steps.map((s, i) => [(s as { readonly stepId?: unknown }).stepId, candidate.data.transitions[i]?.family ?? null])), 'the steps are those of the history, with the families of the candidate');
+
+  const found = differences(input, candidate.data, requests.data);
+  const names = (list: readonly Difference[]): string => JSON.stringify([...new Set(list.map(([code, stepId]) => `${code} ${stepId ?? ''}`))].sort());
+  const complete = b.issues.length < PATH_BINDING_LIMITS.maxIssues;
+  equal('bound', b.bound === (found.length === 0), b.bound ? 'the candidate is the path the history describes' : 'the candidate is not the path the history describes');
+  equal('issues', !complete || names(found) === names(b.issues.map((i) => [i.code, i.stepId])), 'the differences are those named');
+  if (checks.some((c) => c.status === 'fail')) return failed();
+  if (!b.bound) return { verificationStatus: 'VERIFIED', bound: false, outcome: 'UNKNOWN', dependsOn: null, checks };
+  return { verificationStatus: 'VERIFIED', bound: true, ...input.classified, checks };
+}

@@ -9,3 +9,4 @@ export * from './region-verifier.js';
 export * from './request-verifier.js';
 export { HISTORY_CLASSIFICATION_VERIFIER_VERSION, verifyHistoryClassification, type HistoryClassificationVerdict, type HistoryClassificationVerificationInput, type VerifiedPosition } from './history-classification-verifier.js';
 export { rebuildPosition, type RebuiltCaller } from './position-state.js';
+export { PATH_BINDING_VERIFIER_VERSION, verifyPathBinding, type PathBindingVerdict, type PathBindingVerificationInput } from './path-binding-verifier.js';

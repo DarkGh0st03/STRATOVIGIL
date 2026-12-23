@@ -157,6 +157,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   what a reader is told of an outcome that depends on one key of the context.
 - [CLASSIFICATION_COMMANDS.md](phase-08/m4c/CLASSIFICATION_COMMANDS.md):
   the commands `classify` and `verify-classification`.
+- [PATH_BINDING_MODEL.md](phase-08/m4d/PATH_BINDING_MODEL.md):
+  when a declared path of several steps is the path of a supplied history and
+  of its requests, and what outcome it then has.
 
 ## Experiment harness (M7a)
 

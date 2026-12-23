@@ -78,8 +78,10 @@ output.
   ([SUPPORT_MATRIX.md](docs/phase-08/m2b/SUPPORT_MATRIX.md)).
 - **Path validation:** single-step `sts:AssumeRole` candidates only, with an
   independent verifier ([VERIFIER_SUPPORT_MATRIX.md](docs/phase-08/m3/VERIFIER_SUPPORT_MATRIX.md)).
-  Multi-step paths and the other transition families are not supported and
-  are reported as `UNKNOWN`, never concluded.
+  The commands report multi-step paths and the other transition families as
+  `UNKNOWN`. As a library, a declared path of several steps can be bound to a
+  supplied history and its requests
+  ([PATH_BINDING_MODEL.md](docs/phase-08/m4d/PATH_BINDING_MODEL.md)).
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
   context key. A result counts only with its verification status; missing,

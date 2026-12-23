@@ -14,13 +14,14 @@ import { WorkerEvaluator } from '../../src/adapters/index.js';
 import { classifySuppliedRequest } from '../../src/application/request-classification.js';
 import { exposeClassification, type ExposedClassification, type SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { EvaluatorObservation } from '../../src/domain/index.js';
+import { canonicalBytes, canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { MEMBER, MEMBER2, type ManagedPolicySpec, type PrincipalSpec } from '../validation/world.js';
 import { P, pid, type World as GroupWorld } from '../evidence/group-world.js';
 import { ADMIN, BOB, BOB_ID, LISTED, OPS, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
 import { historyCase, type Change } from './history-classification-world.js';
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
-import { verifyHistoryClassification } from '../../src/verification/index.js';
+import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import { CALLER, SESSION, TARGET, allow, asSession, deny, doc, environment, inOrganization, supplied, trusts, type Case } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -243,6 +244,25 @@ describe('evidence that the verifier reads for itself', () => {
     const other = (s: Snapshot): Snapshot => ({ ...s, effective: s.effective.map((e) => (e.predicate === 'policy.document' && e.value.state === 'present' ? { ...e, value: { ...e.value, value: `sha256:${'0'.repeat(64)}` } } : e)) });
     expect(await checked(BOUND, other)).toEqual(['INCONCLUSIVE', [`managed policy ${LIMIT}: its document is not an accepted one`]]);
   });
+  it('a trust policy whose principal is no text, which the grammar refuses before', async () => {
+    const bytes = canonicalBytes(doc(trusts(), { Effect: 'Deny', Principal: { AWS: [7] }, Action: 'sts:AssumeRole' }));
+    if (!bytes.ok) throw new Error(bytes.error);
+    const canonical = { kind: 'canonical', sha256: sha256Hex(bytes.value), size: bytes.value.byteLength } as const;
+    const input = supplied(setting(BOUND), evaluator);
+    const good = await exposed(input);
+    const target = input.snapshot.identities.find((i) => i.arn === TARGET)?.identityId;
+    const policySlots = input.snapshot.policySlots.map((x) => (x.owner === target && x.slotClass === 'trust-policy' && x.content.state === 'document' && x.content.document.state === 'accepted' ? { ...x, content: { ...x.content, document: { ...x.content.document, canonical } } } : x));
+    const { store } = input;
+    const snapshot = { ...input.snapshot, policySlots };
+    const digest = canonicalDigest(snapshot);
+    const claim = { ...good.classification, binding: { ...good.classification.binding, snapshotDigest: digest.ok ? digest.value : '' } };
+    const v = await verifyRequestClassification({ classification: claim, spec: input.spec, domains: input.domains, snapshot, profileDigest: fragmentProfileDigest(fragmentProfile()), evaluator, read: async (ref) => {
+      if (ref.sha256 === canonical.sha256) return bytes.value;
+      const r = await store.read(ref);
+      return r.ok ? r.value : null;
+    } });
+    expect([v.status, v.checks.filter((c) => c.status !== 'pass').map((c) => c.detail)]).toEqual(['INCONCLUSIVE', ['the trust policy names a principal in a form that is not read']]);
+  });
   it('a document that cannot be read is not an empty one', async () => {
     // Not the document of the caller's own policy, which is stored once.
     const bound: Setting = { policies: [limit(allow(), OTHER)] };
@@ -289,6 +309,11 @@ describe('the verifier does not rest on the evaluator for the boundary', () => {
     const e = await exposed({ ...supplied(c, evaluator), evaluator: lying((o) => o) });
     expect([e.classification.engineStatus, e.outcome]).toEqual(['allowed-in-every-region', passes ? 'VALIDATED' : 'UNKNOWN']);
     if (!passes) expect(e.verification.checks.filter((x) => x.status !== 'pass').map((x) => [x.id, x.status, x.detail])).toEqual([['cell:0', 'inconclusive', 'nothing the evaluator names allows within the boundary of the caller']]);
+  });
+  it('nor does a statement that names the session and is not the one that grants', async () => {
+    const trust = doc({ Effect: 'Allow', Principal: { AWS: SESSION }, Action: 'sts:TagSession' }, { Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: 'sts:AssumeRole' });
+    const e = await exposed({ ...supplied(setting({ session: true, trust, policies: [limit(OTHER)] }), evaluator), evaluator: lying((o) => o) });
+    expect([e.classification.engineStatus, e.outcome]).toEqual(['allowed-in-every-region', 'UNKNOWN']);
   });
   it('nor does one that names the role pass it when the role itself is the caller', async () => {
     const e = await exposed({ ...supplied(setting({ trust: names(CALLER), policies: [limit(OTHER)] }), evaluator), evaluator: lying((o) => o) });

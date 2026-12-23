@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Binds a declared candidate path to a supplied history and to its requests
+ * (M4d). It walks the steps of the history and the transitions of the
+ * candidate side by side and names every difference. It repairs none, and it
+ * completes neither side. Pure.
+ */
+import {
+  AssumeRoleStep,
+  CandidatePath,
+  DeclaredKeyDomain,
+  LONG_TERM_CAPABILITY,
+  OperationClaim,
+  OperationStep,
+  PATH_BINDING_LIMITS,
+  PATH_BINDING_SCHEMA,
+  PathBinding,
+  PositionRequest,
+  RequestSpec,
+  STEP_FAMILY,
+  type CanonicalRef,
+  type EntityRef,
+  type HistoryContextBinding,
+  type NameValue,
+  type PathBindingIssue,
+  type Snapshot,
+  type TransitionHistory,
+} from '../domain/index.js';
+import { canonicalDigest } from '../foundation/index.js';
+import { operationEntry } from '../transitions/index.js';
+
+export interface BindPathInput {
+  readonly candidate: unknown;
+  readonly history: TransitionHistory;
+  readonly suppliedHistory: CanonicalRef;
+  /** The overlay the history starts from, as its verified context names it. */
+  readonly startOverlay: HistoryContextBinding['startOverlay'];
+  readonly snapshot: Snapshot;
+  readonly requests: readonly unknown[];
+}
+export type BindPathResult = { readonly ok: true; readonly value: PathBinding } | { readonly ok: false; readonly issues: readonly string[] };
+
+/** What one step of a history is, in the words of a candidate. */
+interface Act {
+  readonly family: string | null;
+  readonly action: string;
+  readonly targetId: string;
+  /** Text the step gives for a parameter; null: it has the parameter and this contract cannot compare it. */
+  readonly parameters: ReadonlyMap<string, string | null>;
+}
+
+function actOf(raw: unknown): Act | null {
+  const role = AssumeRoleStep.safeParse(raw);
+  if (role.success) {
+    const s = role.data;
+    const parameters = new Map<string, string | null>([['RoleSessionName', s.sessionName]]);
+    if (s.sourceIdentity !== null) parameters.set('SourceIdentity', s.sourceIdentity);
+    if (s.sessionTags.length > 0) parameters.set('Tags', null);
+    if (s.transitiveTagKeys.length > 0) parameters.set('TransitiveTagKeys', null);
+    if (s.sessionPolicy) parameters.set('Policy', null);
+    return { family: STEP_FAMILY['assume-role'], action: 'sts:AssumeRole', targetId: s.target.identityId, parameters };
+  }
+  const claim = OperationClaim.safeParse(OperationStep.safeParse(raw).data?.claim);
+  if (!claim.success) return null;
+  const entry = operationEntry(claim.data.operation);
+  const parameters = new Map<string, string | null>(Object.entries(claim.data.parameters));
+  for (const name of Object.keys(claim.data.values)) if (!parameters.has(name)) parameters.set(name, null);
+  return { family: entry === null ? null : STEP_FAMILY[entry.family], action: claim.data.operation, targetId: claim.data.target.identityId, parameters };
+}
+
+const isPrincipal = (e: EntityRef, arn: string | null): boolean => e.kind === 'principal' && e.arn === arn;
+const accountOf = (arn: string | null): string => arn?.split(':')[4] ?? '';
+
+/** The assumptions a request and its declared domains rest on. */
+function assumptionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
+  const { sessionPolicy, network } = spec;
+  return [
+    ...(sessionPolicy.state === 'unknown' ? [] : [sessionPolicy.assumptionId]),
+    ...(network.state === 'unknown' ? [] : [network.assumptionId]),
+    ...spec.declaredContext.flatMap((c) => (c.justification.kind === 'declared-assumption' ? [c.justification.assumptionId] : [])),
+    ...domains.map((d) => d.assumptionId),
+  ];
+}
+
+/** The external identifier a request states for its call; undefined when it states none. */
+const externalIdOf = (spec: RequestSpec): string | undefined => {
+  const value = spec.declaredContext.find((c) => c.key.toLowerCase() === 'sts:externalid')?.value;
+  return value?.state === 'present' && typeof value.value === 'string' ? value.value : undefined;
+};
+
+export function bindPath(input: BindPathInput): BindPathResult {
+  const candidate = CandidatePath.safeParse(input.candidate);
+  const requests = PositionRequest.array().safeParse(input.requests);
+  if (!candidate.success) return { ok: false, issues: candidate.error.issues.slice(0, 16).map((i) => `candidate/${i.path.join('/')}: ${i.message}`) };
+  if (!requests.success) return { ok: false, issues: requests.error.issues.slice(0, 16).map((i) => `requests/${i.path.join('/')}: ${i.message}`) };
+  const c = candidate.data;
+  const { history, snapshot } = input;
+  const digests = [c, snapshot, requests.data].map((v) => canonicalDigest(v));
+  const [candidateDigest, snapshotDigest, requestsDigest] = digests.map((d) => (d.ok ? d.value : ''));
+
+  const issues: PathBindingIssue[] = [];
+  const open = (code: PathBindingIssue['code'], subject: string, stepId: string | null = null): void => {
+    issues.push({ code, stepId, subject: subject.slice(0, 512) });
+  };
+  const arnOf = (identityId: string): string | null => snapshot.identities.find((i) => i.identityId === identityId)?.arn ?? null;
+
+  // The first state.
+  if (input.startOverlay.generation !== 0) open('initial-state', 'the history starts from a state that was already changed');
+  for (const s of c.initialState.abstractState) open('initial-state', `abstract state ${s.name}`);
+  if (!isPrincipal(c.initialState.foothold, arnOf(history.initial.identityId))) open('foothold', 'the candidate begins as another principal');
+  if (c.initialState.capabilities.join() !== LONG_TERM_CAPABILITY) open('foothold', `the one capability has to be ${LONG_TERM_CAPABILITY}`);
+  for (const p of c.controlledParameters) open('free-parameter', p.name);
+
+  // The steps, side by side.
+  if (c.transitions.length !== history.steps.length) open('steps', `${String(c.transitions.length)} in the candidate, ${String(history.steps.length)} in the history`);
+  if (c.transitions.some((t, i) => t.step !== i + 1)) open('steps', 'the candidate does not number its steps from 1');
+  const [accounts, services] = [new Set([accountOf(arnOf(history.initial.identityId))]), new Set<string>()];
+  const steps: PathBinding['steps'] = [];
+  const claimed = new Set(c.assumptions.map((a) => a.assumptionId));
+  let last: Act | null = null;
+  history.steps.forEach((raw, i) => {
+    const t = c.transitions[i];
+    const { stepId, actor } = raw as { readonly stepId: string; readonly actor: { readonly identityId: string } };
+    const act = actOf(raw);
+    steps.push({ stepId, family: t?.family ?? null });
+    last = act;
+    if (act === null) { open('family', 'the step is not one a candidate can name', stepId); return; }
+    accounts.add(accountOf(arnOf(act.targetId)));
+    services.add(act.action.split(':')[0] ?? '');
+
+    const own = requests.data.filter((r) => r.stepId === stepId);
+    const spec = RequestSpec.safeParse(own[0]?.spec);
+    const domains = DeclaredKeyDomain.array().safeParse(own[0]?.domains);
+    if (own.length !== 1 || !spec.success || !domains.success) open('request', `${String(own.length)} requests, or one that does not parse`, stepId);
+    else for (const id of new Set(assumptionsOf(spec.data, domains.data))) if (!claimed.has(id)) open('assumption', id, stepId);
+
+    if (t === undefined) return;
+    if (act.family === null || t.family !== act.family) open('family', `${t.family} in the candidate, ${act.family ?? act.action} in the history`, stepId);
+    if (!isPrincipal(t.actor, arnOf(actor.identityId))) open('actor', 'another principal acts', stepId);
+    if (!isPrincipal(t.target, arnOf(act.targetId))) open('target', 'the step is on another principal', stepId);
+    const said = new Map<string, string | null>(act.parameters);
+    const external = act.action === 'sts:AssumeRole' && spec.success ? externalIdOf(spec.data) : undefined;
+    if (external !== undefined) said.set('ExternalId', external);
+    compareParameters(t.parameters, said, (name) => {
+      open('parameter', name, stepId);
+    });
+  });
+  const known = new Set(steps.map((s) => s.stepId));
+  for (const r of requests.data) if (!known.has(r.stepId)) open('request', `the history has no step ${r.stepId}`);
+
+  // The goal is reached by the last step or not at all.
+  const end = last as Act | null;
+  if (end === null || c.goal.action !== end.action || !isPrincipal(c.goal.resource, arnOf(end.targetId))) open('goal', `${c.goal.action} is not the act of the last step`);
+
+  for (const a of accounts) if (!c.domain.accountIds.includes(a)) open('domain', `account ${a}`);
+  for (const s of services) if (!c.domain.services.includes(s)) open('domain', `service ${s}`);
+  if (c.bounds.maxSteps < history.steps.length) open('domain', 'more steps than the candidate allows');
+
+  if (issues.length > PATH_BINDING_LIMITS.maxIssues) issues.length = PATH_BINDING_LIMITS.maxIssues;
+  return { ok: true, value: PathBinding.parse({ schema: PATH_BINDING_SCHEMA, candidateDigest, candidateId: c.candidateId, suppliedHistory: input.suppliedHistory, snapshotDigest, requestsDigest, steps, bound: issues.length === 0, issues }) };
+}
+
+/** Every parameter has to be said once by the candidate and with the same text by the history or its request. */
+function compareParameters(declared: readonly NameValue[], said: ReadonlyMap<string, string | null>, open: (name: string) => void): void {
+  const names = declared.map((p) => p.name);
+  for (const name of new Set([...names, ...said.keys()])) {
+    const mine = declared.filter((p) => p.name === name);
+    const theirs = said.get(name);
+    if (mine.length !== 1 || theirs === undefined || theirs === null || mine[0]?.value !== theirs) open(name);
+  }
+}

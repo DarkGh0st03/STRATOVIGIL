@@ -1,0 +1,100 @@
+# Binding a candidate path to a supplied history
+
+**Status:** implemented as a library (`src/domain/path-binding.ts`,
+`src/validation/path-binding.ts`, `src/verification/path-binding-verifier.ts`,
+`src/application/path-exposure.ts`). No command reads a multi-step candidate
+yet.
+
+## What it is for
+
+A candidate path of several steps is a claim by somebody else: these
+principals, these steps, in this order, reach this goal. A supplied history is
+what this tool can check: each step with its state, its overlays and its
+constraints. A set of requests says which call is made at each step.
+
+The binding answers one question: are the three about the same path? It is a
+check. It does not propose a candidate, a step, a parameter or a request, it
+does not complete one from another, and it does not look for another path to
+the same goal.
+
+## The outcome
+
+| the path is bound | the history is classified as | outcome of the path |
+| --- | --- | --- |
+| yes | `VALIDATED`, `REJECTED`, `CONDITIONAL` or `UNKNOWN` | the same |
+| no | anything | `UNKNOWN` |
+
+The classification is the one of the whole history, as verified over the
+state before each step. Outcomes of single steps are never combined here. The
+history, its classification and the binding are all verified at the time the
+outcome is exposed, by code that does not import the engine.
+
+`authorization` stays `not-established`. An outcome is about the declared path
+under the stated model and assumptions. `REJECTED` says that this path does
+not hold as declared; it does not say that the goal cannot be reached.
+
+## What has to be the same
+
+Everything that one side says has to be said by the other. A difference is an
+issue with a code, the step it is about and a subject. Nothing is repaired.
+
+| code | what is compared |
+| --- | --- |
+| `initial-state` | the history starts from the state of the snapshot, unchanged; the candidate declares no abstract state |
+| `foothold` | the first principal, and `long-term-credentials` as the only capability |
+| `steps` | the number of steps, numbered from 1 |
+| `family` | `assume-role`, `modify-iam-policy`, `remove-permissions-boundary`; every other family has no step |
+| `actor` | the principal whose session or credentials act at the step, by the ARN of the user or role |
+| `target` | the principal the step is on, by ARN |
+| `parameter` | every parameter once, with the same text |
+| `free-parameter` | the candidate leaves no parameter open |
+| `request` | exactly one readable request for each step, and none for another step |
+| `goal` | the action and the resource of the last step |
+| `assumption` | every assumption of a request or of a declared key domain is declared by the candidate |
+| `domain` | the accounts and services of the path are inside the domain of the candidate, and the steps inside its bound |
+
+A candidate may declare more assumptions, accounts, services or steps than the
+path uses.
+
+### Parameters
+
+For a role assumption: `RoleSessionName`, `SourceIdentity` when the history
+passes one, and `ExternalId` when the request states `sts:ExternalId`. For an
+operation: the parameters of its claim, such as `PolicyName` or `PolicyArn`.
+
+Four things have no text in a history and cannot be compared: session tags,
+transitive tag keys, a session policy, and a document that an operation
+writes. A step that has one of them gives a `parameter` issue, whatever the
+candidate says of it. So a path that writes a policy document is never bound
+in this version. A path that removes a policy or a boundary can be.
+
+## How it is verified
+
+The engine compares the steps of the history and the transitions of the
+candidate side by side. The verifier writes down the one path the history and
+its requests describe, and asks whether the candidate is that path. Two facts
+are established in different ways on the two sides:
+
+- who acts: the engine reads the actor each step names; the verifier follows
+  the target of the last role assumption;
+- where the history starts: the engine reads the generation of the first
+  overlay; the verifier compares its digest with the one of the adapter.
+
+The verifier also rebuilds the digests of the candidate, the snapshot and the
+requests. The issues have to be the same, by code and step. A binding that
+says less, more or something else is `FAILED`, and the outcome is `UNKNOWN`.
+A list of 256 issues is cut there; its content is then not compared, and the
+path is not bound anyway.
+
+## Limits
+
+- One path at a time. A candidate with branches or open parameters is not
+  bound.
+- Services, resources and data other than IAM principals are outside: the goal
+  is an action of the last step on a user or a role.
+- A request may justify a fixed value as one the caller chooses. The outcome is
+  about that value, and the choice stays among what the classification lists as
+  not discharged.
+- `DurationSeconds` is not modelled; a candidate that states it is not bound.
+- The tests are synthetic and written with the code. They are not an
+  independent evaluation.

@@ -74,6 +74,14 @@ describe('trusted computing base of stored supplied histories', () => {
   });
 });
 
+describe('the exposure of a candidate path', () => {
+  it('reaches the verifiers and no module of the engine', async () => {
+    const list = (await trustedModules(ROOT, ['application/path-exposure.js'])) ?? [];
+    for (const m of ['verification/path-binding-verifier.js', 'verification/history-classification-verifier.js', 'application/history-exposure.js']) expect(list).toContain(m);
+    expect(list.filter((m) => m.startsWith('validation/'))).toEqual([]);
+  });
+});
+
 describe('trusted computing base of stored classifications', () => {
   it('has both verifiers and the evaluator worker, without the engine and the producers', async () => {
     const list = (await trustedModules(ROOT, CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES)) ?? [];

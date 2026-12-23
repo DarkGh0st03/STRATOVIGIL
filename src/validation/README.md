@@ -22,6 +22,8 @@
 
 **History classification (M4c):** `position-state.ts` (`projectPosition`) gives the snapshot before a step of a supplied history, and `history-classification.ts` (`classifyHistory`) classifies the supplied request of every step on it, within one bound for all positions. See `docs/phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md`.
 
+**Path binding (M4d):** `path-binding.ts` (`bindPath`) names every difference between a declared candidate path, a supplied history and its requests. It completes neither side. See `docs/phase-08/m4d/PATH_BINDING_MODEL.md`.
+
 **Planned in:** M2b–M4d.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.

@@ -91,6 +91,32 @@ describe('a Deny that applies and that the evaluator does not name', () => {
   });
 });
 
+describe('a Deny asked about alone, when the evaluator gives no decision', () => {
+  it('is not refuted by that, and what is no Deny that holds is', async () => {
+    const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
+    const { input, claim } = await classify({
+      inline: { no: doc(deny()), ask: doc(allow()) },
+      trust: doc(deny({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } }, { Principal: '*', Resource: undefined }), trusts(), deny(undefined, { Principal: root, Resource: undefined })),
+      spec: { declaredContext: [environment('aws:SourceIp', 'network')] },
+    });
+    const policy = claim.policies.findIndex((p) => p.policyClass === 'trust');
+    // The first question of a cell is answered; the one about a single Deny leaves out the identity policy that denies.
+    const silent: Evaluator = {
+      dispose: () => Promise.resolve(),
+      evaluate: async (call) => {
+        const run = await evaluator.evaluate(call);
+        return JSON.stringify(call.policies.identity).includes('"Action":"sts:AssumeRole","Effect":"Deny"') ? run : { ...run, observation: { kind: 'operational-error', code: 'timeout', message: 'no decision' } };
+      },
+    };
+    const status = async (statement: number): Promise<string> => {
+      const said = structuredClone(claim);
+      for (const cell of said.cells) cell.decisive = [{ policy, statement }];
+      return (await verify(said, input, { evaluator: silent })).status;
+    };
+    expect([await status(2), await status(1), await status(0)]).toEqual(['INCONCLUSIVE', 'FAILED', 'FAILED']);
+  });
+});
+
 describe('a Deny whose condition holds and that is not about the request', () => {
   const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
   it('is a false claim, however many statements deny', async () => {

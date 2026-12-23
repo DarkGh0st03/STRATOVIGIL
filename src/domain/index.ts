@@ -34,3 +34,4 @@ export * from './history-classification.js';
 export * from './uncertainty.js';
 export * from './classification-run.js';
 export * from './conditional-statement.js';
+export * from './path-binding.js';
