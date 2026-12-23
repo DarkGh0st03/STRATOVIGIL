@@ -120,8 +120,19 @@ unvalidated M1 output and VERIFIED for unvalidated or missing support.
 
 From 0.3.0 the engine refuses all of it before any step
 (`unvalidated-support`), and the verifier is INCONCLUSIVE. Over validated
-evidence the conclusions did not change, so records of checker 0.2.0 are
-still reconstructed.
+evidence the conclusions did not change.
+
+## Expired evidence (interpreter 0.2.0, verifier 0.4.0)
+
+Until interpreter 0.1.0 the prior content of a slot was read without its
+freshness, on both sides. With expired evidence a slot still counted as
+present, and `prior-state-undocumented` was missing from the preconditions
+nobody discharged. An observation now counts only while the assessment calls
+it fresh; without an assessment the prior content is `unknown`. A write of an
+earlier step has no observation time and counts as before.
+
+Records that name interpreter 0.1.0 are INCONCLUSIVE, whichever checker they
+name: make them again.
 
 A consumer that needs a verified history must ask for one.
 `partitionVerifiedPostState` (`src/application/verified-post-state.ts`) takes

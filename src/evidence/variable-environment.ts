@@ -618,6 +618,21 @@ export function viewVariable(env: VariableEnvironment, support: EnvironmentSuppo
   return view.ok ? { ok: true, value: deepFreeze(view.value) } : view;
 }
 
+/**
+ * Whether another fresh record says something else of a key than a cited one.
+ * What the cited records say is not compared with the declared value: the
+ * subject is a fact of the caller, and how it follows from them is declared.
+ */
+function contradicted(state: EvidenceState, a: StateFreshnessAssessment, cited: readonly string[]): boolean {
+  const said = new Map<string, Set<string>>();
+  for (const x of state.records) {
+    if (x.observation.status === 'unavailable' || a.records.find((y) => y.recordId === x.recordId)?.freshness !== 'fresh') continue;
+    const key = keyOf(x.key);
+    said.set(key, (said.get(key) ?? new Set()).add(keyOf(x.observation)));
+  }
+  return state.records.some((x) => cited.includes(x.recordId) && (said.get(keyOf(x.key))?.size ?? 0) > 1);
+}
+
 /** What is known of one subject at one request of this environment. */
 export function readSubject(env: VariableEnvironment, support: EnvironmentSupport, query: { readonly request: string; readonly subject: unknown }): VariableEnvironmentResult<SubjectReading> {
   const d = supported(env, support);
@@ -653,11 +668,13 @@ export function readSubject(env: VariableEnvironment, support: EnvironmentSuppor
       if (j.kind === 'evidence') {
         if (a.assessmentDigest !== j.assessmentDigest) return refuse('assessment-mismatch', '/support/assessment', 'the supplied assessment is not the one the declaration names');
         const fresh = j.records.every((id) => a.records.find((x) => x.recordId === id)?.freshness === 'fresh');
-        return { ok: true, value: deepFreeze(fresh ? read('determined', decl.value, 'evidence') : unknown('evidence-not-fresh', view.value)) };
+        if (!fresh) return { ok: true, value: deepFreeze(unknown('evidence-not-fresh', view.value)) };
+        return { ok: true, value: deepFreeze(contradicted(support.state, a, j.records) ? unknown('evidence-in-conflict', view.value) : read('determined', decl.value, 'evidence')) };
       }
       if (decl.subject.kind !== 'slot') throw new Error('variable environment: a state reference without a slot passed validation');
-      const overlay = overlayIn(support, v.request.overlay.overlayDigest);
-      if (overlay === null) return refuse('support-missing', '/support/overlays', 'a state reference is read in the overlay of its request, which is not supplied');
+      // The state at the request that asks: a later write of the history may have changed what a shared reference named.
+      const overlay = overlayIn(support, r.overlay.overlayDigest);
+      if (overlay === null) return refuse('support-missing', '/support/overlays', 'a state reference is read in the overlay of the request that asks, which is not supplied');
       const s = viewSlotAsOf(overlay, support.state, a, decl.subject.slot);
       if (!s.ok) return refuse('malformed', '/subject/slot', s.issues[0]?.message ?? 'not a slot of the overlay');
       const res = s.value.resolved;

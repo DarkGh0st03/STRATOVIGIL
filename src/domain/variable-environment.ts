@@ -72,7 +72,7 @@ export const DeclarationJustification = z.discriminatedUnion('kind', [
   /** Observed records of the evidence state, judged by a freshness assessment. That the value follows from them is declared, not verified. */
   z.strictObject({ kind: z.literal('evidence'), records: z.array(LocalId).min(1).max(L.maxRefs), assessmentDigest: Sha256Hex }),
   z.strictObject({ kind: z.literal('declared-assumption'), assumptionId: LocalId }),
-  /** The content of the slot subject, read in the overlay of the declaring request. */
+  /** The content of the slot subject, read in the overlay of the request that asks. */
   z.strictObject({ kind: z.literal('state') }),
   z.strictObject({ kind: z.literal('attacker-choice'), rule: Rule }),
   z.strictObject({ kind: z.literal('environment'), rule: Rule }),
@@ -253,7 +253,7 @@ export const EntityCoverage = z.strictObject({
 
 export const ReadStatus = z.enum(['determined', 'choice-open', 'chosen', 'environmental', 'conditioned', 'unknown']);
 export const ReadBasis = z.enum(['evidence', 'assumption', 'observed-state', 'hypothetical-state', 'choice', 'condition']);
-export const UnknownReading = z.enum(['not-declared', 'declared-unknown', 'missing-justification', 'evidence-not-fresh', 'state-unknown']);
+export const UnknownReading = z.enum(['not-declared', 'declared-unknown', 'missing-justification', 'evidence-not-fresh', 'evidence-in-conflict', 'state-unknown']);
 
 export const EvolutionStatus = z.strictObject({
   status: z.enum(['satisfied', 'undetermined']),

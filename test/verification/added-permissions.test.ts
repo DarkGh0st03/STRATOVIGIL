@@ -219,6 +219,20 @@ describe('a key that holds a list, tested as if it held one value', () => {
     }
   });
 
+  it('a set operator on a key with one value is not read, also where the value is known', async () => {
+    const own = (operator: string, value: string) => ({ [operator]: { 'aws:PrincipalAccount': value } });
+    for (const operator of ['ForAnyValue:StringEquals', 'ForAllValues:StringEquals']) {
+      expect(await brief({ inline: { a: doc(allow(own(operator, MEMBER))) } })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
+      expect(await brief({ inline: { a: doc(allow(), deny(own(operator, '999999999999'))) } })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
+      const denied = { inline: { a: doc(allow(), deny(own(operator, '999999999999')), deny()) } };
+      expect(await brief(denied)).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+      expect((await forged(denied, (claim) => { claim.reasons = []; })).brief).toEqual(['FAILED', 'UNKNOWN', 'reasons']);
+    }
+    // Beside such a condition the others on the key are not used either.
+    expect(await brief({ inline: { a: doc(allow(own('ForAnyValue:StringEquals', MEMBER)), allow(own('StringEquals', MEMBER))) } })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
+    expect(await brief({ inline: { a: doc(allow(own('StringEquals', MEMBER))) } })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+  });
+
   it('set operators and the presence test are read as before', async () => {
     const sets = { a: doc(allow(), deny({ 'ForAnyValue:StringEquals': { 'aws:PrincipalOrgPaths': 'o-1/a/' } })) };
     expect(await brief({ ...declares(assumed('aws:PrincipalOrgPaths', ['o-1/b/'])), inline: sets })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);

@@ -15,6 +15,7 @@ import { recordTransitionHistory } from '../../src/validation/index.js';
 import { HISTORY_VERIFIER_VERSION, verifyTransitionHistoryRecord, verifyTransitionHistoryRecordBytes, type HistoryVerification } from '../../src/verification/index.js';
 import { ANON, APP, BOB, GHOST, M1, M1_OTHER_STATE, OLD, SPECS, TWIN, TWIN_OLD, claimDoc, documented } from '../validation/operation-world.js';
 import { created } from '../evidence/environment-world.js';
+import { assess } from '../evidence/freshness-world.js';
 import { CTX, HENV, HW, LONG_TERM, O, S1, assumeStep, historyDoc, opClaim, opStep, straight } from '../validation/history-world.js';
 
 type Mutable = Record<string, unknown>;
@@ -288,14 +289,27 @@ describe('the evidence state and the starting overlay of a history are those of 
     expect(recordTransitionHistory(h, CTX).conclusion.outcome).toBe('consistent');
   });
 
+  it('the prior state is read from fresh evidence only, on both sides', () => {
+    // Without the first write the detached policy is known only from evidence.
+    const h = historyDoc([assumeStep('s1', LONG_TERM(BOB)), opStep('o1', S1, opClaim(1)), opStep('o2', S1, opClaim(2))]);
+    const stale = { ...CTX, support: { ...HW.support, assessment: assess(HW.state, { defaultMaxAgeSeconds: 1 }) } };
+    const silent = (r: TransitionHistoryRecord) => r.conclusion.outcome === 'consistent' && r.conclusion.undischarged.includes('prior-state-undocumented');
+    const [fresh, expired] = [recordTransitionHistory(h, CTX), recordTransitionHistory(h, stale)];
+    expect([silent(fresh), silent(expired)]).toEqual([false, true]);
+    expect([status(fresh, h), status(expired, h, stale), status(expired, h), status(fresh, h, stale)]).toEqual(['VERIFIED', 'VERIFIED', 'FAILED', 'FAILED']);
+  });
+
   it('a record of the earlier checker is INCONCLUSIVE, an unknown checker FAILS', () => {
     const honest = recordTransitionHistory(straight(), CTX);
     expect(honest.versions.checker).toBe('0.3.0');
-    // Over validated evidence checker 0.2.0 concluded the same: its records are still reconstructed.
-    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.2.0'); }), straight())).toBe('VERIFIED');
-    const earlier = verify(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.1.0'); }), straight());
-    expect(earlier.status).toBe('INCONCLUSIVE');
-    expect(earlier.checks.find((c) => c.id === 'binding:versions')?.status).toBe('inconclusive');
+    expect(honest.versions.interpreter).toBe('0.2.0');
+    // The interpreter of those checkers read a prior state from evidence that had expired.
+    for (const checker of ['0.1.0', '0.2.0', '0.3.0']) {
+      const earlier = verify(reseal(honest, (r) => { set(r, ['versions', 'checker'], checker); set(r, ['versions', 'interpreter'], '0.1.0'); }), straight());
+      expect([checker, earlier.status]).toEqual([checker, 'INCONCLUSIVE']);
+      expect(earlier.checks.find((c) => c.id === 'binding:versions')?.status).toBe('inconclusive');
+    }
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.2.0'); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.1.0'); set(r, ['versions', 'interpreter'], '0.0.9'); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '9.0.0'); }), straight())).toBe('FAILED');
   });

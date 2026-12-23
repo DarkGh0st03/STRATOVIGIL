@@ -59,7 +59,10 @@ subjects of the environment.
 | unknown, not mapped, not representable | U, with the reason |
 
 - An open domain, or a list nobody declares complete, bounds nothing.
-- The declared assumptions a context rests on are listed with the key.
+- The declared assumptions a context rests on are listed with the key. From
+  version 0.3.0 a value declared from evidence lists one too,
+  `evidence-correspondence:<variable>`: that the value is what the cited
+  records mean is declared and not checked.
 - An environment declares scalars. A multivalued key is therefore U, and so
   is a null, a fraction or a number that is not a safe integer.
 - Each request is read alone. That one variable holds at two requests is not

@@ -70,7 +70,7 @@ Writing the second reading found a defect of the first: `2026-02-30` was read as
 
 ## 6. Limits
 
-- ARN patterns are decided only when every possible value is listed and has six components.
+- ARN patterns are decided only when every possible value is listed and has six components, exact ARNs only when every possible value is listed and is an ARN.
 - `Null` on a key that may be the empty set, set operators on single-valued keys and plain operators on multivalued ones are not decided.
 - A plain operator on a key known to hold a list is unread, also when the states of the key are given as single values. Each side has its own list of those keys; a key in neither is a single value unless its states say otherwise.
 - The bounds of the verifier are its own: a key the engine can split may be `INCONCLUSIVE` here.

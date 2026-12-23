@@ -68,7 +68,7 @@ import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.2.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.3.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -284,7 +284,9 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   }
   const split: Split[] = [];
   for (const k of regions.keys) {
-    if (fixed.has(k.key)) continue;
+    // A set operator on a key with one value has no documented result, in the one state of the key as in any other.
+    const constant = fixed.has(k.key) && !(k.status === 'unsplit' && k.reason === 'valuedness');
+    if (constant) continue;
     if (k.status === 'split') {
       split.push(k);
       if (k.states.values === 'any' && extractions.some((e) => e.atoms.some((a) => a.keyNormalized === k.key && a.family !== 'string' && a.family !== 'null'))) parts.assumptions.push({ assumptionId: 'model-typed-values', subject: `values of context key ${k.key} are of the type of its operators` });

@@ -66,6 +66,8 @@ describe('classification', () => {
     expect(brief(read(w, fresh, 1, F1))).toEqual(['determined', val('red'), 'evidence', null]);
     const stale = after(w, env, opening(w.o0, 'r', [ev(['r1', 'r9'])]));
     expect(brief(read(w, stale, 1, F1))).toEqual(['unknown', null, null, 'evidence-not-fresh']);
+    // `r3` and `r4` say different things of one key: neither of them alone, nor both, supports a value.
+    for (const cited of [['r3'], ['r4'], ['r3', 'r4'], ['r1', 'r4']]) expect(brief(read(w, after(w, env, opening(w.o0, 'r', [ev(cited)])), 1, F1))).toEqual(['unknown', null, null, 'evidence-in-conflict']);
     expect(codes(apply(env, opening(w.o0, 'r', [ev(['r404'])])))).toEqual(['record-unknown']);
     expect(codes(apply(env, opening(w.o0, 'r', [ev(['r7'])])))).toEqual(['record-unavailable']);
     expect(codes(apply(env, opening(w.o0, 'r', [ev(['r1'], 'f'.repeat(64))])))).toEqual(['assessment-mismatch']);

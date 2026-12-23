@@ -17,7 +17,8 @@
  *   does not have six colon-delimited components: the pages state matching
  *   per component of six and nothing about other ARNs. Wildcard patterns of
  *   `StringLike`, `StringNotLike` and the `Arn*` operators are atoms from
- *   version 0.2.0 (in 0.1.0 they were listed as `pattern`);
+ *   version 0.2.0 (in 0.1.0 they were listed as `pattern`). An exact value
+ *   that is no ARN is unsupported from version 0.7.0;
  * - policy variables (`${...}`) in a value, which depend on the request;
  * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
  *   for negated string and ARN operators only;
@@ -36,7 +37,7 @@
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
 
-export const ATOM_EXTRACTION_VERSION = '0.6.0';
+export const ATOM_EXTRACTION_VERSION = '0.7.0';
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
@@ -312,7 +313,7 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
           reject('absent-key-undocumented', key, kp);
           continue;
         }
-        if (spec.pattern === true && base.startsWith('Arn') && texts.some((v) => (v.includes('*') || v.includes('?')) && v.split(':').length !== 6)) {
+        if (spec.pattern === true && base.startsWith('Arn') && texts.some((v) => (v.includes('*') || v.includes('?') ? v.split(':').length !== 6 : !v.startsWith('arn:') || v.split(':').length < 6))) {
           reject('arn-components', key, kp);
           continue;
         }

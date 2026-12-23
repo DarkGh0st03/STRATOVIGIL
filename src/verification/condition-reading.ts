@@ -49,6 +49,8 @@ export interface ConditionTest {
   readonly patterns: readonly (readonly PatternUnit[])[];
   /** Whether a pattern of an ARN operator holds a wildcard: decided only for texts of six components. */
   readonly sixComponents: boolean;
+  /** Whether an ARN operator holds exact values only: decided only for texts that are ARNs. */
+  readonly anArn: boolean;
   /** Ordered tests: the values, one of which has to be related. */
   readonly spans: readonly Span[];
   /** Presence test: true when the key has to be absent. */
@@ -286,7 +288,7 @@ function spanOf(type: TestType, text: string): Span | null {
   return p === null ? null : { line: p.line, from: p.at, to: p.at };
 }
 
-type Values = Pick<ConditionTest, 'patterns' | 'sixComponents' | 'spans' | 'wantsAbsent'>;
+type Values = Pick<ConditionTest, 'patterns' | 'sixComponents' | 'anArn' | 'spans' | 'wantsAbsent'>;
 
 function readValues(op: Operator, raw: unknown): Values | string {
   const list: readonly unknown[] = Array.isArray(raw) ? raw : [raw];
@@ -297,12 +299,13 @@ function readValues(op: Operator, raw: unknown): Values | string {
     texts.push(String(v));
   }
   if (texts.some((t) => t.includes('${'))) return 'a policy variable';
-  const none: Values = { patterns: [], sixComponents: false, spans: [], wantsAbsent: false };
+  const none: Values = { patterns: [], sixComponents: false, anArn: false, spans: [], wantsAbsent: false };
   if (op.type === 'presence') return texts.length === 1 && (texts[0] === 'true' || texts[0] === 'false') ? { ...none, wantsAbsent: texts[0] === 'true' } : 'a presence test takes one true or false';
   if (op.type === 'text') {
     const sixComponents = op.text === 'arn' && texts.some(wild);
-    if (op.text === 'arn' && texts.some((t) => wild(t) && componentsOf(t) !== 6)) return 'an ARN pattern without six components';
-    return { ...none, sixComponents, patterns: texts.map((t) => patternOf(t, op.text)) };
+    const anArn = op.text === 'arn' && !sixComponents;
+    if (op.text === 'arn' && texts.some((t) => (wild(t) ? componentsOf(t) !== 6 : !isArn(t)))) return 'an ARN pattern without six components, or a value that is no ARN';
+    return { ...none, sixComponents, anArn, patterns: texts.map((t) => patternOf(t, op.text)) };
   }
   const spans: Span[] = [];
   for (const t of texts) {
@@ -319,6 +322,9 @@ export function componentsOf(text: string): number {
   for (const c of text) if (c === ':') n += 1;
   return n;
 }
+
+/** An ARN: its prefix, and five colons or more. */
+export const isArn = (text: string): boolean => text.startsWith('arn:') && componentsOf(text) >= 6;
 
 /** Reads every condition of a list of parsed policies, in document order. */
 export function readConditions(policies: readonly unknown[]): ConditionReading {

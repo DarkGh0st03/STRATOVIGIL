@@ -234,6 +234,18 @@ describe('what is not read or not split', () => {
     const v = verify(split, arn);
     expect(outcome(v)).toEqual(['INCONCLUSIVE', 'key:0:regions']);
     expect([v.keys, v.unread]).toEqual([[], []]);
+    // An exact ARN against a value that is none: the engine does not split, and a proof that does is not confirmed.
+    for (const operator of ['ArnEquals', 'ArnNotEquals']) {
+      const exact = [policy({ [operator]: { k: 'arn:aws:iam::1:role/x' } })];
+      const known = { k: states({ classification: 'D', absent: false, values: ['plain'] }) };
+      const honest = engineProof(exact, known);
+      expect([outcome(verify(honest, exact, known)), honest.keys[0]?.status]).toEqual(['VERIFIED', 'unsplit']);
+      const claimed = altered((p) => {
+        const { key, states: possible, atoms } = p.keys[0] as ConditionKeyProof;
+        p.keys[0] = { key, states: possible, atoms, status: 'split', regions: [{ presence: 'present', truths: [operator === 'ArnNotEquals'], witness: { kind: 'value', value: 'plain' } }] };
+      }, honest);
+      expect(outcome(verify(claimed, exact, known))).toEqual(['INCONCLUSIVE', 'key:0:regions']);
+    }
     // Beside a key that is right nothing is given, and beside one that is wrong the proof is FAILED.
     const two = [policy({ ArnLike: { k: 'a:b:c:d:e:*' }, StringEquals: { m: 'x' } })];
     const both = altered((p) => (p.keys[0] = structuredClone(split.keys[0] as ConditionKeyProof)), engineProof(two));

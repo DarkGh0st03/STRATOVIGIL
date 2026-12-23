@@ -7,10 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { StateOverlay, VariableDeclaration, VariableEnvironment } from '../../src/domain/index.js';
-import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, partitionEnvironment, reuseEnvironmentPartition, type EnvironmentPartition, type EnvironmentPartitionInput, type EnvironmentPartitionResult } from '../../src/validation/index.js';
+import { readSubject, viewSlot } from '../../src/evidence/index.js';
+import { DEFAULT_ATOM_LIMITS, DEFAULT_PARTITION_LIMITS, EVIDENCE_CORRESPONDENCE, partitionEnvironment, reuseEnvironmentPartition, type EnvironmentPartition, type EnvironmentPartitionInput, type EnvironmentPartitionResult } from '../../src/validation/index.js';
 import { A, ABSENT, D, J, U, V, after, created, fact, finite, idOf, open, opening, req, step, val } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
-import { BOB, F, M1, M1_OTHER_STATE, POLICY_ARN } from './operation-world.js';
+import { APP, BOB, F, M1, M1_OTHER_STATE, POLICY_ARN, slotOf } from './operation-world.js';
 import { HENV, HW, LONG_TERM, O, S1, assumeStep, historyDoc, opClaim, opStep, straight } from './history-world.js';
 
 const seedOverlay = O[0] as StateOverlay;
@@ -92,6 +93,32 @@ describe('the context of a key', () => {
   });
 });
 
+describe('what a declaration cites', () => {
+  it('evidence: that the value follows from the records is an assumption, named by its variable', () => {
+    const seen = M1.state.records.find((r) => r.observation.status === 'present');
+    if (seen === undefined) throw new Error('no record');
+    const env = envOf(D(X, val('v'), { kind: 'evidence', records: [seen.recordId], assessmentDigest: HW.assessment.assessmentDigest }));
+    expect(brief(env)).toEqual(['D', null, [`${EVIDENCE_CORRESPONDENCE}:${idOf(HW, env, 1, X)}`], 'applies']);
+  });
+
+  it('state shared by a history: read as it is at the request that asks', () => {
+    // The second operation of the history detaches the policy.
+    const subject = { kind: 'slot', slot: slotOf(APP, 'identity-managed-attachment', { by: 'policy-arn', policyArn: POLICY_ARN }) } as const;
+    const env = after(HW, created(HW), opening(seedOverlay, 'r1', [D(subject, null, J.state, { rule: 'same-history' })]), ...O.slice(1).map((o, i) => opening(o, `r${String(i + 2)}`)));
+    const readings = O.map((o, i) => {
+      const r = readSubject(env, HW.support, { request: req(env, i + 1), subject });
+      const now = viewSlot(o, M1.state, subject.slot);
+      if (!r.ok || !now.ok) throw new Error('unreadable');
+      expect(r.value.value).toEqual(now.value.resolved.status === 'present' ? { kind: 'value', value: now.value.resolved.value } : { kind: 'absent' });
+      return [r.value.status, r.value.value?.kind, r.value.basis];
+    });
+    expect(readings[0]).toEqual(['determined', 'value', 'observed-state']);
+    expect(readings.at(-1)).toEqual(['determined', 'absent', 'hypothetical-state']);
+    const residual = (ordinal: number) => got(partitionEnvironment({ ...input(env, { Null: { k: 'false' } }), request: req(env, ordinal), keys: [{ key: 'k', valued: 'single', subject }] })).residuals[0]?.[0]?.applicability;
+    expect([residual(1), residual(O.length)]).toEqual(['applies', 'does-not-apply']);
+  });
+});
+
 describe('the post-state of a supplied history', () => {
   const at = (ordinal: number, stepId: string, history: unknown = straight(), environment = HENV): EnvironmentPartitionInput => ({
     context: { environment, support: HW.support, m1: M1 },
@@ -106,8 +133,8 @@ describe('the post-state of a supplied history', () => {
     expect(p.binding).toMatchObject({ overlayDigest: O[1]?.overlayDigest, stateDigest: M1.state.stateDigest, environmentDigest: HENV.environmentDigest, request: req(HENV, 2), history: { stepId: 'o1', checkerVersion: '0.3.0', basis: 'structurally-checked' } });
     expect(p.residuals[0]?.[0]).toMatchObject({ effect: 'Deny', applicability: 'applies' });
     expect(p.authority).toBe('hypothetical');
-    // The value is declared at request 2 only.
-    expect(got(partitionEnvironment(at(3, 'o2'))).residuals[0]?.[0]?.applicability).toBe('depends');
+    // The value is declared at request 2 only, and an unknown one may be no ARN.
+    expect(got(partitionEnvironment(at(3, 'o2'))).residuals[0]?.[0]?.applicability).toBe('undetermined');
   });
 
   it('is refused when the history is refused, unknown or violated, and when request and step do not fit', () => {

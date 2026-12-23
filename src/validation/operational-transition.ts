@@ -43,7 +43,7 @@ import {
   type StateOverlay,
   type VariableEnvironment,
 } from '../domain/index.js';
-import { checkAbstractTransition, encodeM1SlotKey, encodeM1Subject, isValidatedM1AdapterOutput, viewSlot, type EnvironmentSupport } from '../evidence/index.js';
+import { checkAbstractTransition, encodeM1SlotKey, encodeM1Subject, isValidatedM1AdapterOutput, viewSlot, viewSlotAsOf, type EnvironmentSupport } from '../evidence/index.js';
 import { canonicalBytes, decodeJson, type JsonLimits } from '../foundation/index.js';
 import {
   OPERATION_CATALOG_VERSION,
@@ -60,7 +60,7 @@ import {
   type UndischargedPrecondition,
 } from '../transitions/index.js';
 
-export const OPERATION_INTERPRETER_VERSION = '0.1.0';
+export const OPERATION_INTERPRETER_VERSION = '0.2.0';
 
 const L = OPERATION_CLAIM_LIMITS;
 
@@ -212,8 +212,10 @@ export function checkOperationClaim(value: unknown, context: OperationContext): 
   // 6. The pre-state of the slot, and the outcome.
   const pre = support.overlays.find((o) => o.overlayDigest === t.pre.overlay.overlayDigest);
   const priorView = pre === undefined ? null : viewSlot(pre, support.state, target);
+  // What was observed counts only while it is fresh; without an assessment nothing observed is.
+  const current = pre === undefined || support.assessment === null ? null : viewSlotAsOf(pre, support.state, support.assessment, target);
   if (priorView === null || !priorView.ok) return refuse(issue('transition-invalid', '/transition/pre', 'the slot of the documented effect cannot be read in the pre-state'));
-  const prior = priorView.value.resolved.status;
+  const prior = priorView.value.modelled?.status ?? (current?.ok === true ? current.value.resolved.status : 'unknown');
   const entried = { ...common, family: entry.family, transitionId: t.transitionId, prior, undischarged: undischargedPreconditions(entry, prior), sources: entry.sources };
   const o = checked.value;
   switch (o.outcome) {

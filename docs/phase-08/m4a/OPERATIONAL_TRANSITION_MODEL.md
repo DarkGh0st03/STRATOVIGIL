@@ -74,7 +74,8 @@ Every `modelled` and `unknown` outcome lists the preconditions it does not
 discharge: `authorization` (needs the evaluator), `call-succeeds` (modifiable
 target, quotas, an existing and attachable policy), `visibility` (IAM is
 eventually consistent), and `prior-state-undocumented` where the slot may
-already hold the post-state. A modelled change is hypothetical. It is never a
+already hold the post-state. From interpreter 0.2.0 an observation that is not
+fresh leaves the prior content unknown. A modelled change is hypothetical. It is never a
 statement that a call is authorized, possible, executed or visible.
 
 ## 4. Kept apart

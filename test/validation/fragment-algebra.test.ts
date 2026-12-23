@@ -74,7 +74,7 @@ function holds(a: { base: string; family: Family; ifExists: boolean; values: rea
 }
 
 const UNIVERSE: Readonly<Record<Family, readonly string[]>> = {
-  string: ['a', 'b', 'c', 'd', 'e'],
+  string: ['a', 'b', 'c', 'd', 'e', 'arn:p:s:r:1:a', 'arn:p:s:r:1:b', 'arn:p:s:r:1:c:d'],
   numeric: ['-2', '-1', '-0.5', '0', '0.5', '1', '1.25', '2', '3'],
   date: ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00.001Z', '2026-01-03T00:00:00Z'],
   bool: ['true', 'false'],
@@ -100,7 +100,9 @@ interface Generated {
 }
 
 const atomArb = (family: Family): fc.Arbitrary<Generated> =>
-  fc.record({ op: fc.constantFrom(...OPERATORS[family]), ifExists: fc.boolean(), values: fc.uniqueArray(fc.constantFrom(...CONSTANTS[family]), { minLength: 1, maxLength: 3 }) }).map(({ op, ifExists, values }) => {
+  fc.record({ op: fc.constantFrom(...OPERATORS[family]), ifExists: fc.boolean(), values: fc.uniqueArray(fc.constantFrom(...CONSTANTS[family]), { minLength: 1, maxLength: 3 }) }).map(({ op, ifExists, values: drawn }) => {
+    // An ARN operator takes ARNs only.
+    const values = op.startsWith('Arn') ? [...new Set(drawn.map((v) => (v.startsWith('arn:') ? v : `arn:p:s:r:1:${v}`)))] : drawn;
     const operator = ifExists && !op.endsWith('IfExists') ? `${op}IfExists` : op;
     const e = extractAtoms({ Statement: [{ Effect: 'Allow', Condition: { [operator]: { 'aws:K': op.startsWith('Numeric') || op.startsWith('Date') ? values : values } } }] });
     const atom = e.atoms[0];

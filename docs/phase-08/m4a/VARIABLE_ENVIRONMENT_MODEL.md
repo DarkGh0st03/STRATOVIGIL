@@ -188,7 +188,8 @@ class or justification is `modelled-position`: a position of the modelled
 state is state, not a free variable.
 
 The value is read, at the analysis time of the assessment, from the overlay of
-the request that declares it. It is never copied into the artifact. The view
+the request that **asks**. A reference shared by a history therefore follows
+the writes of its steps; it was read at the declaring request before. It is never copied into the artifact. The view
 says whether it is observed or hypothetical. Unknown or conflicting content
 reads `unknown` (`state-unknown`).
 
@@ -204,6 +205,13 @@ reads `unknown` (`state-unknown`).
 | `environmental` | no | — |
 | `conditioned` | yes | condition |
 | `unknown` | no | a reason |
+
+`evidence` means that the cited records are fresh and that no other fresh
+record says something else of the same key (`evidence-in-conflict`). It does
+not mean that the records say the declared value: the subject is a fact of the
+caller, and how it follows from the records is declared, not checked. A reader
+that draws a conclusion from such a value has to name that as an assumption;
+[partitions](../m4b/CONDITION_RESIDUAL_MODEL.md) do.
 
 `viewVariable` gives the declaration as written, its point of introduction,
 the class and scope in effect, the replacing variable, the choice, the

@@ -47,25 +47,23 @@ import {
   type SlotRef,
   type VariableEnvironment,
 } from '../domain/index.js';
-import { checkAbstractTransition, checkEnvironmentSupport, encodeM1SlotKey, encodeM1Subject, isValidatedM1AdapterOutput, isValidatedVariableEnvironment, viewSlot, type EnvironmentSupport } from '../evidence/index.js';
+import { checkAbstractTransition, checkEnvironmentSupport, encodeM1SlotKey, encodeM1Subject, isValidatedM1AdapterOutput, isValidatedVariableEnvironment, viewSlot, viewSlotAsOf, type EnvironmentSupport } from '../evidence/index.js';
 import { canonicalBytes, canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, UNSUPPORTED_OPERATIONS, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf, undischargedPreconditions, type OperationEntry, type UndischargedPrecondition } from '../transitions/index.js';
 
-export const HISTORY_VERIFIER_VERSION = '0.3.0';
+export const HISTORY_VERIFIER_VERSION = '0.4.0';
 
+/** The versions of the engine whose conclusions this verifier reconstructs. */
+const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.3.0' })]);
 /**
- * The versions of the engine whose conclusions this verifier reconstructs.
- * Checker 0.3.0 refuses evidence its modules did not validate; over validated
- * evidence, the only one read here, it concludes what 0.2.0 concludes.
- */
-const RECONSTRUCTS = Object.freeze(['0.2.0', '0.3.0'].map((checker) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker })));
-/**
- * The earlier engine: its history checker did not bind the evidence state of
- * the M1 output and the starting overlay of a history to the environment.
- * Its records are not reconstructed here: a version this verifier does not
+ * Earlier engines. Checker 0.1.0 did not bind the evidence state of the M1
+ * output and the starting overlay of a history to the environment.
+ * Interpreter 0.1.0 took the prior content of a slot from evidence that was no
+ * longer fresh, and a shared state reference from an earlier request. Their
+ * records are not reconstructed here: a version this verifier does not
  * reconstruct, not a wrong conclusion.
  */
-const EARLIER = Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker: '0.1.0' });
+const EARLIER = Object.freeze(['0.1.0', '0.2.0', '0.3.0'].map((checker) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker })));
 
 export interface HistoryVerificationContext {
   readonly environment: VariableEnvironment;
@@ -175,7 +173,9 @@ function readClaim(value: unknown, ctx: HistoryVerificationContext): ClaimReadin
   const pre = support.overlays.find((o) => o.overlayDigest === preOverlay);
   const before = pre === undefined ? null : viewSlot(pre, support.state, slot);
   if (before === null || !before.ok) return refused('transition-invalid');
-  const prior = before.value.resolved.status;
+  // An observation that is not fresh, or that nobody assessed, says nothing of the state before the step.
+  const observed = pre === undefined || support.assessment === null ? null : viewSlotAsOf(pre, support.state, support.assessment, slot);
+  const prior = before.value.modelled !== null ? before.value.modelled.status : observed?.ok === true ? observed.value.current.status : 'unknown';
   const o = abstract.value;
   if (o.outcome === 'unsupported-effect') return refused('effect-mismatch');
   if (o.outcome === 'unknown-effect') return { kind: 'unknown', reasons: [...identity, 'unknown-effect'], request, preOverlay };
@@ -349,7 +349,7 @@ export function verifyTransitionHistoryRecord(input: { readonly record: unknown;
   add('binding:evidence-state', record.m1StateDigest === ctx.m1.state.stateDigest ? 'pass' : 'fail', 'the record is bound to the evidence state of the supplied M1 adapter output');
   const named = canon(record.versions);
   const versions = RECONSTRUCTS.some((r) => named === canon(r));
-  if (!versions && named === canon(EARLIER)) add('binding:versions', 'inconclusive', `the record names the earlier engine (${named ?? ''}), which this verifier does not reconstruct (${canon(RECONSTRUCTS) ?? ''})`);
+  if (!versions && EARLIER.some((r) => named === canon(r))) add('binding:versions', 'inconclusive', `the record names an earlier engine (${named ?? ''}), which this verifier does not reconstruct (${canon(RECONSTRUCTS) ?? ''})`);
   else add('binding:versions', versions ? 'pass' : 'fail', `the record names the versions this verifier reconstructs (${canon(RECONSTRUCTS) ?? ''})`);
 
   // The history.

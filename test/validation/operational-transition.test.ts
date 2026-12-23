@@ -13,6 +13,7 @@ import { listSlots, viewSlot, viewSlotClass } from '../../src/evidence/index.js'
 import { canonicalBytes } from '../../src/foundation/index.js';
 import { OPERATION_CATALOG, OPERATION_CATALOG_VERSION, OPERATION_SOURCES, UNSUPPORTED_OPERATIONS, inParameterDomain } from '../../src/transitions/index.js';
 import { checkOperationClaim, readOperationClaim, type OperationResult } from '../../src/validation/index.js';
+import { assess } from '../evidence/freshness-world.js';
 import { ANON, APP, BOB, BOUNDARY_ARN, DOC, ENV, F, GHOST, M1, OLD, POLICY_ARN, SPECS, W, claimDoc, documented, removeOf, setOf, slotOf, transitionDoc, varOf, type Spec } from './operation-world.js';
 
 const ctx = { environment: ENV, support: W.support, m1: M1 };
@@ -106,6 +107,11 @@ describe('a documented claim', () => {
     // Attach and detach under an incomplete listing: the attachment is observed present.
     expect(undocumented('iam:AttachRolePolicy')).toEqual(['present', true]);
     expect(undocumented('iam:DetachRolePolicy')).toEqual(['present', false]);
+    // Evidence that expired says nothing of the slot now, and evidence nobody assessed says as little.
+    for (const assessment of [assess(M1.state, { defaultMaxAgeSeconds: 1 }), null]) {
+      const r = checkOperationClaim(documented(spec('iam:DetachRolePolicy')), { ...ctx, support: { ...W.support, assessment } });
+      expect(r.ok && r.value.outcome === 'modelled' && [r.value.prior, r.value.undischarged.includes('prior-state-undocumented')]).toEqual(['unknown', true]);
+    }
     // A user without any listing of attachments: unknown prior.
     expect(undocumented('iam:AttachUserPolicy')).toEqual(['unknown', true]);
     expect(undocumented('iam:DetachUserPolicy')).toEqual(['unknown', true]);

@@ -58,9 +58,9 @@ import { EvidenceView } from './evidence-view.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.2.0';
+export const REQUEST_VERIFIER_VERSION = '0.3.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.2.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.4.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.3.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.4.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -488,7 +488,10 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     else statementsOf(documents[x.policy]).forEach((_s, i) => unread.add(nameOf(x.policy, i)));
   };
   reading.unread.forEach(skip);
-  reading.tests.filter((t) => regions.unsplit.includes(t.key) && !fixed.has(t.key)).forEach(skip);
+  // A set operator asks about a list. On a key with one value its result is not documented, also where the value is known.
+  const misread = new Set(reading.tests.filter((t) => t.quantifier !== null && fixed.has(t.key) && all.get(t.key)?.valued === 'single').map((t) => t.key));
+  const open = (key: string): boolean => !fixed.has(key) || misread.has(key);
+  reading.tests.filter((t) => (regions.unsplit.includes(t.key) && !fixed.has(t.key)) || misread.has(t.key)).forEach(skip);
   const never = new Set<string>();
   for (const t of reading.tests) {
     const state = fixed.has(t.key) ? all.get(t.key) : undefined;
@@ -537,7 +540,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split');
     const places = conditions.map((r) => (r.code !== 'condition-not-read' ? undefined : claim.regions?.unread.find((u) => (u.pointer === '' ? 'the whole policy' : u.pointer) === r.subject && claim.policies[u.policy]?.entryId === r.source)));
     const hidden = regions.unread.some((u) => (u.key === null || u.why === NO_SET_OPERATOR || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
-    checks.equal('reasons', !hidden && !places.includes(undefined) && sameSet(split, regions.unsplit.filter((k) => !fixed.has(k))), 'the conclusion lists what it leaves open');
+    checks.equal('reasons', !hidden && !places.includes(undefined) && sameSet(split, regions.unsplit.filter(open)), 'the conclusion lists what it leaves open');
   }
 
   // Every declaration the conclusion rests on is listed, and no other.

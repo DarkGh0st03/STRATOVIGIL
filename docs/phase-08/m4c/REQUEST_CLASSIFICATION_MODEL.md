@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.1` and
-`stratovigil.classification-verification/v0.1`. Classifier 0.2.0, verifier
-0.2.0.
+`stratovigil.classification-verification/v0.1`. Classifier 0.3.0, verifier
+0.3.0.
 
 ## What it answers
 
@@ -93,6 +93,10 @@ Such a condition is not read, also when the request declares the key: the
 reason is `set-operator-missing`. An Allow needs every condition, so there is
 none. A Deny without such a condition still stands.
 
+The opposite case is not read either, from classifier 0.3.0: a set operator on
+a key with one value, also when the value is known (`key-not-split`,
+`valuedness`). AWS advises against it and does not say what it gives.
+
 ## NotPrincipal
 
 AWS documents that a role trust policy
@@ -180,5 +184,5 @@ reasons explain the engine and are no verified finding.
 
 Classifier 0.1.0 with verifier 0.1.0 gave `VALIDATED` in the three situations
 above. Do not rely on a conclusion of those versions: classify the request
-again. The verifier does not know classifier 0.1.0 and answers `INCONCLUSIVE`
-to its claims.
+again. The verifier knows only its own version of the classifier and answers
+`INCONCLUSIVE` to claims of an earlier one.

@@ -106,6 +106,13 @@ describe('R-1: qualified attributions against classes with resolved policies', (
     expect(blocker?.evidence.every((e) => e.endsWith(':no-policy'))).toBe(true);
   });
 
+  it('a NotPrincipal that leaves out the account of the caller is named among the reasons there is no ALLOW', async () => {
+    const codes = async (key: string) => (await conclude(key)).conclusion.blockers.map((b) => b.code);
+    expect(await codes('v0.3/NP-02')).toEqual(expect.arrayContaining(['inherited-deny-possible', 'notprincipal-not-established']));
+    // The caller is denied by name: nothing is open.
+    expect(await codes('v0.3/NP-01')).toEqual([]);
+  });
+
   it('an unknown qualifier is not accepted either', async () => {
     const { conclusion } = await conclude('v0.1/SCP-02', (o) => ({ ...o, implicitDenials: o.implicitDenials.map((d) => `${d}:unexpected`) }));
     expect(conclusion.result).toMatchObject({ conclusion: 'UNKNOWN' });

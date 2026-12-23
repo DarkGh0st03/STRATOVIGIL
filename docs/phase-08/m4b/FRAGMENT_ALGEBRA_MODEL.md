@@ -57,7 +57,7 @@ produces no atom:
 | `ignore-case` | `StringEqualsIgnoreCase`, `StringNotEqualsIgnoreCase` |
 | `binary` | `BinaryEquals` |
 | `unknown-operator` | any other operator, `NullIfExists` |
-| `arn-components` | a wildcard pattern of an `Arn` operator that does not have six colon-delimited components |
+| `arn-components` | a wildcard pattern of an `Arn` operator that does not have six colon-delimited components; from extraction 0.7.0 also an exact value that is no ARN: `arn:` and at least six components |
 | `pattern` | extraction 0.1.0 only: any wildcard pattern; from 0.2.0 patterns are atoms |
 | `policy-variable` | a `${...}` value |
 | `absent-key-undocumented` | `NotIpAddress` without `IfExists` or a set operator: its result on an absent key is not documented |
@@ -130,7 +130,7 @@ Completeness is stated per key and for the request:
 
 | Status | When |
 | --- | --- |
-| `unsupported` | a construct on the key is outside the fragment, the atoms of the key mix families, a known value is not of the family, an ARN pattern tests a key that may take a value of other than six components, or a construct names no key |
+| `unsupported` | a construct on the key is outside the fragment, the atoms of the key mix families, a known value is not of the family, an ARN pattern tests a key that may take a value of other than six components, an exact ARN tests a key that may take a value that is no ARN (from partitions 0.4.0), or a construct names no key |
 | `incomplete` | a budget stops the enumeration (atoms per key, regions per key, keys, automaton states: 4096 for one construction, 8192 kept while one key is split; 10 cells of values of a multivalued key; 256 values of a known set), or the extraction was truncated |
 | `complete` | otherwise |
 

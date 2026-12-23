@@ -25,7 +25,9 @@
  *   for the key (the regions are then not listed, and the result says which
  *   budget);
  * - a key tested by an ARN pattern is `unsupported` (`arn-components`) unless
- *   every state it may take is absent or has six colon-delimited components;
+ *   every state it may take is absent or has six colon-delimited components,
+ *   and one tested by an exact ARN unless every state is absent or an ARN
+ *   (version 0.4.0);
  * - `complete` otherwise.
  * An incomplete or unsupported key is never read as a region that does not
  * exist. Nothing here evaluates a policy or decides a request.
@@ -33,14 +35,16 @@
 import { normalizeKey, type Atom, type AtomExtraction } from './atoms.js';
 import { EVERYTHING, FamilyMismatch, complement, contains, fragmentOf, intersect, isEmpty, pointOf, unionSets, witness, type Fragment, type IntervalFamily, type RequestValue, type ValueSet } from './fragment-algebra.js';
 import { MAX_SET_SIZE, splitSets, type SetRegion, type SetStates, type SetValue } from './multivalued.js';
-import { ARN_DOMAIN, AutomatonBudgetExceeded, hasWildcard } from './string-automata.js';
+import { ARN_DOMAIN, AutomatonBudgetExceeded, globAutomaton, hasWildcard } from './string-automata.js';
 
-export const PARTITION_VERSION = '0.3.0';
+export const PARTITION_VERSION = '0.4.0';
 
 /** The states of all automata kept while one key is split: a bound on the work, since each automaton has its own. */
 export const KEY_AUTOMATON_STATE_BUDGET = 8192;
 
 /** The present values of six colon-delimited components, and absence: the states ARN patterns are documented for. */
+/** Absent, or a text that is an ARN: `arn:` and at least six components, the last of which may hold colons. */
+const ARN_TEXTS: Fragment = Object.freeze({ absent: true, present: Object.freeze({ kind: 'automaton', automaton: globAutomaton('arn:*:*:*:*:*') }) });
 const ARN_STATES: Fragment = Object.freeze({ absent: true, present: Object.freeze({ kind: 'automaton', automaton: ARN_DOMAIN }) });
 
 export type KeyClassification = 'D' | 'A' | 'V' | 'U';
@@ -118,7 +122,10 @@ function statesOf(ctx: SingleKeyContext, family: 'string' | IntervalFamily): Fra
   }
 }
 
-const isArnPattern = (a: Atom): boolean => a.base.startsWith('Arn') && a.values.some(hasWildcard);
+const isArnAtom = (a: Atom): boolean => a.base.startsWith('Arn');
+/** Whether some state is one the ARN atoms of the key say nothing of: six components for a pattern, an ARN for an exact value. */
+const outsideArns = (atoms: readonly Atom[], states: Fragment): boolean =>
+  (atoms.some((a) => isArnAtom(a) && a.values.some(hasWildcard)) && !isEmpty(intersect(states, complement(ARN_STATES)))) || (atoms.some((a) => isArnAtom(a) && !a.values.some(hasWildcard)) && !isEmpty(intersect(states, complement(ARN_TEXTS))));
 
 /** The states of a multivalued key; null when a known value is not of the family of the atoms. */
 function setStatesOf(ctx: MultiKeyContext, family: 'string' | IntervalFamily): SetStates | null {
@@ -143,7 +150,7 @@ function partitionMultiKey(key: string, atoms: readonly Atom[], ctx: MultiKeyCon
   try {
     const states = setStatesOf(ctx, family);
     if (states === null) return { ...base, status: 'unsupported', reasons: ['value-not-of-family'] };
-    if (atoms.some(isArnPattern) && !isEmpty(intersect({ absent: false, present: states.elements }, complement(ARN_STATES)))) return { ...base, status: 'unsupported', reasons: ['arn-components'] };
+    if (outsideArns(atoms, { absent: false, present: states.elements })) return { ...base, status: 'unsupported', reasons: ['arn-components'] };
     const split = splitSets(atoms, states, family, ctx.classification === 'A', limits.maxRegionsPerKey, KEY_AUTOMATON_STATE_BUDGET);
     return split.status === 'complete' ? { ...base, ...split, valued: 'multi' } : { ...base, ...split };
   } catch (e) {
@@ -166,7 +173,7 @@ function partitionKey(key: string, atoms: readonly Atom[], ctx: KeyContext, limi
   let cells: { fragment: Fragment; provenance: boolean[] }[] = [{ fragment: states, provenance: [] }];
   try {
     const fragments = atoms.map(fragmentOf);
-    if (atoms.some(isArnPattern) && !isEmpty(intersect(states, complement(ARN_STATES)))) return { ...base, status: 'unsupported', reasons: ['arn-components'] };
+    if (outsideArns(atoms, states)) return { ...base, status: 'unsupported', reasons: ['arn-components'] };
     let built = 0;
     for (const f of fragments) {
       const next: { fragment: Fragment; provenance: boolean[] }[] = [];

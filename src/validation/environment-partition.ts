@@ -227,6 +227,9 @@ function domainOf(domain: VariableDomain, atoms: readonly Atom[]): { readonly fr
   return { fragment: { absent, present }, assumptions: [domain.completeness.assumptionId] };
 }
 
+/** Begins the assumption that a value declared from evidence is what the cited records mean; the variable follows. */
+export const EVIDENCE_CORRESPONDENCE = 'evidence-correspondence';
+
 function contextOf(r: SubjectReading, atoms: readonly Atom[]): Read {
   const v = r.variable;
   const declaration = v?.declaration;
@@ -237,7 +240,9 @@ function contextOf(r: SubjectReading, atoms: readonly Atom[]): Read {
       if (r.value === null) return unknown('value-form');
       const text = r.value.kind === 'absent' ? null : textOf(r.value.value);
       if (r.value.kind === 'value' && text === null) return unknown('value-form');
-      const assumed = declaration?.justification?.kind === 'declared-assumption' ? [declaration.justification.assumptionId] : [];
+      const why = declaration?.justification;
+      // That the value follows from the cited records is declared and not checked: it is an assumption like any other.
+      const assumed = why?.kind === 'declared-assumption' ? [why.assumptionId] : why?.kind === 'evidence' ? [`${EVIDENCE_CORRESPONDENCE}:${v?.variableId ?? ''}`] : [];
       // A condition may stand at an earlier request of a shared instance: every one with this value is named.
       const conditions = r.status === 'conditioned' ? (v?.conditions ?? []).map((c) => c.assumptionId) : [];
       return { ctx: { classification: 'D', state: text === null ? { kind: 'absent' } : { kind: 'value', value: text } }, reason: null, assumptions: [...new Set([...assumed, ...conditions])].sort() };

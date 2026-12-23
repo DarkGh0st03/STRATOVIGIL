@@ -17,7 +17,7 @@
  * Exact within the declared grid of the profile, and bounded: past a bound
  * the answer is that there is none. Pure.
  */
-import { componentsOf, readPoint, type ConditionTest, type PatternUnit, type Point, type TestType } from './condition-reading.js';
+import { componentsOf, isArn, readPoint, type ConditionTest, type PatternUnit, type Point, type TestType } from './condition-reading.js';
 
 export const TRUTH_LIMITS = Object.freeze({
   /** Distinct residuals of the patterns of one key. */
@@ -100,6 +100,7 @@ export function valueHolds(t: ConditionTest, value: string): boolean | null {
   if (t.type === 'presence') return !t.wantsAbsent;
   if (t.type === 'text') {
     if (t.sixComponents && componentsOf(value) !== 6) return null;
+    if (t.anArn && !isArn(value)) return null;
     return t.patterns.some((p) => matches(p, value)) !== t.negated;
   }
   const p = readPoint(t.type, value);
@@ -217,7 +218,7 @@ export function presentVectors(tests: readonly ConditionTest[], values: 'any' | 
     }
     return { ok: true, vectors };
   }
-  if (tests.some((t) => t.sixComponents)) return { ok: false, why: 'arn-components' };
+  if (tests.some((t) => t.sixComponents || t.anArn)) return { ok: false, why: 'arn-components' };
   if (type === null || type === 'text' || type === 'presence') {
     const vectors = textVectors(tests);
     return vectors === null ? { ok: false, why: 'bound' } : { ok: true, vectors };

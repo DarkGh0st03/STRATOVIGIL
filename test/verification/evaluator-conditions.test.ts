@@ -87,7 +87,14 @@ describe('every difference between the evaluator and the reading of conditions i
       const requests: Requested[] = [undefined, ...(sets ? [[], ...group.request.map((r) => [r]), ...group.request.slice(1).map((r, i) => [group.request[i] ?? '', r])] : group.request)];
       for (const requested of requests) {
         const mine = requested === undefined ? absentHolds(test) : typeof requested === 'string' ? valueHolds(test, requested) : setHolds(test, requested);
-        if (mine === null) continue;
+        if (mine === null) {
+          // The reading gives no answer about a text that is no ARN. The evaluator does, so it must not be asked.
+          if (name === 'arns' && [requested ?? []].flat().some((v) => !v.startsWith('arn:'))) {
+            differing.add(operator);
+            if (!refused(document, requested)) unguarded.push(JSON.stringify([operator, value, requested, mine]));
+          }
+          continue;
+        }
         if (mine === evaluator(document, requested)) agreed += 1;
         else {
           differing.add(operator);

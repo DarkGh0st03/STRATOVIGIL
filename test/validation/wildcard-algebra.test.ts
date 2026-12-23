@@ -276,8 +276,29 @@ describe('partitions of keys tested by patterns', () => {
     expect(status({ classification: 'V', domain: values(good, 'arn:aws:iam::1:role/y') })).toBe('complete');
     expect(status({ classification: 'A', domain: values(good, long) })).toEqual(['arn-components']);
     expect(status({ classification: 'V', domain: { absent: true, present: like('arn:aws:iam::1:*').present } })).toEqual(['arn-components']);
-    // Without a wildcard nothing changed: an exact match over any state.
-    expect(partitionRequest([policy({ ArnLike: { k: good } })], {}).keys[0]?.status).toBe('complete');
+  });
+
+  it('are unsupported for an exact ARN unless every state is an ARN or absent', () => {
+    const arn = 'arn:aws:iam::1:role/x';
+    const long = 'arn:aws:logs:r:1:log-group:g';
+    for (const operator of ['ArnEquals', 'ArnNotEquals', 'ArnLike', 'ArnNotLike']) {
+      const status = (k: KeyContext, v = arn) => {
+        const r = partitionRequest([policy({ [operator]: { k: v } })], { k }).keys[0];
+        return r?.status === 'unsupported' ? r.reasons : r?.status;
+      };
+      const known = (value: string): KeyContext => ({ classification: 'D', state: { kind: 'value', value } });
+      expect(status({ classification: 'U' })).toEqual(['arn-components']);
+      expect(status(known('plain'))).toEqual(['arn-components']);
+      expect(status(known('a:b:c:d:e:f'))).toEqual(['arn-components']);
+      expect(status(known('arn:aws:iam::1'))).toEqual(['arn-components']);
+      // Text equality needs no component: the last one of an ARN may hold colons.
+      expect(status(known(long))).toBe('complete');
+      expect(status(known(long), long)).toBe('complete');
+      expect(status({ classification: 'D', state: { kind: 'absent' } })).toBe('complete');
+      expect(status({ classification: 'V', domain: values(arn, long) })).toBe('complete');
+      expect(status({ classification: 'V', domain: values(arn, 'plain') })).toEqual(['arn-components']);
+      expect(status(known(arn), 'plain')).toEqual(['arn-components']);
+    }
     expect(DEFAULT_PARTITION_LIMITS.maxRegionsPerKey).toBe(256);
   });
 });
