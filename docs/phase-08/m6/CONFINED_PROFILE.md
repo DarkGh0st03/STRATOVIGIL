@@ -1,0 +1,128 @@
+# Confined profile
+
+Status: first part, for the commands `ingest`, `validate`, `verify`, `inspect`
+and `access-review`. It is a separate entry point,
+`node dist/application/confinement/main.js`; the native commands are unchanged
+and stay limited to controlled synthetic input. Verified on Linux with Docker
+Engine 29. **Docker Desktop has not been tried.**
+
+## What runs
+
+A wrapper on the host starts one container for one command and waits for its
+end. The sequence is fixed:
+
+1. Every input is copied into a directory made for the run. Links, special
+   files, repositories, label files, a home directory and the source tree are
+   refused. A workspace is accepted only when each file has the content its name
+   says.
+2. The container is created with every setting written out, from a local image
+   named by its id. The image must carry the digest of the product build that
+   runs the wrapper.
+3. The engine is asked what it will apply. The answer is compared with the
+   profile, setting by setting. Every setting the profile does not name must be
+   empty. **Any difference, also in a setting this build does not know, ends the
+   run before it starts.**
+4. The container runs. The wrapper stops it at the time limit, when the
+   workspace or an output stream passes its bound, or when it is interrupted.
+5. The engine is asked again. The settings must be the same, and the end must be
+   an ordinary exit.
+6. What the command wrote is read after the container has ended. Each file must
+   belong to a workspace and have the content its name says, no given file may be
+   missing, and the one published run must be complete. Only then does the new
+   workspace appear.
+7. The record is written on the host, in a directory no container sees.
+
+No option skips a step. Without an engine nothing runs, and no native run takes
+its place.
+
+## Settings
+
+| Setting | Value |
+| --- | --- |
+| network | none; only the loopback interface |
+| root file system | read-only |
+| user | the caller, or 10001 where the caller is root or the host has no user ids; never root |
+| capabilities, privileges | none; `no-new-privileges`; the engine's built-in seccomp filter |
+| namespaces | own processes, own cgroup view, no shared memory |
+| `/tmp` | 64 MB in memory, no program can be started from it |
+| memory, swap | 1 GB, none |
+| CPUs, processes | 2, 128 |
+| time | 300 s, by the wrapper; 600 s of CPU time for each process, by the kernel |
+| standard output and error | 16 MB each |
+| added to the workspace | 512 MB and 50 000 files |
+| environment | `PATH` and `NODE_VERSION` of the image, `HOME=/tmp`, `STRATOVIGIL_PROFILE` and `STRATOVIGIL_IMAGE` with the names of the profile and the image; what a process says from them is a statement, not evidence |
+| mounts | the copied inputs at `/in`, read-only; the new workspace at `/workspace` |
+
+## Results
+
+| Exit code | Meaning |
+| --- | --- |
+| that of the command | the command ended by itself |
+| 64 | wrong arguments |
+| 65 | an input cannot be given to a run (or the command rejected it) |
+| 69 | the profile could not be applied; nothing was started |
+| 74 | the results could not be written (or the command reported a store error) |
+| 75 | stopped by a bound, or ended abnormally |
+
+None of them is a verdict. A stopped run leaves no workspace and prints none of
+the output of the command, so it cannot be mistaken for a rejection. The record
+of such a run names the ending: `timeout`, `out-of-memory`, `output-limit`,
+`interrupted`, `killed` or `unusable-output`.
+
+The record (`stratovigil.confinement-record/v0.1`) holds the profile and its
+digest, the image, the settings the engine reported and their digest, the
+engine, the digests of the inputs, the published run, the ending and the time. A
+refusal has a schema of its own and lists the differences. The file name is the
+digest of its content.
+
+Confinement is not part of a semantic digest. A confined and a native run of the
+same input give the same one; the proof checks this for the four T1 scenarios.
+
+## Image
+
+One Dockerfile with one base image, pinned by digest. The build context is
+filled by a script with the compiled product, the production packages that the
+lockfile names, and the licence files. No test, fixture, history or development
+package is in it. The build itself runs no command and has no network.
+Afterwards the files are read back from the image and compared with the context.
+
+Two builds of the same commit have the same content list and different image ids.
+The package list covers the npm packages. The packages of the base image are
+identified by its digest only; their licences and vulnerabilities have not been
+reviewed.
+
+## Proof
+
+`tools/confined/prove.mjs` runs on a real engine; it is not part of `npm test`,
+which covers the comparison, the endings and the handling of files with an
+engine that starts nothing.
+
+| Part | What is shown |
+| --- | --- |
+| refusals | 34 changed settings, one at a time, a missing image and an image of another build: nothing starts |
+| isolation | no name, no outside address, no metadata service and no listener on the host is reached, while the host reaches that listener; inputs, root and application cannot be written; a label file next to the mounted directories is not found; no variable of the caller arrives |
+| bounds | memory, time, CPU time, processes, workspace size, number of files, output, `/tmp`, interruption |
+| failure of the wrapper | the container of a killed wrapper is named by the next run and not used |
+| equality | same digests and same exposed result as native runs |
+
+## Limits
+
+- **`validate` and `verify` get a private copy of the workspace, writable for
+  them.** The original is never mounted, and a missing or altered file makes the
+  run unusable, but inside the container the input is not read-only. That needs a
+  store that reads one directory and writes another, which does not exist yet.
+- The record is not signed. Whoever can write to the host can forge it.
+- An administrator of the host, a compromised engine and an escape through the
+  kernel are outside the guarantee.
+- The bound on the workspace is measured five times a second. A process can pass
+  it for a moment, and a bind mount has no quota.
+- When the wrapper is killed, only the CPU time stays bounded. A container that
+  waits stays until someone removes it.
+- The heap bound of the evaluator worker is not exact. With one pattern of
+  allocation Node.js 26.14.0 did not stop a worker at its bound; the memory limit
+  of the container did. Without the profile only the deadline of the evaluator is
+  left in such a case.
+- The limits were set from small synthetic inputs. The peak memory of a run is
+  not in the record.
+- On an engine that adds variables to every container, for example through a proxy
+  setting of the client, the run is refused.
