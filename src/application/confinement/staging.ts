@@ -19,8 +19,12 @@ export class StagingError extends Error {
 
 const MAX_INPUT_FILES = 100_000;
 const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
-/** Repositories and label material have no place in a run, whatever the command. */
-const REFUSED_NAMES = /^\.git$|(?:^|\.)labels\.json$|\.holdout\.|^holdout$/i;
+/**
+ * Repositories and label material have no place in a run, whatever the command.
+ * The directory of the holdout is named `holdout`; every name in which a word
+ * begins with it is refused too.
+ */
+const REFUSED_NAMES = /^\.git$|(?:^|\.)labels\.json$|(?:^|[^a-z0-9])holdout/i;
 /** A name refused anywhere in a path is refused for all that lies below it. */
 const refusedPart = (file: string): string | undefined => path.resolve(file).split(path.sep).find((part) => REFUSED_NAMES.test(part));
 /** The only files of a workspace: objects and manifests, each named by the digest of its bytes. */
@@ -226,17 +230,25 @@ export async function withinBounds(directory: string, bounds: Bounds): Promise<b
 const DISK_MARGIN_BYTES = 256 * 1024 * 1024;
 
 /**
- * Measures a workspace during a run: its files against `bounds`, and the free
- * space of its disk, because a file that was deleted while open still grows
- * and has no name.
+ * Measures a workspace during a run: its files against `bounds`, and what its
+ * disk lost, because a file that was deleted while open still grows and has no
+ * name. Only the losses from one measure to the next are added up, so space
+ * that another program frees later or earlier hides nothing.
  */
-export async function watchWorkspace(directory: string, bounds: Bounds, addedBytes: number): Promise<() => Promise<boolean>> {
-  const free = async (): Promise<number> => {
-    const disk = await statfs(directory);
-    return disk.bavail * disk.bsize;
+export async function watchWorkspace(directory: string, bounds: Bounds, addedBytes: number, free = freeSpace): Promise<() => Promise<boolean>> {
+  let last = await free(directory);
+  let lost = 0;
+  return async () => {
+    const now = await free(directory);
+    lost += Math.max(0, last - now);
+    last = now;
+    return lost <= addedBytes + DISK_MARGIN_BYTES && (await withinBounds(directory, bounds));
   };
-  const before = await free();
-  return async () => (await withinBounds(directory, bounds)) && before - (await free()) <= addedBytes + DISK_MARGIN_BYTES;
+}
+
+async function freeSpace(directory: string): Promise<number> {
+  const disk = await statfs(directory);
+  return disk.bavail * disk.bsize;
 }
 
 export interface CollectedWorkspace {

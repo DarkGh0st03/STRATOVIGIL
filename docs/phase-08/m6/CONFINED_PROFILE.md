@@ -13,7 +13,8 @@ end. The sequence is fixed:
 
 1. Every input is copied into a directory made for the run. Links, special
    files, repositories, label files, a home directory and the source tree are
-   refused. So is everything named `holdout` or `.git` and everything below a
+   refused. So is `.git`, every name with a word that begins with `holdout`
+   (the directory of the holdout is named `holdout`), and everything below a
    directory with such a name, wherever a link to it is. A workspace is accepted
    only when each file has the content its name says. Records and results may
    not go into an input.
@@ -155,9 +156,10 @@ command that cannot write a file ends with exit code 1 and no result.
 - The bound on the workspace is measured five times a second. A process can pass
   it for a moment, and a bind mount has no quota. A file that is deleted while
   open has no name to be counted by, so the wrapper also watches the free space
-  of the disk: a run is stopped when the disk has lost 256 MB more than the
-  bound. Until then such a file is not noticed, and a run can be stopped because
-  another program fills the disk.
+  of the disk and adds up what it loses from one measure to the next: a run is
+  stopped at 256 MB more than the bound. Until then such a file is not noticed.
+  It is not noticed either while another program frees space as fast as the file
+  grows, and a run can be stopped because another program fills the disk.
 - The wrapper trusts `image.json`. Whoever can change that file can name another
   image with the right label.
 - When the wrapper is killed, only the CPU time stays bounded. A container that

@@ -3,6 +3,7 @@
  * The confined commands with an engine that runs the real product commands in
  * this process, on the directories the container would see.
  */
+import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -176,7 +177,7 @@ describe('a run that gives no result', () => {
     runtime.start = () => Promise.reject(new Error('connection lost'));
     const outcome = await confined(INGEST, { runtime });
     expect(outcome.code).toBe(75);
-    expect(outcome.report).toMatchObject({ ending: 'lost' });
+    expect(outcome.report).toMatchObject({ ending: 'lost', record: expect.stringMatching(/[0-9a-f]{64}\.json$/) as string });
     expect(outcome.records).toEqual([expect.objectContaining({ schema: 'stratovigil.confinement-record/v0.1', ending: 'lost', effective: null, outputs: null })]);
     nothing(outcome);
   });
@@ -260,6 +261,8 @@ describe('inputs that are not given to a run', () => {
     ['a directory named holdout', () => ['ingest', '--fixture', placed('holdout'), '--config', CONFIG]],
     ['a directory below one named Holdout', () => ['ingest', '--fixture', placed('Holdout/a/b'), '--config', CONFIG]],
     ['a repository itself', () => ['ingest', '--fixture', placed('.git'), '--config', CONFIG]],
+    ...['holdout.json', 'holdout-v1.json', 'my-holdout.json', 'Holdout_2026'].map((name): [string, () => string[]] => [`a file named ${name}`, () => fixtureWith((d) => { writeFileSync(path.join(d, name), '{}'); })]),
+    ['a directory below holdout-2026', () => ['ingest', '--fixture', placed('holdout-2026/a'), '--config', CONFIG]],
     ['a link to a directory below holdout', () => { const link = scratch.fresh('link'); symlinkSync(placed('holdout/x'), link); return ['ingest', '--fixture', path.join(link, 'in'), '--config', CONFIG]; }],
     ['a link named holdout to an ordinary directory', () => { const at = placed('plain'); const link = path.join(path.dirname(at), 'holdout'); symlinkSync(at, link); return ['ingest', '--fixture', path.join(link, 'in'), '--config', CONFIG]; }],
     ['a file below holdout', () => ['ingest', '--fixture', FIXTURE, '--config', path.join(placed('holdout'), 'bundle.json')]],
@@ -361,6 +364,20 @@ describe('the measure of a workspace', () => {
     expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe(false);
   });
 
+  it.each<[string, readonly number[], readonly boolean[]]>([
+    ['the bound and 256 MiB, and no more', [5000, 5000 - 1000 - 256, 5000 - 1000 - 257], [true, false]],
+    ['losses that another program hides by freeing space', [5000, 4300, 6000, 5300], [true, true, false]],
+    ['a loss once', [5000, 4000, 4000, 4000], [true, true, true]],
+    ['nothing when space is only freed', [5000, 6000, 9000, 9000], [true, true, true]],
+  ])('adds up %s', async (_name, free, expected) => {
+    const directory = scratch.fresh('measured');
+    mkdirSync(directory);
+    const MiB = 1024 * 1024;
+    const values = [...free];
+    const within = await watchWorkspace(directory, wide, 1000 * MiB, () => Promise.resolve((values.shift() ?? 0) * MiB));
+    for (const answer of expected) expect(await within()).toBe(answer);
+  });
+
   it('is asked during a run', async () => {
     const outcome = await confined(INGEST, { limits: { outputBytes: 2000, wallMs: 5000 }, behaviour: async (s) => { await product(s); return new Promise(() => undefined); } });
     expect(outcome.report).toMatchObject({ ending: 'output-limit' });
@@ -375,6 +392,16 @@ describe('text for a terminal', () => {
     expect(visible(text)).toMatch(/^[\n\u0020-\u007e\u00e8\u6f22\u{1f600}]*$/u);
     expect(JSON.parse(visible(text))).toEqual(value);
     expect(visible('a\r\nb\u001b')).toBe('a\\u000d\nb\\u001b');
+  });
+});
+
+describe('the command line', () => {
+  it('prints no character that directs a terminal, also in a message', () => {
+    const main = path.join(ROOT, 'dist', 'application', 'confinement', 'main.js');
+    const { status, stdout, stderr } = spawnSync(process.execPath, [main, '--image', scratch.fresh('no\u009b2J\u202eimage.json'), '--records', scratch.fresh('records'), '--new-workspace', scratch.fresh('new'), ...INGEST], { encoding: 'utf8' });
+    expect([status, stdout]).toEqual([65, '']);
+    expect(stderr).toContain('no\\u009b2J\\u202eimage.json');
+    expect(stderr).not.toMatch(/[\u009b\u202e]/);
   });
 });
 
