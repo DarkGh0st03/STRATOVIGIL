@@ -5,16 +5,17 @@
  * for reading only. Neither command evaluates or verifies anything: a
  * verification counts when its record is named and bound.
  */
-import { FsArtifactStore, writeNewFile } from '../adapters/index.js';
+import { writeNewFile } from '../adapters/index.js';
 import type { BuildIdentity, ResultView } from '../domain/index.js';
 import { sha256Hex } from '../foundation/index.js';
 import { renderHtml, renderJson, renderText, reportDocument, stepDocument } from '../reporting/index.js';
 import { CommandFailure, fail } from './path-common.js';
 import { resultView } from './result-view.js';
 import type { CommandOutcome } from './validate.js';
+import { directoriesOf, openWorkspace, type WorkspaceLocation } from './workspace.js';
 
 export interface ViewedRunOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   readonly run: string;
   readonly verification: string | null;
   /** Test seam: the running build. */
@@ -35,12 +36,9 @@ export type ExplainOutcome = { readonly kind: 'text'; readonly text: string } | 
 
 async function withView<T>(options: ViewedRunOptions, work: (view: ResultView) => Promise<T> | T): Promise<T | Exclude<CommandOutcome, { readonly kind: 'published' }>> {
   try {
-    let store: FsArtifactStore;
-    try {
-      store = await FsArtifactStore.openReadOnly(options.workspace);
-    } catch {
-      return { kind: 'store-error', stage: 'workspace', issues: [{ code: 'not-a-workspace', message: 'the workspace cannot be opened for reading' }] };
-    }
+    const opened = await openWorkspace(options.workspace, 'read');
+    if (!opened.ok) return opened.outcome;
+    const { store } = opened;
     try {
       return await work(await resultView({ store, run: options.run, verification: options.verification, ...(options.build === undefined ? {} : { build: options.build }) }));
     } finally {
@@ -57,7 +55,7 @@ const RENDERERS: Readonly<Record<ReportFormat, (view: ResultView) => Uint8Array>
 export function report(options: ReportOptions): Promise<CommandOutcome> {
   return withView<CommandOutcome>(options, async (view) => {
     const bytes = RENDERERS[options.format](view);
-    const written = await writeNewFile(options.output, bytes, options.workspace);
+    const written = await writeNewFile(options.output, bytes, directoriesOf(options.workspace));
     if (!written.ok) return fail(written.code === 'io' ? 'store-error' : 'input-error', 'output', { code: written.code, message: written.message });
     const { outcome } = view;
     return {

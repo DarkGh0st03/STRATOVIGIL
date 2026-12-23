@@ -97,7 +97,7 @@ describe('report', () => {
     mkdirSync(beside);
     expect(await attempt(path.join(beside, 'report.json'))).toBe('published');
     expect(statSync(path.join(beside, 'report.json')).mode & 0o077).toBe(0);
-    expect(await writeNewFile(place('x.json'), new Uint8Array(1), place('no-such-place'))).toMatchObject({ ok: false, code: 'io' });
+    expect(await writeNewFile(place('x.json'), new Uint8Array(1), [place('no-such-place')])).toMatchObject({ ok: false, code: 'io' });
   });
 
   it('without a record that counts is written like any other, and says why', async () => {

@@ -47,3 +47,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **View of a stored run (M5):** `result-view.ts`, `resultView` (one bounded document from a validate or classify run and, when it counts for that run and this build, the record of its verification), with `path-record-binding.ts` and `classification-record-binding.ts`. Reads only; neither the engine nor an evaluator is reachable. See `docs/phase-08/m5/RESULT_VIEW_MODEL.md`.
 
 **Reports (M5):** `report.ts`, `report` (one new file outside the workspace) and `explain` (text), both from that view and with the store open for reading only. See `docs/phase-08/m5/REPORT_FORMATS.md`.
+
+**Separate inputs and outputs (M6):** `workspace.ts`, `openWorkspace` (one workspace, or bases with an output), `operation-record.ts`, `recorded` (the start and the end of a command that publishes), `declared-confinement.ts`. See `docs/phase-08/m6/STORE_LAYERS.md`.

@@ -15,6 +15,10 @@
  * write fails as an integrity error. The run manifest is published the same
  * way, last, and only after every object it references has been verified.
  * A run whose manifest was never published is not listed and cannot be read.
+ *
+ * A store may rest on others that are only read (`openLayered`). It looks in
+ * its own directory first and then in theirs, in the given order, and writes
+ * only in its own. See docs/phase-08/m6/STORE_LAYERS.md.
  */
 import { randomBytes } from 'node:crypto';
 import { link, mkdir, open, readdir, realpath, stat, unlink } from 'node:fs/promises';
@@ -35,7 +39,7 @@ import {
   type ArtifactRef,
 } from '../domain/index.js';
 import type { ArtifactStore, PublishedRun, StoreError, StoreResult } from '../ports/index.js';
-import { boundedRead, confine, describeError, errorCode, withRetry } from './fs-common.js';
+import { boundedRead, confine, describeError, errorCode, isInside, realPlace, withRetry } from './fs-common.js';
 
 const MANIFEST_LIMITS: JsonLimits = Object.freeze({
   maxBytes: 4 * 1024 * 1024,
@@ -68,6 +72,18 @@ function succeeded<T>(value: T): StoreResult<T> {
 
 export interface FsArtifactStoreOptions {
   readonly maxObjectBytes?: number;
+  /** New files that one instance writes, over objects and manifests. */
+  readonly maxWrittenFiles?: number;
+  readonly maxWrittenBytes?: number;
+}
+/** What one instance, and so one command, may write. Past it nothing is published. */
+export const WRITE_BOUNDS = Object.freeze({ maxWrittenFiles: 100_000, maxWrittenBytes: 2 * 1024 * 1024 * 1024 });
+
+export interface StoreLayers {
+  /** Existing stores that are only read, in the order in which they are searched. */
+  readonly bases: readonly string[];
+  /** Where new files go. Null: nothing can be written. */
+  readonly output: string | null;
 }
 
 export class FsArtifactStore implements ArtifactStore {
@@ -76,15 +92,24 @@ export class FsArtifactStore implements ArtifactStore {
   private readonly ownedTemps = new Set<string>();
 
   private readonly writable: boolean;
+  private readonly bases: readonly FsArtifactStore[];
+  private readonly bounds: { readonly maxWrittenFiles: number; readonly maxWrittenBytes: number };
+  private readonly written = { files: 0, bytes: 0 };
 
-  private constructor(root: string, maxObjectBytes: number, writable: boolean) {
+  private constructor(root: string, options: FsArtifactStoreOptions, writable: boolean, bases: readonly FsArtifactStore[] = []) {
     this.root = root;
-    this.maxObjectBytes = maxObjectBytes;
+    this.maxObjectBytes = options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES;
+    this.bounds = { maxWrittenFiles: options.maxWrittenFiles ?? WRITE_BOUNDS.maxWrittenFiles, maxWrittenBytes: options.maxWrittenBytes ?? WRITE_BOUNDS.maxWrittenBytes };
     this.writable = writable;
+    this.bases = bases;
   }
 
   /** Opens (creating if needed) a store rooted at `workspace`. */
-  static async open(workspace: string, options: FsArtifactStoreOptions = {}): Promise<FsArtifactStore> {
+  static open(workspace: string, options: FsArtifactStoreOptions = {}): Promise<FsArtifactStore> {
+    return FsArtifactStore.create(workspace, options, []);
+  }
+
+  private static async create(workspace: string, options: FsArtifactStoreOptions, bases: readonly FsArtifactStore[]): Promise<FsArtifactStore> {
     await mkdir(workspace, { recursive: true });
     const root = await realpath(workspace);
     for (const dir of [['objects', 'raw', 'sha256'], ['objects', 'canonical', 'sha256'], ['runs'], ['tmp']]) {
@@ -94,7 +119,7 @@ export class FsArtifactStore implements ArtifactStore {
       }
       await mkdir(path.join(root, ...dir), { recursive: true });
     }
-    return new FsArtifactStore(root, options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES, true);
+    return new FsArtifactStore(root, options, true, bases);
   }
 
   /** Opens an existing store for reading: nothing is created, and every write is refused. */
@@ -105,7 +130,22 @@ export class FsArtifactStore implements ArtifactStore {
       if (!checked.ok) throw new Error(`store layout refused: ${checked.message}`);
       if (!(await stat(checked.path).then((i) => i.isDirectory(), () => false))) throw new Error(`not a workspace: no directory ${dir.join('/')}`);
     }
-    return new FsArtifactStore(root, options.maxObjectBytes ?? MAX_STORED_OBJECT_BYTES, false);
+    return new FsArtifactStore(root, options, false);
+  }
+
+  /**
+   * Opens existing stores for reading and one more for writing. The output and
+   * a base may not hold one another: a base is never changed.
+   */
+  static async openLayered(layers: StoreLayers, options: FsArtifactStoreOptions = {}): Promise<FsArtifactStore> {
+    const bases: FsArtifactStore[] = [];
+    for (const base of layers.bases) bases.push(await FsArtifactStore.openReadOnly(base, options));
+    const [first, ...others] = bases;
+    if (first === undefined) throw new Error('no base is named');
+    if (layers.output === null) return new FsArtifactStore(first.root, options, false, others);
+    const place = await realPlace(layers.output);
+    if (bases.some((b) => isInside(b.root, place) || isInside(place, b.root))) throw new Error('the output and a base hold one another');
+    return FsArtifactStore.create(layers.output, options, bases);
   }
 
   get rootPath(): string {
@@ -118,6 +158,13 @@ export class FsArtifactStore implements ArtifactStore {
 
   private async writeOnce(segments: readonly string[], bytes: Uint8Array, digest: string): Promise<StoreResult<true>> {
     if (!this.writable) return failed('io', 'the store is open for reading only');
+    for (const base of this.bases) {
+      // What a base has is not written again; it has to be intact to count.
+      const held = await base.readOwn(segments, bytes.byteLength, digest);
+      if (held.ok) return succeeded(true);
+      if (held.error.code !== 'missing') return failed(held.error.code, `object of a base is not intact: ${held.error.message}`);
+    }
+    if (this.written.files >= this.bounds.maxWrittenFiles || this.written.bytes + bytes.byteLength > this.bounds.maxWrittenBytes) return failed('output-bound', 'the command has written as much as one command may');
     const parent = await confine(this.root, segments.slice(0, -1), false);
     if (!parent.ok) return failed('path-escape', parent.message);
     try {
@@ -140,12 +187,14 @@ export class FsArtifactStore implements ArtifactStore {
       }
       try {
         await withRetry(() => link(temp, target.path));
+        this.written.files += 1;
+        this.written.bytes += bytes.byteLength;
       } catch (error) {
         if (errorCode(error) !== 'EEXIST') {
           return failed('io', `publishing ${segments.join('/')}: ${describeError(error)}`);
         }
         // Already published (repeated or concurrent write): it must be intact.
-        const existing = await this.readVerified(segments, bytes.byteLength, digest);
+        const existing = await this.readOwn(segments, bytes.byteLength, digest);
         if (!existing.ok) {
           return failed(existing.error.code, `existing object is not intact and was not overwritten: ${existing.error.message}`);
         }
@@ -169,7 +218,16 @@ export class FsArtifactStore implements ArtifactStore {
     this.ownedTemps.delete(temp);
   }
 
+  /** From the first layer that has the name. One that has it damaged ends the search. */
   private async readVerified(segments: readonly string[], size: number, digest: string): Promise<StoreResult<Uint8Array>> {
+    for (const layer of [this, ...this.bases]) {
+      const found = await layer.readOwn(segments, size, digest);
+      if (found.ok || found.error.code !== 'missing') return found;
+    }
+    return failed('missing', 'no such file');
+  }
+
+  private async readOwn(segments: readonly string[], size: number, digest: string): Promise<StoreResult<Uint8Array>> {
     if (size > this.maxObjectBytes) {
       return failed('too-large', `object of ${String(size)} bytes exceeds the read bound`);
     }
@@ -268,8 +326,7 @@ export class FsArtifactStore implements ArtifactStore {
     return written.ok ? succeeded({ runId, manifest }) : written;
   }
 
-  async readRun(runId: string): Promise<StoreResult<PublishedRun>> {
-    if (!isSha256Hex(runId)) return failed('invalid-ref', 'malformed run id');
+  private async readOwnManifest(runId: string): Promise<StoreResult<Uint8Array>> {
     const located = await confine(this.root, ['runs', `${runId}.json`], true);
     if (!located.ok) return failed(located.reason === 'missing' ? 'missing' : located.reason, located.message);
     let read;
@@ -280,7 +337,20 @@ export class FsArtifactStore implements ArtifactStore {
     }
     if (read.state !== 'read') return failed('io', `run manifest unreadable (${read.state})`);
     if (sha256Hex(read.bytes) !== runId) return failed('integrity-mismatch', 'run manifest bytes do not match the run id');
-    const decoded = decodeJson(read.bytes, MANIFEST_LIMITS);
+    return succeeded(read.bytes);
+  }
+
+  async readRun(runId: string): Promise<StoreResult<PublishedRun>> {
+    if (!isSha256Hex(runId)) return failed('invalid-ref', 'malformed run id');
+    // Every layer is asked: a run that one has intact and another damaged is an error.
+    let bytes: Uint8Array | null = null;
+    for (const layer of [this, ...this.bases]) {
+      const found = await layer.readOwnManifest(runId);
+      if (found.ok) bytes ??= found.value;
+      else if (found.error.code !== 'missing') return found;
+    }
+    if (bytes === null) return failed('missing', 'no such file');
+    const decoded = decodeJson(bytes, MANIFEST_LIMITS);
     if (!decoded.ok) return failed('invalid-manifest', `run manifest does not decode: ${decoded.error.code}`);
     const parsed = AnyRunManifest.safeParse(decoded.value);
     if (!parsed.success) return failed('invalid-manifest', 'run manifest does not match its schema');
@@ -291,6 +361,16 @@ export class FsArtifactStore implements ArtifactStore {
   }
 
   async listRuns(): Promise<StoreResult<readonly string[]>> {
+    const all = new Set<string>();
+    for (const layer of [this, ...this.bases]) {
+      const own = await layer.listOwnRuns();
+      if (!own.ok) return own;
+      for (const id of own.value) all.add(id);
+    }
+    return succeeded([...all].sort());
+  }
+
+  private async listOwnRuns(): Promise<StoreResult<readonly string[]>> {
     const located = await confine(this.root, ['runs'], false);
     if (!located.ok) return failed('path-escape', located.message);
     try {
@@ -298,8 +378,7 @@ export class FsArtifactStore implements ArtifactStore {
       return succeeded(
         names
           .filter((name) => /^[0-9a-f]{64}\.json$/.test(name))
-          .map((name) => name.slice(0, 64))
-          .sort(),
+          .map((name) => name.slice(0, 64)),
       );
     } catch (error) {
       return failed('io', describeError(error));

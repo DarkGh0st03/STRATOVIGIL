@@ -11,7 +11,7 @@
  * outcome, including UNKNOWN and INPUT_ERROR of a bound candidate, is
  * published with its blockers. No AWS access, no credential.
  */
-import { FsArtifactStore, WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
+import { WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
 import {
   PATH_LIMITS,
   PATH_RUN_MANIFEST_SCHEMA,
@@ -27,10 +27,10 @@ import { canonicalDigest, decodeJson } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CONCLUSION_RULES_VERSION, CONTEXT_BUILDER_VERSION, PATH_ENGINE_VERSION, RESOLVER_VERSION, canonicalRefOf, validatePath } from '../validation/index.js';
 import { CommandFailure, evaluatorIdentity, execution, fail, pathVersions, readVerifiedIngestRun, storeCanonical } from './path-common.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
 
 export interface ValidateOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   /** Run id of a published ingest run in the workspace. */
   readonly run: string;
   readonly spec: string;
@@ -153,12 +153,9 @@ export async function validate(options: ValidateOptions): Promise<CommandOutcome
   try {
     const problem = await workspaceProblem(options.workspace);
     if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
-    let store: FsArtifactStore;
-    try {
-      store = await FsArtifactStore.open(options.workspace);
-    } catch (error) {
-      return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
-    }
+    const opened = await openWorkspace(options.workspace, 'write');
+    if (!opened.ok) return opened.outcome;
+    const { store } = opened;
     try {
       return { kind: 'published', summary: await run(options, store, started) };
     } finally {

@@ -20,6 +20,11 @@ import { Scratch, workerFactory } from './m3-world.js';
 export const SCRATCH = new Scratch('classify');
 
 export type Json = Record<string, unknown>;
+/** One directory and an ingest run in it. */
+export interface At {
+  readonly workspace: string;
+  readonly run: string;
+}
 export const saved = (name: string, value: unknown): string => {
   const file = SCRATCH.fresh(name);
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
@@ -42,7 +47,7 @@ export const request = (over: Json = {}): Json => ({
   ...over,
 });
 
-export async function ingested(fixture: string, config = path.join(fixture, 'ingest-config.json')): Promise<Pick<ClassifyOptions, 'workspace' | 'run'>> {
+export async function ingested(fixture: string, config = path.join(fixture, 'ingest-config.json')): Promise<At> {
   const workspace = SCRATCH.fresh('ws');
   const r = printed(await ingest({ fixture, config, candidates: null, workspace }));
   return { workspace, run: r['runId'] as string };
@@ -65,8 +70,8 @@ export function worldFixture(spec: Partial<WorldSpec>): string {
   return dir;
 }
 /** The same, ingested. */
-export const worldRun = (spec: Partial<WorldSpec>): Promise<Pick<ClassifyOptions, 'workspace' | 'run'>> => ingested(worldFixture(spec));
-export const options = (at: Pick<ClassifyOptions, 'workspace' | 'run'>, over: Partial<ClassifyOptions> = {}): ClassifyOptions => ({ ...at, request: saved('request.json', request()), domains: null, groups: null, output: 'summary', evaluatorFactory: workerFactory, ...over });
+export const worldRun = (spec: Partial<WorldSpec>): Promise<At> => ingested(worldFixture(spec));
+export const options = (at: At, over: Partial<ClassifyOptions> = {}): ClassifyOptions => ({ ...at, request: saved('request.json', request()), domains: null, groups: null, output: 'summary', evaluatorFactory: workerFactory, ...over });
 
 /** Every path below a directory with its content, so that any write shows. */
 export function tree(dir: string): string {
@@ -85,7 +90,7 @@ export function tree(dir: string): string {
 }
 
 /** An ingested world where a user asks, and the evidence of the one group that allows it, as files. */
-export async function groupRun(): Promise<{ readonly at: Pick<ClassifyOptions, 'workspace' | 'run'>; readonly request: string; readonly groups: { readonly fixture: string; readonly config: string }; readonly config: Json }> {
+export async function groupRun(): Promise<{ readonly at: At; readonly request: string; readonly groups: { readonly fixture: string; readonly config: string }; readonly config: Json }> {
   const at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },

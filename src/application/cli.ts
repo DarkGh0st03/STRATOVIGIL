@@ -6,20 +6,25 @@
  * extension: `access-review` (read-only evidence summary). M4c: `classify`
  * and `verify-classification` (one supplied request). M5: `classify --output
  * run` publishes a run and `verify` takes it as well; `report` and `explain`
- * show a stored run. Every other
+ * show a stored run. M6: a command that publishes records its start and its
+ * end, and may read from workspaces that it does not write. Every other
  * analysis command still fails explicitly instead of pretending to run (no
  * placeholder semantics).
  */
+import path from 'node:path';
 import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION } from '../foundation/index.js';
 import { accessReview } from './access-review.js';
 import type { ClassificationInputOptions } from './classification-inputs.js';
 import { classify } from './classify.js';
-import { ingest, type IngestOptions } from './ingest.js';
+import { GROUP_BUNDLE_FILE } from './group-input.js';
+import { BUNDLE_FILE, ingest, type IngestOptions, type IngestOutcome } from './ingest.js';
 import { inspect } from './inspect.js';
+import { recorded, type Operation } from './operation-record.js';
 import { REPORT_FORMATS, explain, report as writeReport } from './report.js';
 import { validate, type CommandOutcome } from './validate.js';
 import { verifyClassification } from './verify-classification.js';
 import { verifyRun } from './verify-run.js';
+import type { WorkspaceLocation } from './workspace.js';
 
 export interface CliIo {
   readonly out: (line: string) => void;
@@ -83,6 +88,14 @@ const USAGE = [
   '              read-only independent verification of a saved claim over the same',
   '              inputs; the outcome is the one obtained now. Writes nothing.',
   '',
+  'In place of --workspace, a command over a workspace takes --base <dir>, up to 8',
+  'times, for existing workspaces that it only reads, and a command that publishes',
+  'takes --into <dir> for what it writes. What it publishes is complete only',
+  'together with the bases. `classify` takes --into only with --output run.',
+  '',
+  'A command that publishes leaves two small records in `operations/` of the',
+  'directory it writes in: that it started, and how it ended.',
+  '',
   'Exit codes: 0 completed, whatever the outcome; 64 wrong arguments; 65 input',
   'refused; 70 internal failure; 74 store failure; 76 a verification completed',
   'with status FAILED. No exit code says anything about risk.',
@@ -110,27 +123,45 @@ function parseIngest(args: readonly string[]): IngestOptions | null {
   return { fixture, config, workspace, candidates: values.get('--candidates') ?? null };
 }
 
-/** Parses `--flag value` pairs: every flag known, none repeated, every required flag present. */
-function parseFlags(args: readonly string[], known: readonly string[], required: readonly string[]): Map<string, string> | null {
+/** Parses `--flag value` pairs: every flag known, none repeated but `--base`, every required flag present. */
+function parsePairs(args: readonly string[], known: readonly string[], required: readonly string[]): { readonly values: Map<string, string>; readonly bases: readonly string[] } | null {
   const values = new Map<string, string>();
+  const bases: string[] = [];
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
     const value = args[i + 1];
     if (flag === undefined || !known.includes(flag) || values.has(flag) || value === undefined || value.length === 0 || value.startsWith('--')) return null;
-    values.set(flag, value);
+    if (flag === '--base') bases.push(value);
+    else values.set(flag, value);
   }
-  return required.every((f) => values.has(f)) ? values : null;
+  return required.every((f) => values.has(f)) ? { values, bases } : null;
 }
+const parseFlags = (args: readonly string[], known: readonly string[], required: readonly string[]): Map<string, string> | null => parsePairs(args, known, required)?.values ?? null;
 
-const CLASSIFICATION_FLAGS = ['--workspace', '--run', '--request', '--domains', '--group-fixture', '--group-config'];
-const CLASSIFICATION_REQUIRED = ['--workspace', '--run', '--request'];
+interface Located {
+  readonly flags: ReadonlyMap<string, string>;
+  readonly workspace: WorkspaceLocation;
+}
+/** The flags of a command over a workspace: `--workspace`, or `--base` as often as needed with, for a command that writes, `--into`. */
+function parseLocated(args: readonly string[], mode: 'read' | 'write', known: readonly string[], required: readonly string[]): Located | null {
+  const parsed = parsePairs(args, ['--workspace', '--base', ...(mode === 'write' ? ['--into'] : []), ...known], required);
+  if (parsed === null) return null;
+  const { values: flags, bases } = parsed;
+  const [workspace, into] = [flags.get('--workspace'), flags.get('--into') ?? null];
+  if (workspace !== undefined) return bases.length > 0 || into !== null ? null : { flags, workspace };
+  return bases.length === 0 || bases.length > MAX_BASES ? null : { flags, workspace: { bases, output: into } };
+}
+const MAX_BASES = 8;
+
+const CLASSIFICATION_FLAGS = ['--run', '--request', '--domains', '--group-fixture', '--group-config'];
+const CLASSIFICATION_REQUIRED = ['--run', '--request'];
 
 /** The inputs both classification commands take; null when only one of the two group options is given. */
-function classificationInputs(flags: ReadonlyMap<string, string>): ClassificationInputOptions | null {
+function classificationInputs({ flags, workspace }: Located): ClassificationInputOptions | null {
   const [fixture, config] = [flags.get('--group-fixture'), flags.get('--group-config')];
   if ((fixture === undefined) !== (config === undefined)) return null;
   return {
-    workspace: flags.get('--workspace') ?? '',
+    workspace,
     run: flags.get('--run') ?? '',
     request: flags.get('--request') ?? '',
     domains: flags.get('--domains') ?? null,
@@ -138,7 +169,7 @@ function classificationInputs(flags: ReadonlyMap<string, string>): Classificatio
   };
 }
 
-function report(outcome: CommandOutcome, io: CliIo): number {
+function report(outcome: CommandOutcome | IngestOutcome, io: CliIo): number {
   switch (outcome.kind) {
     case 'published':
       io.out(JSON.stringify(outcome.summary, null, 2));
@@ -147,13 +178,13 @@ function report(outcome: CommandOutcome, io: CliIo): number {
       io.error(JSON.stringify({ result: 'input-error', stage: outcome.stage, issues: outcome.issues, published: false }, null, 2));
       return EXIT_DATAERR;
     case 'store-error':
-      io.error(JSON.stringify({ result: 'store-error', stage: outcome.stage, issues: outcome.issues, published: false }, null, 2));
+      io.error(JSON.stringify({ result: 'store-error', stage: outcome.stage, ...('issues' in outcome ? { issues: outcome.issues } : { message: outcome.message }), published: false }, null, 2));
       return EXIT_IOERR;
   }
 }
 
 /** The exit code of a command that verifies: a completed verification with status FAILED has one of its own. */
-function reportVerification(outcome: CommandOutcome, io: CliIo): number {
+function reportVerification(outcome: CommandOutcome | IngestOutcome, io: CliIo): number {
   const code = report(outcome, io);
   return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
 }
@@ -190,31 +221,30 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     }
     return EXIT_OK;
   }
+  /** A command that publishes, between the records of its start and its end. */
+  const run = async <T extends CommandOutcome | IngestOutcome>(operation: Operation, work: () => Promise<T>): Promise<T | CommandOutcome> => {
+    const outcome = await recorded(operation, work, (message) => {
+      io.error(`${PRODUCT_NAME}: ${message}`);
+    });
+    return outcome.kind === 'published' && typeof operation.workspace !== 'string' ? { ...outcome, summary: { ...outcome.summary, completeWith: 'the bases it was made over' } } : outcome;
+  };
   if (command === 'ingest') {
     const options = parseIngest(rest);
     if (options === null) return unsupported(args, io);
-    const outcome = await ingest(options);
-    switch (outcome.kind) {
-      case 'published':
-        io.out(JSON.stringify(outcome.summary, null, 2));
-        return EXIT_OK;
-      case 'input-error':
-        io.error(JSON.stringify({ result: 'input-error', stage: outcome.stage, issues: outcome.issues, published: false }, null, 2));
-        return EXIT_DATAERR;
-      case 'store-error':
-        io.error(JSON.stringify({ result: 'store-error', stage: outcome.stage, message: outcome.message, published: false }, null, 2));
-        return EXIT_IOERR;
-    }
+    const { workspace, config, candidates, fixture } = options;
+    return report(await run({ command, workspace, run: null, files: { config, candidates, bundle: path.join(fixture, BUNDLE_FILE) } }, () => ingest(options)), io);
   }
   if (command === 'validate') {
-    const flags = parseFlags(rest, ['--workspace', '--run', '--spec'], ['--workspace', '--run', '--spec']);
-    if (flags === null) return unsupported(args, io);
-    return report(await validate({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', spec: flags.get('--spec') ?? '' }), io);
+    const at = parseLocated(rest, 'write', ['--run', '--spec'], ['--run', '--spec']);
+    if (at === null) return unsupported(args, io);
+    const options = { workspace: at.workspace, run: at.flags.get('--run') ?? '', spec: at.flags.get('--spec') ?? '' };
+    return report(await run({ command, workspace: at.workspace, run: options.run, files: { spec: options.spec } }, () => validate(options)), io);
   }
   if (command === 'verify') {
-    const flags = parseFlags(rest, ['--workspace', '--run'], ['--workspace', '--run']);
-    if (flags === null) return unsupported(args, io);
-    return reportVerification(await verifyRun({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '' }), io);
+    const at = parseLocated(rest, 'write', ['--run'], ['--run']);
+    if (at === null) return unsupported(args, io);
+    const options = { workspace: at.workspace, run: at.flags.get('--run') ?? '' };
+    return reportVerification(await run({ command, ...options, files: {} }, () => verifyRun(options)), io);
   }
   if (command === 'access-review') {
     const flags = parseFlags(rest, ['--fixture', '--config', '--output'], ['--fixture', '--config']);
@@ -223,34 +253,36 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     return report(await accessReview({ fixture: flags.get('--fixture') ?? '', config: flags.get('--config') ?? '', output }), io);
   }
   if (command === 'classify') {
-    const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--output'], CLASSIFICATION_REQUIRED);
-    const inputs = flags === null ? null : classificationInputs(flags);
-    const output = flags?.get('--output') ?? 'summary';
-    if (inputs === null || (output !== 'summary' && output !== 'claim' && output !== 'run')) return unsupported(args, io);
-    return report(await classify({ ...inputs, output }), io);
+    const at = parseLocated(rest, 'write', [...CLASSIFICATION_FLAGS, '--output'], CLASSIFICATION_REQUIRED);
+    const inputs = at === null ? null : classificationInputs(at);
+    const output = at?.flags.get('--output') ?? 'summary';
+    if (at === null || inputs === null || (output !== 'summary' && output !== 'claim' && output !== 'run')) return unsupported(args, io);
+    if (output !== 'run') return at.flags.has('--into') ? unsupported(args, io) : report(await classify({ ...inputs, output }), io);
+    const { workspace, request, domains, groups } = inputs;
+    return report(await run({ command, workspace, run: inputs.run, files: { request, domains, 'group-config': groups?.config ?? null, 'group-bundle': groups === null ? null : path.join(groups.fixture, GROUP_BUNDLE_FILE) } }, () => classify({ ...inputs, output })), io);
   }
   if (command === 'verify-classification') {
-    const flags = parseFlags(rest, [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);
-    const inputs = flags === null ? null : classificationInputs(flags);
-    if (flags === null || inputs === null) return unsupported(args, io);
-    return reportVerification(await verifyClassification({ ...inputs, classification: flags.get('--classification') ?? '' }), io);
+    const at = parseLocated(rest, 'read', [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);
+    const inputs = at === null ? null : classificationInputs(at);
+    if (at === null || inputs === null) return unsupported(args, io);
+    return reportVerification(await verifyClassification({ ...inputs, classification: at.flags.get('--classification') ?? '' }), io);
   }
   if (command === 'inspect') {
-    const flags = parseFlags(rest, ['--workspace', '--run', '--verification'], ['--workspace', '--run']);
-    if (flags === null) return unsupported(args, io);
-    return report(await inspect({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null }), io);
+    const at = parseLocated(rest, 'read', ['--run', '--verification'], ['--run']);
+    if (at === null) return unsupported(args, io);
+    return report(await inspect({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null }), io);
   }
   if (command === 'report') {
-    const flags = parseFlags(rest, ['--workspace', '--run', '--verification', '--format', '--output'], ['--workspace', '--run', '--format', '--output']);
-    const format = REPORT_FORMATS.find((f) => f === flags?.get('--format'));
-    if (flags === null || format === undefined) return unsupported(args, io);
-    return report(await writeReport({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null, format, output: flags.get('--output') ?? '' }), io);
+    const at = parseLocated(rest, 'read', ['--run', '--verification', '--format', '--output'], ['--run', '--format', '--output']);
+    const format = REPORT_FORMATS.find((f) => f === at?.flags.get('--format'));
+    if (at === null || format === undefined) return unsupported(args, io);
+    return report(await writeReport({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, format, output: at.flags.get('--output') ?? '' }), io);
   }
   if (command === 'explain') {
-    const flags = parseFlags(rest, ['--workspace', '--run', '--verification', '--step'], ['--workspace', '--run']);
-    const step = flags?.get('--step') ?? null;
-    if (flags === null || (step !== null && !/^[1-9][0-9]{0,2}$/u.test(step))) return unsupported(args, io);
-    const outcome = await explain({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null, step: step === null ? null : Number(step) });
+    const at = parseLocated(rest, 'read', ['--run', '--verification', '--step'], ['--run']);
+    const step = at?.flags.get('--step') ?? null;
+    if (at === null || (step !== null && !/^[1-9][0-9]{0,2}$/u.test(step))) return unsupported(args, io);
+    const outcome = await explain({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, step: step === null ? null : Number(step) });
     if (outcome.kind !== 'text') return report(outcome, io);
     io.out(outcome.text.trimEnd());
     return EXIT_OK;

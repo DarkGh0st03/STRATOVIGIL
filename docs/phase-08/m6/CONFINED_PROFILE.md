@@ -33,7 +33,8 @@ end. The sequence is fixed:
    ordinary exit, and the client that carried the output must have ended with
    the exit code of the container.
 6. What the command wrote is read after the container has ended. Each file must
-   belong to a workspace and have the content its name says, no given file may be
+   belong to a workspace and have the content its name says, or be the record of
+   the command that ran ([STORE_LAYERS.md](STORE_LAYERS.md)); no given file may be
    missing, and the one published run must be complete. Only then does the new
    workspace appear.
 7. The record is written on the host, in a directory no container sees.

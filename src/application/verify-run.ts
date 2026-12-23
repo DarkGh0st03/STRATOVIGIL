@@ -4,7 +4,7 @@
  * or a classify run. Which of the two it is comes from the stored manifest,
  * never from the caller. The engine is not reachable from this module.
  */
-import { FsArtifactStore, WorkerEvaluator } from '../adapters/index.js';
+import { WorkerEvaluator } from '../adapters/index.js';
 import { ANALYSIS_RUN_SCHEMA, type BuildIdentity } from '../domain/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CLASSIFICATION_EVALUATION_DEADLINE_MS } from './analysis-run.js';
@@ -13,10 +13,10 @@ import { CommandFailure, fail } from './path-common.js';
 import type { CommandOutcome } from './validate.js';
 import { verifyClassificationRun } from './verify-classification-run.js';
 import { verify } from './verify.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
 
 export interface VerifyRunOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   readonly run: string;
   /** Test seams: the evaluator (disposed here) and the running build of classifications. */
   readonly evaluatorFactory?: (deadlineMs: number) => Evaluator;
@@ -27,12 +27,9 @@ export async function verifyRun(options: VerifyRunOptions): Promise<CommandOutco
   const started = new Date();
   const problem = await workspaceProblem(options.workspace);
   if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
-  let store: FsArtifactStore;
-  try {
-    store = await FsArtifactStore.open(options.workspace);
-  } catch (error) {
-    return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
-  }
+  const opened = await openWorkspace(options.workspace, 'write');
+  if (!opened.ok) return opened.outcome;
+  const { store } = opened;
   try {
     const run = await store.readRun(options.run);
     if (!run.ok) return fail('store-error', 'run', { code: run.error.code, message: run.error.message });

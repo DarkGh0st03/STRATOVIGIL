@@ -14,6 +14,7 @@ export type StoreErrorCode =
   | 'path-escape'
   | 'not-canonical'
   | 'invalid-manifest'
+  | 'output-bound'
   | 'io';
 
 export interface StoreError {

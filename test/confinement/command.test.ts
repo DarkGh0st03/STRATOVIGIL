@@ -15,6 +15,7 @@ import { runConfined } from '../../src/application/confinement/command.js';
 import { DEFAULT_LIMITS, type ConfinementLimits } from '../../src/application/confinement/profile.js';
 import { watchWorkspace } from '../../src/application/confinement/staging.js';
 import { visible } from '../../src/application/confinement/text.js';
+import { OperationRecord } from '../../src/domain/index.js';
 import { sha256Hex } from '../../src/foundation/index.js';
 import { M3_FIXTURES, ROOT, Scratch, expectedOutcomes, requireBuild } from '../application/m3-world.js';
 import { DISTRIBUTION, FakeRuntime, IMAGE, type Started } from './fake-runtime.js';
@@ -114,7 +115,12 @@ describe('a chain of confined commands', () => {
     expect(lines.map((l) => parse(l)['semanticDigest'])).toEqual([ingested, validated].map((o) => parse(o.out)['semanticDigest']));
 
     expect(tree(ingested.workspace)).toEqual(before);
-    for (const file of before) expect(tree(verified.workspace)).toContain(file);
+    for (const file of before.filter((f) => !f.startsWith('operations'))) expect(tree(verified.workspace)).toContain(file);
+    // Each new workspace has the two records of its own command, and none of an earlier one.
+    for (const [command, o] of Object.entries({ ingest: ingested, validate: validated, verify: verified })) {
+      const records = readdirSync(path.join(o.workspace, 'operations')).sort().map((n) => OperationRecord.parse(parse(readFileSync(path.join(o.workspace, 'operations', n), 'utf8'))));
+      expect(records.map((r) => [r.command, r.state]).sort()).toEqual([[command, 'ended'], [command, 'started']]);
+    }
   });
 
   it('keeps the run of a verification that failed, and its exit code', async () => {
@@ -200,6 +206,10 @@ describe('a run that gives no result', () => {
     ['a link', (w) => { symlinkSync('/etc/passwd', path.join(w, 'runs', `${'a'.repeat(64)}.json`)); }],
     ['a link to a file with the right content', (w) => { const [file = ''] = objects(w); const elsewhere = scratch.fresh('elsewhere'); cpSync(file, elsewhere); rmSync(file, { force: true }); symlinkSync(elsewhere, file); }],
     ['an object with other content', (w) => { const [file = ''] = objects(w); chmodSync(file, 0o644); writeFileSync(file, 'x'); }],
+    ['a record of an operation that is none', (w) => { writeFileSync(path.join(w, 'operations', `20261201000000000-${'a'.repeat(32)}.started.json`), '{}'); }],
+    ['a record under the name of another', (w) => { const [name = ''] = readdirSync(path.join(w, 'operations')); writeFileSync(path.join(w, 'operations', name.replace(/-[0-9a-f]{32}/u, `-${'a'.repeat(32)}`)), readFileSync(path.join(w, 'operations', name))); }],
+    ['the record of an end as that of a start', (w) => { const name = readdirSync(path.join(w, 'operations')).find((n) => n.includes('ended')) ?? ''; const file = path.join(w, 'operations', name.replace('ended', 'started')); rmSync(file); writeFileSync(file, readFileSync(path.join(w, 'operations', name))); }],
+    ['another file among the records', (w) => { writeFileSync(path.join(w, 'operations', 'notes.json'), '{}'); }],
     ['a manifest that is none', (w) => { const bytes = '{}'; writeFileSync(path.join(w, 'runs', `${sha256Hex(new TextEncoder().encode(bytes))}.json`), bytes); }],
   ])('is unusable when it leaves %s', async (_name, spoil) => {
     const outcome = await confined(INGEST, { behaviour: async (s) => { const done = await product(s); spoil(s.mounts.get('/workspace') ?? ''); return done; } });

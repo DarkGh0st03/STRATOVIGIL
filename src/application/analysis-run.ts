@@ -20,6 +20,7 @@ import {
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore } from '../ports/index.js';
+import { declaredConfinement } from './declared-confinement.js';
 import { componentVersions, execution, fail } from './path-common.js';
 
 /** Deadline of one evaluator call, in both directions. */
@@ -96,7 +97,7 @@ export async function publishAnalysisRun(
     schema: ANALYSIS_RUN_SCHEMA,
     semantic,
     semanticDigest: digest.value,
-    execution: { ...execution(started), declaredConfinement: null },
+    execution: { ...execution(started), declaredConfinement: declaredConfinement() },
     provenance: { dependsOnRuns: on.map(({ role, runId }) => ({ role, runId })) },
   };
   const published = await store.publishRun(manifest);

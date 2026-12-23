@@ -12,23 +12,23 @@
  * follow from the recorded checks (completeness of the mandatory checks of
  * the certificate kind); otherwise the record is not used either.
  */
-import { FsArtifactStore } from '../adapters/index.js';
 import { PathResult, VerificationRecord, exposedLabelOf, type BuildIdentity, type ComponentVersions, type VerificationStatus } from '../domain/index.js';
+import type { ArtifactStore } from '../ports/index.js';
 import { buildIdentity } from './build-info.js';
 import { CommandFailure, componentVersions, fail, outputRef, readJson, readPathRun } from './path-common.js';
 import type { CommandOutcome } from './validate.js';
 import { pathRecordDifferences } from './path-record-binding.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
 
 export interface InspectOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   readonly run: string;
   readonly verification: string | null;
   readonly components?: ComponentVersions;
   readonly build?: BuildIdentity;
 }
 
-async function run(options: InspectOptions, store: FsArtifactStore): Promise<Record<string, unknown>> {
+async function run(options: InspectOptions, store: ArtifactStore): Promise<Record<string, unknown>> {
   const { manifest } = await readPathRun(store, options.run, 'validate');
   const resultRef = outputRef(manifest, 'path-result');
   if (resultRef === null) return fail('input-error', 'validate-run', { code: 'no-result', message: 'the validate run has no single path result' });
@@ -74,12 +74,9 @@ export async function inspect(options: InspectOptions): Promise<CommandOutcome> 
   try {
     const problem = await workspaceProblem(options.workspace);
     if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
-    let store: FsArtifactStore;
-    try {
-      store = await FsArtifactStore.open(options.workspace);
-    } catch (error) {
-      return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
-    }
+    const opened = await openWorkspace(options.workspace, 'read');
+    if (!opened.ok) return opened.outcome;
+    const { store } = opened;
     try {
       return { kind: 'published', summary: await run(options, store) };
     } finally {

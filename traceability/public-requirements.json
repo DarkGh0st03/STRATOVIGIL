@@ -225,6 +225,12 @@
       "statement": "Limits on input size and structure; the IAM evaluator runs in a separate worker with memory, time, call and response limits, and a breach yields ERROR or UNKNOWN, never a decision."
     },
     {
+      "id": "SEC06",
+      "kind": "SEC",
+      "title": "Audit of operations and errors",
+      "statement": "A command that publishes leaves a record of its start and of how it ended, also when it failed, without any received value."
+    },
+    {
       "id": "SEC07",
       "kind": "SEC",
       "title": "No execution of modelled actions",

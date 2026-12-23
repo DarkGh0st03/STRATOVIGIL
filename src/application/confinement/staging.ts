@@ -8,8 +8,9 @@ import { chmod, chown, copyFile, lstat, mkdir, open, opendir, realpath, statfs }
 import os from 'node:os';
 import path from 'node:path';
 import { boundedRead, errorCode } from '../../adapters/fs-common.js';
-import { MAX_STORED_OBJECT_BYTES } from '../../domain/index.js';
-import { sha256Hex } from '../../foundation/index.js';
+import { OPERATION_LIMITS } from '../../adapters/fs-operation-log.js';
+import { ARTEFACT_JSON_LIMITS, MAX_STORED_OBJECT_BYTES, OperationRecord } from '../../domain/index.js';
+import { decodeJson, sha256Hex } from '../../foundation/index.js';
 import { packageRoot } from '../workspace.js';
 
 /** An input or an output that may not cross the border of the run. */
@@ -29,6 +30,8 @@ const REFUSED_NAMES = /^\.git$|(?:^|\.)labels\.json$|(?:^|[^a-z0-9])holdout/i;
 const refusedPart = (file: string): string | undefined => path.resolve(file).split(path.sep).find((part) => REFUSED_NAMES.test(part));
 /** The only files of a workspace: objects and manifests, each named by the digest of its bytes. */
 const STORE_FILE = /^(?:objects\/(?:raw|canonical)\/sha256\/([0-9a-f]{2})\/(\1[0-9a-f]{62})|runs\/([0-9a-f]{64})\.json)$/;
+/** A record of a command that ran, in the output directory of a store. It is no input of any run and has no digest in its name. */
+const OPERATION_FILE = /^operations\/\d{17}-([0-9a-f]{32})\.(started|ended)\.json$/;
 const STORE_DIRECTORIES = ['objects/raw/sha256', 'objects/canonical/sha256', 'runs', 'tmp'];
 
 /** Directories a full workspace has whatever the number of its files. */
@@ -181,6 +184,14 @@ function namedDigest(name: string): string | null {
   return match === null ? null : (match[2] ?? match[3] ?? null);
 }
 
+/** Whether the bytes are the record that the name says. */
+function isOperationRecord(name: string, bytes: Uint8Array): boolean {
+  const [, operationId, state] = OPERATION_FILE.exec(name) ?? [];
+  const decoded = bytes.byteLength > OPERATION_LIMITS.maxRecordBytes ? null : decodeJson(bytes, ARTEFACT_JSON_LIMITS);
+  const record = OperationRecord.safeParse(decoded?.ok === true ? decoded.value : null);
+  return record.success && record.data.operationId === operationId && record.data.state === state;
+}
+
 /** Makes an empty workspace. */
 export async function makeWorkspace(target: string): Promise<void> {
   for (const directory of STORE_DIRECTORIES) await mkdir(path.join(target, directory), { recursive: true });
@@ -199,7 +210,7 @@ export async function stageWorkspace(source: string, target: string): Promise<St
   const files = [];
   let bytes = 0;
   for (const { name, size } of await filesBelow(real, { files: MAX_INPUT_FILES, bytes: MAX_INPUT_BYTES })) {
-    if (name.startsWith('tmp/')) continue; // left by an interrupted command; never part of a run
+    if (name.startsWith('tmp/') || OPERATION_FILE.test(name)) continue; // of earlier commands; never part of a run
     const sha256 = namedDigest(name);
     if (sha256 === null) throw new StagingError(`${name} is not a file of a workspace`);
     await copyIn(path.join(real, name), path.join(target, name));
@@ -264,7 +275,7 @@ export interface CollectedWorkspace {
 /**
  * Reads what a run left in its workspace, after its container is gone, and
  * copies it to `target`. Every file must belong to the layout and be what its
- * name says, and no file that was given may be missing.
+ * name says, a record of an operation has to follow its contract, and no file that was given may be missing.
  */
 export async function collectWorkspace(source: string, given: ReadonlySet<string>, bounds: Bounds, target: string): Promise<CollectedWorkspace> {
   await makeWorkspace(target);
@@ -273,10 +284,12 @@ export async function collectWorkspace(source: string, given: ReadonlySet<string
   let addedBytes = 0;
   let known = 0;
   for (const { name, size } of await filesBelow(source, bounds)) {
-    const sha256 = namedDigest(name);
-    if (sha256 === null) throw new StagingError(`the run left ${name}, which is not a file of a workspace`);
+    const isRecord = OPERATION_FILE.test(name);
+    const named = namedDigest(name);
+    if (named === null && !isRecord) throw new StagingError(`the run left ${name}, which is not a file of a workspace`);
     const read = await boundedRead(path.join(source, name), MAX_STORED_OBJECT_BYTES);
-    if (read.state !== 'read' || sha256Hex(read.bytes) !== sha256) throw new StagingError(`the run left ${name} with other content than its name says`);
+    const sha256 = read.state === 'read' ? sha256Hex(read.bytes) : null;
+    if (read.state !== 'read' || sha256 === null || (isRecord ? !isOperationRecord(name, read.bytes) : sha256 !== named)) throw new StagingError(`the run left ${name} with other content than its name says`);
     await writeNew(path.join(target, name), read.bytes);
     if (given.has(name)) {
       known += 1;

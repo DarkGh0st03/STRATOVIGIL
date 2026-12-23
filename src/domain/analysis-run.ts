@@ -59,6 +59,7 @@ export const AnalysisRunSemantic = z.discriminatedUnion('command', [
  * what was declared, not evidence that a confinement held.
  */
 export const DeclaredConfinement = z.union([z.strictObject({ profileId: z.string().min(1).max(128), imageId: z.string().min(1).max(256) }), z.null()]);
+export type DeclaredConfinement = z.infer<typeof DeclaredConfinement>;
 
 export const AnalysisRunManifest = z.strictObject({
   schema: z.literal(ANALYSIS_RUN_SCHEMA),

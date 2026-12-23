@@ -173,6 +173,11 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [READING_REPORTS.md](phase-08/m5/READING_REPORTS.md): an example from
   evidence to a page, and what each part says and does not say.
 
+## Separate inputs and outputs (M6)
+
+- [STORE_LAYERS.md](phase-08/m6/STORE_LAYERS.md): workspaces that a command
+  only reads, the one that it writes, and the records of its start and its end.
+
 ## Experiment harness (M7a)
 
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of

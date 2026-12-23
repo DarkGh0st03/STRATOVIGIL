@@ -12,7 +12,7 @@
  */
 import path from 'node:path';
 import process from 'node:process';
-import { FsArtifactStore, FsInputReader, readOperatorFile } from '../adapters/index.js';
+import { FsInputReader, readOperatorFile } from '../adapters/index.js';
 import {
   BUNDLE_LIMITS,
   CANDIDATE_LIMITS,
@@ -36,7 +36,7 @@ import { canonicalDigest, decodeJson, sha256Hex, type JsonValue } from '../found
 import { buildGraph, validateCandidates } from '../graph/index.js';
 import type { InputReadResult, StoreResult } from '../ports/index.js';
 import { publishVerifiedRun } from './integrity.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem } from './workspace.js';
 import { INGEST_PROTOCOL, coverageSummaryOf, semanticConfigDigest, semanticConfigOf, semanticVersions } from './semantic-config.js';
 
 export const BUNDLE_FILE = 'bundle.json';
@@ -102,12 +102,9 @@ async function runIngest(options: IngestOptions, started: Date): Promise<Record<
   } catch (error) {
     inputError('fixture', [{ code: 'fixture-directory', message: error instanceof Error ? error.message : String(error) }]);
   }
-  let store: FsArtifactStore;
-  try {
-    store = await FsArtifactStore.open(options.workspace);
-  } catch (error) {
-    throw new StageFailure({ kind: 'store-error', stage: 'open-store', message: error instanceof Error ? error.message : String(error) });
-  }
+  const opened = await openWorkspace(options.workspace, 'write');
+  if (!opened.ok) throw new StageFailure({ kind: 'store-error', stage: 'open-store', message: opened.outcome.issues[0].message });
+  const { store } = opened;
   try {
     const configRaw = must('store-config', await store.putRaw(configBytes));
     const bundleBytes = await readOrFail('bundle', reader.read(BUNDLE_FILE, BUNDLE_LIMITS.maxBytes));

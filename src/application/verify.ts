@@ -10,7 +10,7 @@
  * validation engine. Any verification status is a published record; the exit
  * code never encodes a verdict.
  */
-import { FsArtifactStore, WorkerEvaluator } from '../adapters/index.js';
+import { WorkerEvaluator } from '../adapters/index.js';
 import {
   PATH_RUN_MANIFEST_SCHEMA,
   VERIFY_CONFIG_SCHEMA,
@@ -26,13 +26,13 @@ import { VERIFIER_VERSION, verifyPath, type VerifyPathInput } from '../verificat
 import { buildIdentity } from './build-info.js';
 import { CommandFailure, componentVersions, execution, fail, pathVersions, readPathRun, readVerifiedIngestRun, storeCanonical } from './path-common.js';
 import type { CommandOutcome } from './validate.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
 
 /** Deadline of the verifier's own evaluator call (verify configuration, not the engine's). */
 export const VERIFY_EVALUATION_DEADLINE_MS = 10_000;
 
 export interface VerifyOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   /** Run id of a published validate run in the workspace. */
   readonly run: string;
   /** Test seam: evaluator for the replay (disposed here). */
@@ -157,12 +157,9 @@ export async function verify(options: VerifyOptions): Promise<CommandOutcome> {
   try {
     const problem = await workspaceProblem(options.workspace);
     if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
-    let store: FsArtifactStore;
-    try {
-      store = await FsArtifactStore.open(options.workspace);
-    } catch (error) {
-      return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
-    }
+    const opened = await openWorkspace(options.workspace, 'write');
+    if (!opened.ok) return opened.outcome;
+    const { store } = opened;
     try {
       return { kind: 'published', summary: await run(options, store, started) };
     } finally {

@@ -9,7 +9,7 @@
  * is stored with the manifest that says where it comes from. The engine is
  * not reachable from this module.
  */
-import { FsArtifactStore, WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
+import { WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
 import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
 import { adaptGroupEvidence, classifyDocument, type GroupEvidenceSupply } from '../evidence/index.js';
 import { canonicalDigest, decodeJson, sha256Hex } from '../foundation/index.js';
@@ -21,13 +21,13 @@ import { verifyPublishedRun } from './integrity.js';
 import { CommandFailure, fail, readJson } from './path-common.js';
 import type { SuppliedRequestInput } from './request-exposure.js';
 import type { CommandOutcome } from './validate.js';
-import { workspaceProblem } from './workspace.js';
+import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
 
 /** Whether the command only reads its workspace or publishes a run in it. */
 export type WorkspaceMode = 'read' | 'write';
 
 export interface ClassificationInputOptions {
-  readonly workspace: string;
+  readonly workspace: WorkspaceLocation;
   /** Run id of a published ingest run in the workspace. */
   readonly run: string;
   /** The request to classify (`request-spec` contract). */
@@ -134,12 +134,9 @@ export async function withClassificationInputs(options: ClassificationInputOptio
   try {
     const problem = mode === 'write' ? await workspaceProblem(options.workspace) : null;
     if (problem !== null) return { kind: 'input-error', stage: 'workspace', issues: [problem] };
-    let store: FsArtifactStore;
-    try {
-      store = await (mode === 'write' ? FsArtifactStore.open(options.workspace) : FsArtifactStore.openReadOnly(options.workspace));
-    } catch (error) {
-      return { kind: 'store-error', stage: 'workspace', issues: [{ message: error instanceof Error ? error.message : String(error) }] };
-    }
+    const opened = await openWorkspace(options.workspace, mode);
+    if (!opened.ok) return opened.outcome;
+    const { store } = opened;
     const evaluator = options.evaluatorFactory === undefined ? new WorkerEvaluator({ deadlineMs: CLASSIFICATION_EVALUATION_DEADLINE_MS }) : options.evaluatorFactory(CLASSIFICATION_EVALUATION_DEADLINE_MS);
     try {
       return { kind: 'published', summary: await work(await load(options, store, evaluator, mode)) };

@@ -39,6 +39,22 @@ export function describeError(error: unknown): string {
   return error instanceof Error ? `${errorCode(error)}: ${error.message}` : String(error);
 }
 
+/** The real place a path names, also when its last parts do not exist yet. */
+export async function realPlace(file: string): Promise<string> {
+  let probe = path.resolve(file);
+  let suffix = '';
+  for (;;) {
+    try {
+      return path.join(await realpath(probe), suffix);
+    } catch {
+      const parent = path.dirname(probe);
+      if (parent === probe) return path.join(probe, suffix);
+      suffix = path.join(path.basename(probe), suffix);
+      probe = parent;
+    }
+  }
+}
+
 /**
  * Resolves `segments` below `rootReal` (an already real, absolute path) and
  * checks that no existing component is a symbolic link or junction and that

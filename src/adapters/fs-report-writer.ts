@@ -11,8 +11,8 @@ import { describeError, errorCode, isInside } from './fs-common.js';
 
 export type WrittenFile = { readonly ok: true } | { readonly ok: false; readonly code: 'exists' | 'no-directory' | 'refused-place' | 'io'; readonly message: string };
 
-/** `kept`: a directory below which nothing may be written, also when the way there goes through a link. */
-export async function writeNewFile(file: string, bytes: Uint8Array, kept: string): Promise<WrittenFile> {
+/** `kept`: directories below which nothing may be written, also when the way there goes through a link. */
+export async function writeNewFile(file: string, bytes: Uint8Array, kept: readonly string[]): Promise<WrittenFile> {
   let parent: string;
   try {
     parent = await realpath(path.dirname(path.resolve(file)));
@@ -20,7 +20,7 @@ export async function writeNewFile(file: string, bytes: Uint8Array, kept: string
     return { ok: false, code: 'no-directory', message: 'the directory of the output file does not exist' };
   }
   try {
-    if (isInside(await realpath(kept), parent)) return { ok: false, code: 'refused-place', message: 'the output file has to be outside the workspace' };
+    for (const dir of kept) if (isInside(await realpath(dir), parent)) return { ok: false, code: 'refused-place', message: 'the output file has to be outside the workspace' };
     const target = path.join(parent, path.basename(file));
     const handle = await open(target, 'wx', 0o600);
     let written = false;
