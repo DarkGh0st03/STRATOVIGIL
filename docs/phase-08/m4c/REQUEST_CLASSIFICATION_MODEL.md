@@ -103,6 +103,20 @@ The opposite case is not read either, from classifier 0.3.0: a set operator on
 a key with one value, also when the value is known (`key-not-split`,
 `valuedness`). AWS advises against it and does not say what it gives.
 
+## Principals named by a unique id
+
+AWS stores the principals of a policy as
+[unique ids](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html)
+and shows the ARN while the principal exists. A policy can therefore name a
+user or a role by an id such as `AROA…`. The evaluator compares ARNs only, and
+would take the caller for somebody else: a Deny would be missed, and a grant
+too. Each reader looks for these ids itself. An id is about somebody else only
+when the evidence records the id of the caller, or of the role of the session
+that asks, and it is a different one. Otherwise nothing is concluded
+(`principal-id-not-established`), whatever the other statements say. The same
+holds for the resource policies of the other services and for the trust policy
+of a path.
+
 ## NotPrincipal
 
 AWS documents that a role trust policy

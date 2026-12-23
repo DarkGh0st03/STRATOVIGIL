@@ -17,7 +17,7 @@ import type { Evaluator } from '../../src/ports/index.js';
 import { MEMBER, MEMBER2, type ManagedPolicySpec, type PrincipalSpec } from '../validation/world.js';
 import type { World as GroupWorld } from '../evidence/group-world.js';
 import { ADMIN, BOB, BOB_ID, LISTED, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
-import { historyCase } from './history-classification-world.js';
+import { historyCase, type Change } from './history-classification-world.js';
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification } from '../../src/verification/index.js';
 import { CALLER, SESSION, TARGET, allow, asSession, deny, doc, environment, inOrganization, supplied, trusts, type Case } from './request-world.js';
@@ -300,6 +300,40 @@ describe('group evidence that contradicts itself', () => {
 it('group evidence about another policy says nothing of the boundary', async () => {
   const world = { principals: [{ arn: BOB, type: 'user', uniqueId: BOB_ID, inline: { ask: doc(allow()) }, boundary: LIMIT }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }], managedPolicies: [limit(allow())] } as const;
   expect(seen(await exposed(suppliedByUser({ inline: { ask: doc(allow()) }, managed: doc(OTHER), world }, evaluator)))).toEqual(VALIDATED);
+});
+
+describe('a step that changes the managed policies or the boundary of the caller', () => {
+  const ASK = { ask: doc(allow()) };
+  /** What the position after the change says of the request of `app`, when `app` begins as `caller` says. */
+  const after = async (caller: Partial<PrincipalSpec>, changes: readonly Change[]): Promise<unknown> => {
+    const input = historyCase({ changes, groups: groupsOf({}, 'AIDAEXAMPLEEXAMPLE01'), world: { principals: [
+      { arn: BOB, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: {}, boundary: null },
+      { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: names(BOB), inline: {}, boundary: null, ...caller },
+      { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: doc(trusts()), boundary: null },
+    ], managedPolicies: [limit(allow()), { arn: EXTRA, doc: doc(OTHER) }] } }, evaluator);
+    const r = await classifyHistory(input);
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    const v = await verifyHistoryClassification({ ...input, classification: r.value, profileDigest: fragmentProfileDigest(fragmentProfile()), read: async (ref) => { const x = await input.store.read(ref); return x.ok ? x.value : null; } });
+    return [r.value.positions.map((p) => [p.stepId, p.classification?.engineStatus]), v.status, v.outcome];
+  };
+  // The requests of these steps have no entry in the registry: the whole is REJECTED or UNKNOWN.
+  const at = (n: number, last: 'allowed-in-every-region' | 'denied-in-every-region'): unknown => [
+    [['s1', 'allowed-in-every-region'], ...Array.from({ length: n }, (_, i) => [`o${String(i + 1)}`, 'unknown']), ['s2', last]],
+    'VERIFIED',
+    last === 'denied-in-every-region' ? 'REJECTED' : 'UNKNOWN',
+  ];
+  it.each([
+    ['sets a boundary that allows', { inline: ASK }, [{ op: 'limit', policyArn: LIMIT }], 'allowed-in-every-region'],
+    ['sets a boundary that does not', { inline: ASK }, [{ op: 'limit', policyArn: EXTRA }], 'denied-in-every-region'],
+    ['replaces a boundary that allows', { inline: ASK, boundary: LIMIT }, [{ op: 'limit', policyArn: EXTRA }], 'denied-in-every-region'],
+    ['replaces a boundary that does not', { inline: ASK, boundary: EXTRA }, [{ op: 'limit', policyArn: LIMIT }], 'allowed-in-every-region'],
+    ['removes a boundary', { inline: ASK, boundary: EXTRA }, [{ op: 'unlimit' }], 'allowed-in-every-region'],
+    ['attaches a policy', {}, [{ op: 'attach', policyArn: LIMIT }], 'allowed-in-every-region'],
+    ['detaches a policy', { managed: [LIMIT] }, [{ op: 'detach', policyArn: LIMIT }], 'denied-in-every-region'],
+    ['attaches one and then sets a boundary', {}, [{ op: 'attach', policyArn: LIMIT }, { op: 'limit', policyArn: EXTRA }], 'denied-in-every-region'],
+  ] as const)('%s', async (_name, caller, changes, last) => {
+    expect(await after(caller, changes)).toEqual(at(changes.length, last));
+  });
 });
 
 describe('a role assumed on the way', () => {

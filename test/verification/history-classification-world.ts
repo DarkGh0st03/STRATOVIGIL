@@ -23,8 +23,11 @@ export const BOB_ARN = `arn:aws:iam::${MEMBER}:user/bob`;
 /** The session of `app` that the step `s1` opens. */
 export const APP_SESSION = `arn:aws:sts::${MEMBER}:assumed-role/app/session-s1`;
 
-/** One change of an inline policy of `app` by its own session. */
-export type Change = { readonly op: 'put'; readonly name: string; readonly document: object; readonly supplied?: boolean } | { readonly op: 'delete'; readonly name: string };
+/** One change of `app` by its own session: an inline policy, a managed policy (`attach`, `detach`) or its boundary (`limit`, `unlimit`). */
+export type Change =
+  | { readonly op: 'attach' | 'detach' | 'limit'; readonly policyArn: string }
+  | { readonly op: 'unlimit' }
+  | { readonly op: 'put'; readonly name: string; readonly document: object; readonly supplied?: boolean } | { readonly op: 'delete'; readonly name: string };
 export interface HistoryCase {
   readonly inline?: Readonly<Record<string, object>>;
   readonly trust?: object;
@@ -46,6 +49,22 @@ export type HistoryInput = Omit<ClassifyHistoryInput, 'store'> & { readonly stor
 
 const NO_ENDPOINT = { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' } as const;
 const NO_SESSION_POLICY = { state: 'none', assumptionId: 'no-session-policy' } as const;
+
+/** The documented call of a change, with the parameter whose value it writes. */
+function callOf(change: Change): { readonly operation: string; readonly parameters: Record<string, string>; readonly written: string } {
+  switch (change.op) {
+    case 'put':
+    case 'delete':
+      return { operation: change.op === 'put' ? 'iam:PutRolePolicy' : 'iam:DeleteRolePolicy', parameters: { PolicyName: change.name }, written: 'PolicyDocument' };
+    case 'attach':
+    case 'detach':
+      return { operation: change.op === 'attach' ? 'iam:AttachRolePolicy' : 'iam:DetachRolePolicy', parameters: { PolicyArn: change.policyArn }, written: 'PolicyArn' };
+    case 'limit':
+      return { operation: 'iam:PutRolePermissionsBoundary', parameters: { PermissionsBoundary: change.policyArn }, written: 'PermissionsBoundary' };
+    case 'unlimit':
+      return { operation: 'iam:DeleteRolePermissionsBoundary', parameters: {}, written: '' };
+  }
+}
 
 export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput {
   const roleTrust = doc({ Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: 'sts:AssumeRole' });
@@ -71,8 +90,13 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   const documents: WrittenDocument[] = [];
   const overlays: StateOverlay[] = [m1.overlay];
   const plans = (c.changes ?? []).map((change, i) => {
-    const slot = slotOf(app, 'identity-inline', { by: 'name', name: change.name });
-    let value: string | null = null;
+    const slot =
+      change.op === 'put' || change.op === 'delete'
+        ? slotOf(app, 'identity-inline', { by: 'name', name: change.name })
+        : change.op === 'attach' || change.op === 'detach'
+          ? slotOf(app, 'identity-managed-attachment', { by: 'policy-arn', policyArn: change.policyArn })
+          : slotOf(app, 'permissions-boundary', { by: 'singleton' });
+    let value: string | null = change.op === 'attach' || change.op === 'limit' ? change.policyArn : null;
     if (change.op === 'put') {
       const { raw, canonical } = store.add(JSON.stringify(change.document));
       if (canonical === null) throw new Error('not a document');
@@ -89,7 +113,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   });
   const assessment = assess(m1.state, { defaultMaxAgeSeconds: 365 * 86_400 });
   const w: EnvWorld = { state: m1.state, o0: m1.overlay, o1: overlays.at(-1) as StateOverlay, assessment, support: { state: m1.state, overlays, assessment } };
-  const content = fact('policy-document');
+  const content = fact('written-value');
   const environment = after(w, created(w), ...(plans.length === 0 ? [opening(m1.overlay, 'r1')] : plans.map((p, i) => opening(p.before, `r${String(i + 1)}`, p.value === null ? [] : [D(content, val(p.value))]))));
   const session = { identityId: app, session: 's1' };
   const steps = [
@@ -98,8 +122,8 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       const id = String(i + 1);
       const variable = p.value === null ? null : idOf(w, environment, i + 1, content);
       const effect = variable === null ? removeOf('e-1', p.slot) : setOf('e-1', p.slot, variable);
-      const operation = p.change.op === 'put' ? 'iam:PutRolePolicy' : 'iam:DeleteRolePolicy';
-      return opStep(`o${id}`, session, claimDoc(operation, app, { PolicyName: p.change.name }, variable === null ? {} : { PolicyDocument: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
+      const { operation, parameters, written } = callOf(p.change);
+      return opStep(`o${id}`, session, claimDoc(operation, app, parameters, variable === null ? {} : { [written]: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
     }),
     ...(c.last === null ? [] : [assumeStep('s2', session, { ...c.last, target })]),
   ];
@@ -112,7 +136,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
     s2: { ...base, requestId: 'req-s2', principalArn: APP_SESSION, action: 'sts:AssumeRole', resourceArn: TARGET, sessionPolicy: NO_SESSION_POLICY },
   };
   plans.forEach((p, i) => {
-    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: APP_SESSION, action: p.change.op === 'put' ? 'iam:PutRolePolicy' : 'iam:DeleteRolePolicy', resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
+    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: APP_SESSION, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
   });
   const requests = steps.flatMap(({ stepId }): PositionRequest[] => {
     const change = c.requests?.[stepId];

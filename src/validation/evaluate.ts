@@ -73,6 +73,20 @@ async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution)
   return { ok: true, documents };
 }
 
+/**
+ * The policies that name an AWS principal by a unique id which may be the
+ * caller's. AWS stores principals so and shows the ARN while the principal
+ * exists; the evaluator compares ARNs only and would take the caller for
+ * somebody else. An id is about another principal only when the evidence
+ * records the id of the caller (of its role, for a session) and it differs.
+ */
+export function namedByUniqueId(resolution: PolicyResolution, snapshot: Snapshot, documents: ReadonlyMap<string, unknown>): string[] {
+  const own = snapshot.identities.find((i) => i.identityId === resolution.principalIdentity)?.uniqueId ?? 'unknown';
+  const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : [v]).filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x));
+  const ids = (document: unknown): unknown[] => objects(document).flatMap((d) => objects(d['Statement'])).flatMap((s) => [...objects(s['Principal']), ...objects(s['NotPrincipal'])]).flatMap((p) => p['AWS'] ?? []).filter((v) => typeof v === 'string' && /^A[A-Z0-9]{15,127}$/u.test(v));
+  return resolution.policies.filter((p) => ids(documents.get(p.entryId)).some((id) => own === 'unknown' || id === own)).map((p) => p.entryId);
+}
+
 /** A request resolved with its documents and context, ready for the evaluator, or concluded before it. */
 export type PreparedRequest =
   | { readonly kind: 'rejected'; readonly issues: readonly string[] }
@@ -88,7 +102,9 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
   const loaded = resolution.inputErrors.length > 0 ? ({ ok: true, documents: new Map() } as const) : await loadDocuments(input.store, resolution);
   const documents = loaded.ok ? loaded.documents : new Map<string, unknown>();
   const built = buildRequestContext({ spec, resolution, documents });
-  const resolved = assembleResolvedRequest(input.snapshot, spec, resolution, built);
+  const assembled = assembleResolvedRequest(input.snapshot, spec, resolution, built);
+  const open = namedByUniqueId(resolution, input.snapshot, documents);
+  const resolved: ResolvedRequest = open.length === 0 ? assembled : { ...assembled, blockers: [...assembled.blockers, { code: 'principal-id-not-established', message: 'a policy names a principal by a unique id that is, or may be, the one of the caller; the evaluator compares ARNs only', evidence: open.slice(0, 64) }] };
   if (!loaded.ok) {
     if (loaded.code.startsWith('policy-document-')) {
       // P6 for declared documents: same treatment as a rejected snapshot document.

@@ -70,6 +70,8 @@ INCONCLUSIVE.
   `sts:AssumeRole`, lists tested as single values, `NotPrincipal`): for a
   stored path only the engine applies them. A record made before the engine
   had a rule is not found out here; the versions in the certificate say so;
+- a trust policy that names a principal by a unique id which is, or may be, the
+  one of the caller (INCONCLUSIVE, from verifier 0.1.2);
 - refutations by complete filter or complete grant sources (INCONCLUSIVE);
 - IAM users and groups (separate evidence-backed extension before M4);
 - managed identity policies, present permissions boundaries, session policies, session tags, source identity, external id;

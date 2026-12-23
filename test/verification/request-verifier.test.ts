@@ -68,6 +68,29 @@ const lying = (change: (o: Extract<EvaluatorObservation, { kind: 'evaluated' }>)
   },
 });
 
+describe('a Deny that applies and that the evaluator does not name', () => {
+  const ELSEWHERE = { NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+  const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
+  const at: Case = {
+    inline: { no: doc(deny()), ask: doc(allow()) },
+    trust: doc(deny(ELSEWHERE, { Principal: '*', Resource: undefined }), trusts(), deny(undefined, { Principal: root, Resource: undefined })),
+    spec: { declaredContext: [environment('aws:SourceIp', 'network')] },
+  };
+  it('is not confirmed, and the claim that names it is not called false', async () => {
+    const { input, claim } = await classify(at);
+    expect(claim.engineStatus).toBe('denied-in-every-region');
+    const v = await verify(claim, input);
+    expect([v.status, v.outcome, ...new Set(v.checks.filter((x) => x.status !== 'pass').map((x) => x.detail))]).toEqual(['INCONCLUSIVE', 'UNKNOWN', 'the claim names a Deny that applies here and that the evaluator does not name']);
+    // Neither the statement that allows, nor the Deny whose condition is not read, is one that decides.
+    const cell = claim.cells.find((c) => c.decisive.length > 0);
+    const policy = claim.policies.findIndex((p) => p.policyClass === 'trust');
+    for (const statement of [1, 0]) {
+      if (cell !== undefined) cell.decisive = [{ policy, statement }];
+      expect((await verify(claim, input)).status).toBe('FAILED');
+    }
+  });
+});
+
 describe('an altered classification is never VERIFIED', () => {
   type Change = (c: RequestClassification) => void;
   const flip = (d: string): 'allow' | 'deny' => (d === 'allow' ? 'deny' : 'allow');

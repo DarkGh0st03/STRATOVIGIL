@@ -202,7 +202,19 @@ async function boundary(ev: EvidenceView, read: Reader, owner: ScopedIdentity, a
   return { ok: true, policies: [{ policyClass: 'permissions-boundary', level: null, name: 'v:boundary', document: managed.document, sha256: managed.sha256, policyArn: only.content.target.policyArn }] };
 }
 
-async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity): Promise<Collected> {
+/**
+ * Whether an entry under `AWS` says for certain that it is not the caller, or
+ * says it in a form the evaluator reads: everyone, an account, or an ARN.
+ * What is left is a unique id, which the evaluator never matches: it is
+ * somebody else's only when the evidence has another id for the caller.
+ */
+function readable(entry: unknown, caller: ScopedIdentity): boolean {
+  if (typeof entry !== 'string') return false;
+  if (entry === '*' || entry.startsWith('arn:') || /^[0-9]{12}$/u.test(entry)) return true;
+  return caller.uniqueId !== 'unknown' && caller.uniqueId !== entry;
+}
+
+async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, caller: ScopedIdentity): Promise<Collected> {
   const slots = ev.slots(target.identityId, 'trust-policy');
   const only = slots[0];
   if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'trust policy of the target role not evidenced' };
@@ -212,6 +224,11 @@ async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity): Pr
   // A trust policy cannot use NotPrincipal (IAM-NOTPRIN): what one does with it is not documented. Read here, not left to the grammar both sides share.
   const body = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['Statement'] : undefined;
   if ((Array.isArray(body) ? body : [body]).some((s: unknown) => typeof s === 'object' && s !== null && Object.hasOwn(s, 'NotPrincipal'))) return { ok: false, reason: 'the trust policy uses NotPrincipal' };
+  for (const s of (Array.isArray(body) ? body : [body]) as unknown[]) {
+    const principal = typeof s === 'object' && s !== null ? (s as Record<string, unknown>)['Principal'] : undefined;
+    const aws = typeof principal === 'object' && principal !== null ? (principal as Record<string, unknown>)['AWS'] : undefined;
+    if (aws !== undefined && !(Array.isArray(aws) ? (aws as unknown[]) : [aws]).every((e) => readable(e, caller))) return { ok: false, reason: 'the trust policy names a principal by a unique id that is, or may be, the one of the caller' };
+  }
   return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', document, sha256: only.content.document.canonical.sha256 }] };
 }
 
@@ -282,7 +299,7 @@ export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedId
   if (!identity.ok) return no(identity.reason);
   const pb = await boundary(ev, read, caller, attached);
   if (!pb.ok) return no(pb.reason);
-  const t = await trust(ev, read, target);
+  const t = await trust(ev, read, target, caller);
   if (!t.ok) return no(t.reason);
   const scp = await orgPolicies(ev, read, callerAccount, 'scp');
   if (!scp.ok) return no(scp.reason);

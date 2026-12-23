@@ -23,7 +23,7 @@ source, and in a history the step it is about. `bearing` says what it means:
 | --- | --- |
 | `constraint-failure` | a persistent source identity or tag key is violated |
 | `incomplete-evidence` | a listing is not complete, a document is missing or was written but not supplied |
-| `unsupported-semantics` | an operator outside the fragment, an operation without a registry entry, a list tested as a single value, a permission beside the action, a `NotPrincipal` that may deny |
+| `unsupported-semantics` | an operator outside the fragment, an operation without a registry entry, a list tested as a single value, a permission beside the action, a `NotPrincipal` that may deny, a unique id that may name the caller |
 | `contradictory-observations` | conflicting evidence, a declaration against the evidence |
 | `unverifiable-state-change` | the history is not established, or its state cannot be projected |
 | `context-gap` | an unknown key decides, or two positions depend on context |

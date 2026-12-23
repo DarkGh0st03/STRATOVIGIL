@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.5.0';
+export const REQUEST_VERIFIER_VERSION = '0.6.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.4.0', resolver: '0.4.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.4.0', resolver: '0.5.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -563,6 +563,11 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     domains.data.some((d) => needsMore(d.key) && !apart(d.key) && d.values.length > 0);
   const scene: Scene = { order, set: set.value, spec: spec.data, sameAccount: accountOf(actors.value.callerArn) === spec.data.resourceAccountId, user: actors.value.user, unread };
 
+  const isDeny = (name: string): boolean => {
+    const [p, s] = name.split(':').map(Number);
+    return rec(statementsOf(documents[p ?? -1])[s ?? -1])?.['Effect'] === 'Deny';
+  };
+
   // Every cell, asked again; cells on which the same statements apply are one question.
   const asked = new Map<string, Rebuilt>();
   let evaluator = '';
@@ -585,8 +590,12 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     else {
       const { named: by } = mine;
       const same = cell.decision === mine.decision && cell.basis === mine.basis;
-      const statements = cell.decisive.every((d) => by.has(nameOf(d.policy, d.statement))) && (cell.decisive.length > 0 || by.size === 0);
-      if (!same || !statements) checks.add(`cell:${String(n)}`, 'fail', same ? 'the deciding statements are not those rebuilt' : `the decision is ${mine.decision} (${mine.basis ?? 'a grant'}), not ${cell.decision} (${cell.basis ?? 'a grant'})`);
+      const others = cell.decisive.map((d) => nameOf(d.policy, d.statement)).filter((d) => !by.has(d));
+      const statements = others.length === 0 && (cell.decisive.length > 0 || by.size === 0);
+      // The evaluator does not name every Deny that applies. One the claim names, that applies here too, is not confirmed and not refuted.
+      const unnamed = same && mine.basis === 'explicit-deny' && others.length > 0 && others.every((d) => held.has(d) && isDeny(d));
+      if (unnamed) checks.add(`cell:${String(n)}`, 'inconclusive', 'the claim names a Deny that applies here and that the evaluator does not name');
+      else if (!same || !statements) checks.add(`cell:${String(n)}`, 'fail', same ? 'the deciding statements are not those rebuilt' : `the decision is ${mine.decision} (${mine.basis ?? 'a grant'}), not ${cell.decision} (${cell.basis ?? 'a grant'})`);
     }
   }
   checks.equal('evaluator', !checks.clean() || claim.versions.evaluator === evaluator, 'the claim names the evaluator that answers here');

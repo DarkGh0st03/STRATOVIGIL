@@ -49,6 +49,7 @@ the normative vectors in `test/normative/vectors/`.
 | Unknown operator, `NullIfExists`, wrong Effect, misspelt or missing elements, Principal in identity, session, boundary or SCP policies, a resource statement without Principal, malformed principal values, Resource in a trust policy, SCP Allow with a specific resource, customer RCP with Allow, non-`*` Principal, NotAction or NotPrincipal | error (ERR-01..05, ERR-08, ERR-09, ORG-14, GR2-03, GR2-04) |
 | Case variants of operators, `BinaryEquals`, policy variables, case-duplicate condition keys, Federated or CanonicalUser principals, NotPrincipal with Allow | unsupported (GR2-01, GR2-02, GR2-05) |
 | NotPrincipal in a role trust policy (Effect Deny) | unsupported from adapter 0.4.0: AWS documents that a trust policy cannot use it |
+| AWS principal that is a unique id, in a resource or trust policy | evaluated when the evidence has another id for the caller; otherwise UNKNOWN from resolver 0.5.0 (`principal-id-not-established`), because the evaluator compares ARNs only |
 | NotPrincipal with Deny in a resource policy | evaluated (NP-01, NP-02). From conclusion rules 0.4.0 it never leaves an ALLOW when it does not name the account of the caller, or when the caller has or may have a permissions boundary: whether it denies is then not certain (`notprincipal-not-established`) |
 | Duplicate JSON keys | error at the M1 parsing boundary (ERR-10, P6) |
 | Malformed request principal | error (request contract, ERR-07) |

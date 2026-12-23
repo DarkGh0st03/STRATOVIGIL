@@ -35,9 +35,9 @@ type Obj = Record<string, unknown>;
 const resultOf = async (workspace: string, runId: string): Promise<PathResult> => (await readPathRun(workspace, runId)).outputs.get('path-result')?.value as PathResult;
 
 describe('verifier version', () => {
-  it('is 0.1.1 and bound into the build identity', async () => {
-    expect(VERIFIER_VERSION).toBe('0.1.1');
-    expect((await buildIdentity()).verifierVersion).toBe('0.1.1');
+  it('is 0.1.2 and bound into the build identity', async () => {
+    expect(VERIFIER_VERSION).toBe('0.1.2');
+    expect((await buildIdentity()).verifierVersion).toBe('0.1.2');
   });
 
   it('a record made by verifier 0.1.0 is not reused (PENDING)', async () => {

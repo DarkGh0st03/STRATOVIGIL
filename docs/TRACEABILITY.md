@@ -95,6 +95,8 @@ separate commit after it.
 | `evidence/2a48afe82dcde753a1650eafeed92d740627cc79/` | final source commit of the policies of a user's groups in both classifications | evidence of that change |
 | `evidence/a776fecdf0b764059618bc6734aba577a8befde7/` | final source commit of the corrections of the experiment harness: expected results of a run, calls for each operation, comparison of valid runs only | evidence of that change; the real runs are outside it |
 | `evidence/30949642d2a7167d6ea0f2560c3a963ed9e9f3b3/` | final source commit of the confined profile: comparison of the effective settings, endings, handling of files and image definition with an engine that starts nothing | evidence of that change; the proof on a real engine is outside it |
+| `evidence/a28d15d8d5d31321f8e744eb2625d3c19afe0af3/` | final source commit of the managed policies and the permissions boundary of the caller in the verifier | evidence of that change |
+| `evidence/d0fe77ff31bf2ceb02b211fb1972cc34117c2eb3/` | final source commit of the stricter confined run | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this
