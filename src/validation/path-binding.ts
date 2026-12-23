@@ -82,11 +82,25 @@ function assumptionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[])
   ];
 }
 
-/** The external identifier a request states for its call; undefined when it states none. */
-const externalIdOf = (spec: RequestSpec): string | undefined => {
-  const value = spec.declaredContext.find((c) => c.key.toLowerCase() === 'sts:externalid')?.value;
-  return value?.state === 'present' && typeof value.value === 'string' ? value.value : undefined;
-};
+/**
+ * The external identifier of the call of a request: undefined when it says
+ * nothing of one, or that there is none; null when it speaks of one and not as
+ * one text, as a list or a domain does.
+ */
+function externalIdOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string | null | undefined {
+  const about = (c: { readonly key: string }): boolean => c.key.toLowerCase() === 'sts:externalid';
+  if (domains.some(about)) return null;
+  const declared = spec.declaredContext.filter(about);
+  const value = declared[0]?.value;
+  if (value === undefined || (declared.length === 1 && value.state === 'known-absent')) return undefined;
+  return declared.length === 1 && value.state === 'present' && typeof value.value === 'string' ? value.value : null;
+}
+
+/** The regions a request says its call may name. */
+function regionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
+  const about = (c: { readonly key: string }): boolean => c.key.toLowerCase() === 'aws:requestedregion';
+  return [...spec.declaredContext.filter(about).flatMap((c) => (c.value.state === 'present' ? c.value.value : [])), ...domains.filter(about).flatMap((d) => d.values)];
+}
 
 export function bindPath(input: BindPathInput): BindPathResult {
   const candidate = CandidatePath.safeParse(input.candidate);
@@ -114,9 +128,13 @@ export function bindPath(input: BindPathInput): BindPathResult {
   // The steps, side by side.
   if (c.transitions.length !== history.steps.length) open('steps', `${String(c.transitions.length)} in the candidate, ${String(history.steps.length)} in the history`);
   if (c.transitions.some((t, i) => t.step !== i + 1)) open('steps', 'the candidate does not number its steps from 1');
-  const [accounts, services] = [new Set([accountOf(arnOf(history.initial.identityId))]), new Set<string>()];
+  const [accounts, services, regions] = [new Set([accountOf(arnOf(history.initial.identityId))]), new Set<string>(), new Set<string>()];
   const steps: PathBinding['steps'] = [];
-  const claimed = new Set(c.assumptions.map((a) => a.assumptionId));
+  const claimed = new Set<string>();
+  for (const { assumptionId } of c.assumptions) {
+    if (claimed.has(assumptionId)) open('assumption', `${assumptionId} is declared twice`);
+    claimed.add(assumptionId);
+  }
   let last: Act | null = null;
   history.steps.forEach((raw, i) => {
     const t = c.transitions[i];
@@ -132,14 +150,17 @@ export function bindPath(input: BindPathInput): BindPathResult {
     const spec = RequestSpec.safeParse(own[0]?.spec);
     const domains = DeclaredKeyDomain.array().safeParse(own[0]?.domains);
     if (own.length !== 1 || !spec.success || !domains.success) open('request', `${String(own.length)} requests, or one that does not parse`, stepId);
-    else for (const id of new Set(assumptionsOf(spec.data, domains.data))) if (!claimed.has(id)) open('assumption', id, stepId);
+    else {
+      for (const id of new Set(assumptionsOf(spec.data, domains.data))) if (!claimed.has(id)) open('assumption', id, stepId);
+      for (const region of regionsOf(spec.data, domains.data)) regions.add(region);
+    }
 
     if (t === undefined) return;
     if (act.family === null || t.family !== act.family) open('family', `${t.family} in the candidate, ${act.family ?? act.action} in the history`, stepId);
     if (!isPrincipal(t.actor, arnOf(actor.identityId))) open('actor', 'another principal acts', stepId);
     if (!isPrincipal(t.target, arnOf(act.targetId))) open('target', 'the step is on another principal', stepId);
     const said = new Map<string, string | null>(act.parameters);
-    const external = act.action === 'sts:AssumeRole' && spec.success ? externalIdOf(spec.data) : undefined;
+    const external = act.action === 'sts:AssumeRole' && spec.success && domains.success ? externalIdOf(spec.data, domains.data) : undefined;
     if (external !== undefined) said.set('ExternalId', external);
     compareParameters(t.parameters, said, (name) => {
       open('parameter', name, stepId);
@@ -154,6 +175,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
 
   for (const a of accounts) if (!c.domain.accountIds.includes(a)) open('domain', `account ${a}`);
   for (const s of services) if (!c.domain.services.includes(s)) open('domain', `service ${s}`);
+  for (const r of regions) if (!c.domain.regions.includes(r)) open('domain', `region ${r}`);
   if (c.bounds.maxSteps < history.steps.length) open('domain', 'more steps than the candidate allows');
 
   if (issues.length > PATH_BINDING_LIMITS.maxIssues) issues.length = PATH_BINDING_LIMITS.maxIssues;

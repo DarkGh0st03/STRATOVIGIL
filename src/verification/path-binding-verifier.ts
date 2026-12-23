@@ -35,7 +35,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.1.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.2.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -54,6 +54,7 @@ export interface PathBindingVerificationInput {
 export type PathBindingVerdict = Pick<PathBindingVerification, 'verificationStatus' | 'bound' | 'outcome' | 'dependsOn' | 'checks'>;
 
 type Difference = readonly [code: PathBindingIssue['code'], stepId: string | null];
+type Parameter = readonly [name: string, value: string];
 /** One step of the path the history describes. */
 interface Described {
   readonly stepId: string;
@@ -61,13 +62,13 @@ interface Described {
   readonly actor: string | null;
   readonly target: string | null;
   readonly action: string | null;
-  /** `name=value` of every parameter; `complete` is false when the step has one whose value is not known as text. */
-  readonly parameters: readonly string[];
+  /** Name and value of every parameter; `complete` is false when the step has one whose value is not known as text. */
+  readonly parameters: readonly Parameter[];
   readonly complete: boolean;
 }
 
 /** The path of the history, with the acting principal followed from the first one. */
-function describe(h: TransitionHistory, arn: (id: string) => string | null, externalId: (stepId: string) => readonly string[]): Described[] {
+function describe(h: TransitionHistory, arn: (id: string) => string | null, externalId: (stepId: string) => readonly (string | null)[]): Described[] {
   let acting = h.initial.identityId;
   return h.steps.map((raw): Described => {
     const actor = arn(acting);
@@ -75,8 +76,11 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
     if (role.success) {
       const { stepId, target, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = role.data;
       acting = target.identityId;
-      const named = [`RoleSessionName=${sessionName}`, ...(sourceIdentity === null ? [] : [`SourceIdentity=${sourceIdentity}`]), ...externalId(stepId).map((v) => `ExternalId=${v}`)];
-      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named.sort(), complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy };
+      const external = externalId(stepId);
+      const named: Parameter[] = [['RoleSessionName', sessionName]];
+      if (sourceIdentity !== null) named.push(['SourceIdentity', sourceIdentity]);
+      for (const v of external) if (v !== null) named.push(['ExternalId', v]);
+      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null) };
     }
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
@@ -90,13 +94,14 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       actor,
       target: arn(claim.data.target.identityId),
       action: claim.data.operation,
-      parameters: Object.entries(parameters)
-        .map(([n, v]) => `${n}=${v}`)
-        .sort(),
+      parameters: Object.entries(parameters),
       complete: Object.keys(values).every((n) => Object.hasOwn(parameters, n)),
     };
   });
 }
+
+/** One text for a list of parameters in any order. A name and its value stay apart: either may have a `=`. */
+const listed = (parameters: readonly Parameter[]): string => JSON.stringify(parameters.map((p) => JSON.stringify(p)).sort());
 
 /** Everything in which the declared candidate is not the path the history describes. */
 function differences(p: PathBindingVerificationInput, c: CandidatePath, requests: readonly PositionRequest[]): Difference[] {
@@ -105,12 +110,19 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     if (!same) found.push([code, stepId]);
   };
   const arn = (id: string): string | null => p.snapshot.identities.find((i) => i.identityId === id)?.arn ?? null;
-  const specs = new Map<string, RequestSpec>();
+  const specs = new Map<string, { readonly spec: RequestSpec; readonly domains: readonly DeclaredKeyDomain[] }>();
   for (const r of requests) {
     const spec = RequestSpec.safeParse(r.spec);
-    if (spec.success && r.domains.every((d) => DeclaredKeyDomain.safeParse(d).success)) specs.set(r.stepId, spec.data);
+    const domains = r.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []);
+    if (spec.success && domains.length === r.domains.length) specs.set(r.stepId, { spec: spec.data, domains });
   }
-  const path = describe(p.history, arn, (stepId) => (specs.get(stepId)?.declaredContext ?? []).flatMap((k) => (k.key.toLowerCase() === 'sts:externalid' && k.value.state === 'present' && typeof k.value.value === 'string' ? [k.value.value] : [])));
+  /** What the request of a step says of one key: a text for each value; null for a value, or a set of them, it leaves open. */
+  const stated = (stepId: string, key: string): (string | null)[] => {
+    const own = specs.get(stepId);
+    const values = [...(own?.spec.declaredContext ?? []).map((k) => [k.key, k.value] as const), ...(own?.domains ?? []).map((d) => [d.key, null] as const)].filter(([k]) => k.toLowerCase() === key).map(([, v]) => v);
+    return values.length === 1 && values[0]?.state === 'known-absent' ? [] : values.map((v) => (v?.state === 'present' && typeof v.value === 'string' ? v.value : null));
+  };
+  const path = describe(p.history, arn, (stepId) => stated(stepId, 'sts:externalid'));
 
   check(p.startOverlay.overlayDigest === p.seedOverlayDigest && c.initialState.abstractState.length === 0, 'initial-state');
   const first = c.initialState.foothold;
@@ -119,8 +131,9 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   check(c.transitions.map((t) => t.step).join() === path.map((_, i) => i + 1).join(), 'steps');
 
   const declared = new Set(c.assumptions.map((a) => a.assumptionId));
+  check(declared.size === c.assumptions.length, 'assumption');
   for (const [i, d] of path.entries()) {
-    const spec = specs.get(d.stepId);
+    const spec = specs.get(d.stepId)?.spec;
     const own = requests.filter((r) => r.stepId === d.stepId);
     if (d.action === null) {
       check(false, 'family', d.stepId);
@@ -141,7 +154,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     check(t.family === d.family, 'family', d.stepId);
     check(t.actor.kind === 'principal' && t.actor.arn === d.actor, 'actor', d.stepId);
     check(t.target.kind === 'principal' && t.target.arn === d.target, 'target', d.stepId);
-    check(d.complete && JSON.stringify(t.parameters.map((x) => `${x.name}=${x.value}`).sort()) === JSON.stringify(d.parameters), 'parameter', d.stepId);
+    check(d.complete && listed(t.parameters.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
   }
   check(
     requests.every((r) => path.some((d) => d.stepId === r.stepId)),
@@ -152,7 +165,13 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
 
   const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null ? [] : [d.target]))];
   const inside = arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
-  check(inside && path.length <= c.bounds.maxSteps, 'domain');
+  // A region a request names, alone, in a list or in a domain, is one of the candidate.
+  const regions = path.flatMap((d) => {
+    const own = specs.get(d.stepId);
+    const named = [...(own?.spec.declaredContext ?? []).map((k) => ({ key: k.key, values: k.value.state === 'present' ? [k.value.value].flat() : [] })), ...(own?.domains ?? [])];
+    return named.flatMap((k) => (k.key.toLowerCase() === 'aws:requestedregion' ? k.values : []));
+  });
+  check(inside && path.length <= c.bounds.maxSteps && regions.every((x) => c.domain.regions.includes(x)), 'domain');
   return found;
 }
 

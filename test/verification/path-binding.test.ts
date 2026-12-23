@@ -16,10 +16,10 @@ import { LONG_TERM_CAPABILITY, PathBindingVerification, type CandidatePath, type
 import { canonicalDigest } from '../../src/foundation/index.js';
 import { bindPath, classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification, verifyPathBinding, type PathBindingVerdict } from '../../src/verification/index.js';
-import { MEMBER } from '../validation/world.js';
+import { MEMBER, MEMBER2 } from '../validation/world.js';
 import { groupsOf } from './group-request-world.js';
 import { BOB_ARN, historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
-import { CALLER, TARGET, allow, deny, doc } from './request-world.js';
+import { CALLER, TARGET, allow, deny, doc, trusts } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 const DIST_WORKER = new URL('../../dist/adapters/iam-evaluator/worker.js', import.meta.url);
@@ -124,6 +124,75 @@ describe('a candidate that is the path of the history', () => {
     expectDifferences(c, historyCase(two, evaluator), ['parameter s2']);
     expectDifferences(chain(), historyCase({ requests: { s2: external('x-1') } }, evaluator), ['parameter s2']);
   });
+
+  it('names an external identifier the request gives in any other form, and never compares it', () => {
+    type Stated = Partial<RequestSpec>['declaredContext'];
+    type Domain = NonNullable<HistoryCase['domains']>[string][number];
+    const declared = (key: string, value: NonNullable<Stated>[number]['value']): NonNullable<Stated> => [{ key, value, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }];
+    const domain = (values: string[], key = 'sts:ExternalId', absent = false): Domain => ({ key, valued: 'single', absent, empty: false, values, assumptionId: 'no-endpoint' });
+    const said = chain();
+    said.transitions[1]?.parameters.push({ name: 'ExternalId', value: 'x-1' });
+    const forms: readonly (readonly [context: NonNullable<Stated>, domains: readonly Domain[]])[] = [
+      [[], [domain(['x-1'])]],
+      [[], [domain(['x-1', 'x-2'])]],
+      [[], [domain([], 'sts:ExternalId', true)]],
+      [[], [domain(['x-1'], 'STS:externalID')]],
+      [[{ key: 'sts:ExternalId', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'v', scope: 'per-request' } }], [domain(['x-1'])]],
+      [declared('sts:ExternalId', { state: 'present', value: ['x-1'] }), []],
+      [[...declared('sts:ExternalId', { state: 'present', value: 'x-1' }), ...declared('sts:externalid', { state: 'present', value: 'x-1' })], []],
+    ];
+    for (const [declaredContext, domains] of forms) for (const c of [chain(), said]) expectDifferences(c, historyCase({ requests: { s2: { declaredContext } }, domains: { s2: domains } }, evaluator), ['parameter s2']);
+    // One text in other letters of the key is the same statement, and that there is none is no parameter.
+    expectDifferences(said, historyCase({ requests: { s2: { declaredContext: declared('STS:externalID', { state: 'present', value: 'x-1' }) } } }, evaluator), []);
+    expectDifferences(chain(), historyCase({ requests: { s2: { declaredContext: declared('sts:ExternalId', { state: 'known-absent' }) } } }, evaluator), []);
+    // On a step that is no role assumption the key is no parameter of the call.
+    expectDifferences(withDelete(), historyCase({ ...three, requests: { o1: { declaredContext: declared('sts:ExternalId', { state: 'present', value: 'x-1' }) } } }, evaluator), []);
+  });
+
+  it('may remove the boundary of a role, and attach or detach a policy', () => {
+    const policyArn = `arn:aws:iam::${MEMBER}:policy/limit`;
+    const by = (family: string, parameters: { name: string; value: string }[]): Candidate => {
+      const c = withDelete();
+      const t = c.transitions[1];
+      if (t === undefined) throw new Error('no step');
+      Object.assign(t, { family, parameters });
+      return c;
+    };
+    const attached = [{ name: 'PolicyArn', value: policyArn }];
+    expectDifferences(by('remove-permissions-boundary', []), historyCase({ changes: [{ op: 'unlimit' }] }, evaluator), []);
+    expectDifferences(by('modify-iam-policy', []), historyCase({ changes: [{ op: 'unlimit' }] }, evaluator), ['family o1']);
+    expectDifferences(by('modify-iam-policy', attached), historyCase({ changes: [{ op: 'detach', policyArn }] }, evaluator), []);
+    expectDifferences(by('remove-permissions-boundary', attached), historyCase({ changes: [{ op: 'detach', policyArn }] }, evaluator), ['family o1']);
+  });
+
+  it('names every account on its way', () => {
+    const FAR = `arn:aws:iam::${MEMBER2}:role/far`;
+    const h = historyCase(two, evaluator);
+    // The same history, with the last role in another account.
+    const snapshot = { ...h.snapshot, identities: h.snapshot.identities.map((i) => (i.arn === TARGET ? { ...i, arn: FAR } : i)) };
+    const c = chain();
+    const last = c.transitions[1];
+    if (last === undefined) throw new Error('no step');
+    last.target = principal(FAR);
+    c.goal.resource = principal(FAR);
+    expectDifferences(c, { ...h, snapshot }, ['domain']);
+    c.domain.accountIds.push(MEMBER2);
+    expectDifferences(c, { ...h, snapshot }, []);
+    c.domain.accountIds.shift();
+    expectDifferences(c, { ...h, snapshot }, ['domain']);
+  });
+
+  it('names every region a request says, alone, in a list and in a domain', () => {
+    const c = chain();
+    c.domain.regions = ['eu-west-1'];
+    const inRegion = (value: string | string[]): HistoryCase => ({ requests: { s1: { declaredContext: [{ key: 'aws:RequestedRegion', value: { state: 'present', value }, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }] } } });
+    const inDomain = (values: string[]): HistoryCase => ({ domains: { s2: [{ key: 'AWS:requestedregion', valued: 'single', absent: true, empty: false, values, assumptionId: 'no-endpoint' }] } });
+    for (const h of [inRegion('eu-west-1'), inRegion(['eu-west-1']), inDomain(['eu-west-1'])]) {
+      expectDifferences(c, historyCase(h, evaluator), []);
+      expectDifferences(chain(), historyCase(h, evaluator), ['domain']);
+    }
+    for (const h of [inRegion('us-east-1'), inRegion(['eu-west-1', 'us-east-1']), inDomain(['eu-west-1', 'us-east-1'])]) expectDifferences(c, historyCase(h, evaluator), ['domain']);
+  });
 });
 
 describe('one change of the candidate', () => {
@@ -158,6 +227,7 @@ describe('one change of the candidate', () => {
     ['another goal resource', (c) => void (c.goal.resource = principal(CALLER)), ['goal']],
     ['a goal that is no principal', (c) => void (c.goal.resource = { kind: 'resource', arn: TARGET }), ['goal']],
     ['an undeclared assumption', (c) => void c.assumptions.shift(), ['assumption s1', 'assumption s2']],
+    ['an assumption declared twice', (c) => void c.assumptions.push({ assumptionId: 'no-endpoint', statement: 'the opposite' }), ['assumption']],
     ['another account', (c) => void (c.domain.accountIds = ['999999999999']), ['domain']],
     ['another service', (c) => void (c.domain.services = ['iam']), ['domain']],
     ['no service', (c) => void (c.domain.services = []), ['domain']],
@@ -209,7 +279,7 @@ describe('one change of the history or of its requests', () => {
   });
 
   it('what a role assumption passes and the candidate does not say', () => {
-    for (const last of [{ sourceIdentity: 'bob' }, { sessionTags: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }, { sessionPolicy: true }]) expectDifferences(chain(), historyCase({ last }, evaluator), ['parameter s2']);
+    for (const last of [{ sourceIdentity: 'bob' }, { sessionTags: ['team'] }, { transitiveTagKeys: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }, { sessionPolicy: true }]) expectDifferences(chain(), historyCase({ last }, evaluator), ['parameter s2']);
     const c = chain();
     c.transitions[1]?.parameters.push({ name: 'SourceIdentity', value: 'bob' });
     expectDifferences(c, historyCase({ last: { sourceIdentity: 'bob' } }, evaluator), []);
@@ -217,6 +287,24 @@ describe('one change of the history or of its requests', () => {
     const tagged = chain();
     tagged.transitions[1]?.parameters.push({ name: 'Tags', value: 'team=red' });
     expectDifferences(tagged, historyCase({ last: { sessionTags: ['team'] } }, evaluator), ['parameter s2']);
+  });
+
+  it('a name and its value are two texts, also where one has the sign between them', () => {
+    const plain = historyCase(two, evaluator);
+    const h = { ...plain, history: { ...plain.history, steps: plain.history.steps.map((x, i) => (i === 1 ? { ...(x as object), sessionName: 'ab=cd' } : x)) } };
+    const c = chain();
+    const step = c.transitions[1];
+    if (step === undefined) throw new Error('no step');
+    step.parameters = [{ name: 'RoleSessionName', value: 'ab=cd' }];
+    expectDifferences(c, h, []);
+    step.parameters = [{ name: 'RoleSessionName=ab', value: 'cd' }];
+    expectDifferences(c, h, ['parameter s2']);
+  });
+
+  it('an assumption only one declared key, or a session policy, rests on', () => {
+    const context: Partial<RequestSpec> = { declaredContext: [{ key: 'aws:SecureTransport', value: { state: 'present', value: 'true' }, justification: { kind: 'declared-assumption', assumptionId: 'tls' } }] };
+    expectDifferences(chain(), historyCase({ requests: { s2: context } }, evaluator), ['assumption s2']);
+    expectDifferences(chain(), historyCase({ requests: { s2: { sessionPolicy: { state: 'none', assumptionId: 'other' } } } }, evaluator), ['assumption s2']);
   });
 
   it('an assumption only a declared domain rests on', () => {
@@ -267,6 +355,11 @@ describe('a claim that is not the one of these inputs', () => {
     const wrong = bind(c, h);
     const v = wrong.verify({ ...wrong.claim, issues: [{ code: 'steps', stepId: null, subject: 'not this one' }] });
     expect(v.checks.filter((x) => x.status === 'fail').map((x) => x.id)).toEqual(['issues']);
+    // The right difference at another step.
+    const t = chain();
+    (t.transitions[1] as Candidate['transitions'][number]).family = 'instance-credentials';
+    const placed = bind(t, h);
+    expect(placed.verify({ ...placed.claim, issues: placed.claim.issues.map((i) => ({ ...i, stepId: 's1' })) }).verificationStatus).toBe('FAILED');
   });
 
   it('what does not follow its contract is refused, and nothing is thrown', () => {
@@ -310,5 +403,16 @@ describe('the outcome of a path', () => {
   ] as const)('%s: the outcome of the whole history, and only when the path is bound', async (_name, c, outcome, dependsOn) => {
     expect(await outcomeOf(c, chain())).toEqual([outcome, outcome, dependsOn]);
     expect(await outcomeOf(c, other())).toEqual([outcome, 'UNKNOWN', null]);
+  });
+
+  it.each([
+    ['StringEquals', 'VALIDATED', 'REJECTED'],
+    ['StringNotEquals', 'REJECTED', 'VALIDATED'],
+  ] as const)('a trust policy with %s on the external identifier: a path without one has no outcome where the request gives one', async (operator, given, without) => {
+    const trust = doc(trusts({ [operator]: { 'sts:ExternalId': 'x-1' } }));
+    const domains: HistoryCase['domains'] = { s2: [{ key: 'sts:ExternalId', valued: 'single', absent: false, empty: false, values: ['x-1'], assumptionId: 'no-endpoint' }] };
+    expect(await outcomeOf({ trust, domains }, chain())).toEqual([given, 'UNKNOWN', null]);
+    const none: Partial<RequestSpec> = { declaredContext: [{ key: 'sts:ExternalId', value: { state: 'known-absent' }, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }] };
+    expect(await outcomeOf({ trust, requests: { s2: none } }, chain())).toEqual([without, without, null]);
   });
 });

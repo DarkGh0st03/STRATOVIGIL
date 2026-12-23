@@ -50,8 +50,8 @@ issue with a code, the step it is about and a subject. Nothing is repaired.
 | `free-parameter` | the candidate leaves no parameter open |
 | `request` | exactly one readable request for each step, and none for another step |
 | `goal` | the action and the resource of the last step |
-| `assumption` | every assumption of a request or of a declared key domain is declared by the candidate |
-| `domain` | the accounts and services of the path are inside the domain of the candidate, and the steps inside its bound |
+| `assumption` | every assumption of a request or of a declared key domain is declared by the candidate, by identifier, and no identifier twice |
+| `domain` | the accounts and services of the path, and the regions its requests name, are inside the domain of the candidate, and the steps inside its bound |
 
 A candidate may declare more assumptions, accounts, services or steps than the
 path uses.
@@ -61,6 +61,12 @@ path uses.
 For a role assumption: `RoleSessionName`, `SourceIdentity` when the history
 passes one, and `ExternalId` when the request states `sts:ExternalId`. For an
 operation: the parameters of its claim, such as `PolicyName` or `PolicyArn`.
+
+`ExternalId` is compared only when the request declares it once, as one text,
+in any letters of the key. A request that gives it as a list or through a
+domain of values speaks of an identifier without saying which: that is a
+`parameter` issue, whether or not the candidate names one. A request that
+declares it absent has no such parameter.
 
 Four things have no text in a history and cannot be compared: session tags,
 transitive tag keys, a session policy, and a document that an operation
@@ -95,6 +101,11 @@ path is not bound anyway.
 - A request may justify a fixed value as one the caller chooses. The outcome is
   about that value, and the choice stays among what the classification lists as
   not discharged.
+- Of an assumption only the identifier is compared. A request has no text for
+  it, so a candidate may describe it in words that do not fit.
+- The subject of an issue is in the words of whoever made the binding. The
+  verifier rebuilds its code and its step. The outcome is `UNKNOWN` whatever it
+  says.
 - `DurationSeconds` is not modelled; a candidate that states it is not bound.
 - The tests are synthetic and written with the code. They are not an
   independent evaluation.
