@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { LocalId, Sha256Hex } from './primitives.js';
 import { REQUEST_CLASSIFICATION_LIMITS } from './request-classification.js';
 
-export const CONDITIONAL_STATEMENT_SCHEMA = 'stratovigil.conditional-statement/v0.1';
+export const CONDITIONAL_STATEMENT_SCHEMA = 'stratovigil.conditional-statement/v0.2';
 
 /** What the statement never means; the list is fixed. */
 export const CONDITIONAL_LIMITATIONS = [
@@ -31,7 +31,7 @@ export const ConditionalStatement = z.strictObject({
   schema: z.literal(CONDITIONAL_STATEMENT_SCHEMA),
   scope: z.literal('request'),
   /** Digests of what the outcome is about, as in the classification. */
-  binding: z.strictObject({ specDigest: Sha256Hex, snapshotDigest: Sha256Hex, semanticConfigDigest: Sha256Hex, profileDigest: Sha256Hex, domainsDigest: Sha256Hex }),
+  binding: z.strictObject({ specDigest: Sha256Hex, snapshotDigest: Sha256Hex, semanticConfigDigest: Sha256Hex, profileDigest: Sha256Hex, domainsDigest: Sha256Hex, groupEvidenceDigest: Sha256Hex.nullable() }),
   /** Digest of the verified classification. */
   classificationDigest: Sha256Hex,
   /** The one environmental key the decision changes with. */

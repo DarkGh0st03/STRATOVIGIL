@@ -10,10 +10,10 @@
  * that a step is authorized, would succeed or was performed, and nothing
  * here proposes another history. Reads only.
  */
-import { HISTORY_CLASSIFICATION_VERIFICATION_SCHEMA, HistoryClassification, HistoryClassificationVerification, Snapshot, type CanonicalRef, type ExposedOutcome } from '../domain/index.js';
+import { HISTORY_CLASSIFICATION_VERIFICATION_SCHEMA, HistoryClassification, HistoryClassificationVerification, Snapshot, type ArtifactRef, type ExposedOutcome } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
-import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../validation/index.js';
+import { classifyHistory, fragmentProfile, fragmentProfileDigest, prepareGroupSources, type GroupEvidenceSupply, type GroupSources } from '../validation/index.js';
 import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, verifyHistoryClassification } from '../verification/index.js';
 import { requireVerifiedHistory, type VerifiedHistoryRequest, type VerifiedSuppliedHistory } from './supplied-history.js';
 
@@ -23,6 +23,8 @@ export interface SuppliedHistoryRequests extends VerifiedHistoryRequest {
   readonly requests: readonly unknown[];
   readonly documents: readonly unknown[];
   readonly evaluator: Evaluator;
+  /** Evidence about the IAM groups of the account, joined to the base snapshot; without it the policies of a user's groups are not known. */
+  readonly groupEvidence?: GroupEvidenceSupply | undefined;
   readonly limits?: { readonly maxCells: number };
 }
 export interface ExposedHistoryClassification {
@@ -36,14 +38,17 @@ export interface ExposedHistoryClassification {
 }
 export type ExposeHistoryResult = { readonly ok: true; readonly value: ExposedHistoryClassification } | { readonly ok: false; readonly issues: readonly string[] };
 
-type Opened = { readonly ok: true; readonly history: VerifiedSuppliedHistory; readonly snapshot: Snapshot } | { readonly ok: false; readonly issues: readonly string[] };
+type Opened = { readonly ok: true; readonly history: VerifiedSuppliedHistory; readonly snapshot: Snapshot; readonly groups: GroupSources | undefined } | { readonly ok: false; readonly issues: readonly string[] };
 async function open(p: SuppliedHistoryRequests): Promise<Opened> {
   const h = await requireVerifiedHistory(p);
   if (!h.ok) return { ok: false, issues: [`history: ${h.status}: ${h.issue.code}: ${h.issue.message}`] };
   const snapshot = Snapshot.safeParse(p.snapshot);
   if (!snapshot.success) return { ok: false, issues: ['snapshot: does not follow its contract'] };
   if (p.profile.digest !== fragmentProfileDigest(fragmentProfile())) return { ok: false, issues: ['profile: not the one of this build'] };
-  return { ok: true, history: h.value, snapshot: snapshot.data };
+  // The verifier reads the evidence; that it belongs to this snapshot is what the adapter output shows.
+  const groups = p.groupEvidence === undefined ? undefined : prepareGroupSources(p.groupEvidence, snapshot.data);
+  if (groups?.ok === false) return groups;
+  return { ok: true, history: h.value, snapshot: snapshot.data, groups: groups?.value };
 }
 const contextOf = (o: Extract<Opened, { ok: true }>) => ({
   history: o.history.history,
@@ -58,11 +63,11 @@ async function expose(claim: unknown, o: Extract<Opened, { ok: true }>, p: Suppl
   const classification = HistoryClassification.safeParse(claim);
   const digest = canonicalDigest(claim);
   if (!classification.success || !digest.ok) return { ok: false, issues: ['classification: malformed'] };
-  const read = async (ref: CanonicalRef): Promise<Uint8Array | null> => {
+  const read = async (ref: ArtifactRef): Promise<Uint8Array | null> => {
     const r = await p.store.read(ref);
     return r.ok ? r.value : null;
   };
-  const v = await verifyHistoryClassification({ ...contextOf(o), classification: classification.data, requests: p.requests, documents: p.documents, profileDigest: p.profile.digest, read, evaluator: p.evaluator });
+  const v = await verifyHistoryClassification({ ...contextOf(o), classification: classification.data, requests: p.requests, documents: p.documents, profileDigest: p.profile.digest, read, groupEvidence: p.groupEvidence?.evidence, evaluator: p.evaluator });
   const verification = HistoryClassificationVerification.parse({
     schema: HISTORY_CLASSIFICATION_VERIFICATION_SCHEMA,
     classificationDigest: digest.value,
@@ -83,7 +88,7 @@ async function expose(claim: unknown, o: Extract<Opened, { ok: true }>, p: Suppl
 export async function classifySuppliedHistory(p: SuppliedHistoryRequests): Promise<ExposeHistoryResult> {
   const o = await open(p);
   if (!o.ok) return o;
-  const c = await classifyHistory({ ...contextOf(o), requests: p.requests, documents: p.documents, store: p.store, evaluator: p.evaluator, ...(p.limits === undefined ? {} : { limits: p.limits }) });
+  const c = await classifyHistory({ ...contextOf(o), requests: p.requests, documents: p.documents, groups: o.groups, store: p.store, evaluator: p.evaluator, ...(p.limits === undefined ? {} : { limits: p.limits }) });
   return c.ok ? expose(c.value, o, p) : c;
 }
 

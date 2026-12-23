@@ -102,7 +102,7 @@ export function requestSpecOf(spec: ValidationSpec, sessionName: string): Reques
 // ---------------------------------------------------------------------------
 // Policy set
 
-export type PolicyClassV = 'identity' | 'permissions-boundary' | 'trust' | 'scp' | 'rcp';
+export type PolicyClassV = 'identity' | 'identity-group' | 'permissions-boundary' | 'trust' | 'scp' | 'rcp';
 
 export interface VPolicy {
   readonly policyClass: PolicyClassV;

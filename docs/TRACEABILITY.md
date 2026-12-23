@@ -89,6 +89,9 @@ separate commit after it.
 | `evidence/2f0f25051341588bfdb786bf51b37a7ba0c56491/` | first source commit of stored classifications and the corpus of altered claims | evidence of that change; one reproduction differed because a test failed intermittently, corrected in the next commit |
 | `evidence/2ffc08dfc9d6aeb65fb4accf6bf44a701746b390/` | final source commit of stored classifications and the corpus of altered claims | evidence of that change |
 | `evidence/9674d2bb11324810d3e1cbb7b255119973336637/` | final source commit of the classification of conditional statements | evidence of that change |
+| `evidence/64bba415ab39a1f02c4962c659e5cb2b4f71d23b/` | final source commit of the first corrections after the review of the classifications | evidence of that change |
+| `evidence/8db8b9e5c3945bb42cd38405057d34e3b5479571/` | final source commit of the second corrections after that review | evidence of that change |
+| `evidence/03d20eaa23128fab1becf854842862670997b513/` | final source commit of the experiment harness: validity gate, comparison, fixture format and refusals of the runner | evidence of that change; the real runs and the test inside the image are outside it |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

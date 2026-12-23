@@ -9,7 +9,10 @@
  * nothing denies implicitly); RCP levels carry customer RCPs only, the
  * evaluator adding RCPFullAWSAccess itself (P4).
  */
-import { EVALUATOR_CALL_SCHEMA, type EvaluatorCall, type ResolvedRequest } from '../domain/index.js';
+import { EVALUATOR_CALL_SCHEMA, type EvaluatorCall, type PolicyClass, type ResolvedRequest } from '../domain/index.js';
+
+/** The class under which the evaluator is given a policy: it knows no group policies, which grant and deny as the user's own do. */
+export const askedAs = (c: PolicyClass): PolicyClass => (c === 'identity-group' ? 'identity' : c);
 
 export type CallResult = { readonly ok: true; readonly call: EvaluatorCall } | { readonly ok: false; readonly code: string; readonly message: string };
 
@@ -29,7 +32,7 @@ export function buildEvaluatorCall(resolved: ResolvedRequest, documents: Readonl
     }
     return d;
   };
-  const byClass = (policyClass: string): { name: string; document: unknown }[] => resolved.policies.filter((p) => p.policyClass === policyClass).map((p) => named(p.entryId));
+  const byClass = (policyClass: string): { name: string; document: unknown }[] => resolved.policies.filter((p) => askedAs(p.policyClass) === policyClass).map((p) => named(p.entryId));
   const levels = (kind: 'scp' | 'rcp'): EvaluatorCall['policies']['scp'] => {
     const entries = resolved.policies.filter((p) => p.policyClass === kind);
     const out = resolved.orgLevels[kind].map((level) => ({

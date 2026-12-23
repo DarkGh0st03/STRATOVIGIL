@@ -13,7 +13,7 @@ import { CanonicalRef } from './refs.js';
 import { ExposedOutcome } from './request-classification.js';
 import { SemanticProfileName } from './supplied-history.js';
 
-export const CLASSIFICATION_RUN_SCHEMA = 'stratovigil.classification-run/v0.1';
+export const CLASSIFICATION_RUN_SCHEMA = 'stratovigil.classification-run/v0.2';
 export const CLASSIFICATION_RUN_LIMITS = Object.freeze({
   /** Canonical bytes of a manifest. */
   maxManifestBytes: 64 * 1024,
@@ -21,9 +21,12 @@ export const CLASSIFICATION_RUN_LIMITS = Object.freeze({
   maxObjectBytes: 64 * 1024 * 1024,
 });
 
+/** Group evidence and the group adapter output made from it and from the snapshot; null when none was supplied. */
+const GroupInputs = z.union([z.strictObject({ evidence: CanonicalRef, output: CanonicalRef }), z.null()]);
+
 /** The snapshot, and what was asked about it. Policy documents are bound through the snapshot. */
 export const ClassificationInputs = z.discriminatedUnion('scope', [
-  z.strictObject({ scope: z.literal('request'), snapshot: CanonicalRef, spec: CanonicalRef, domains: CanonicalRef }),
+  z.strictObject({ scope: z.literal('request'), snapshot: CanonicalRef, spec: CanonicalRef, domains: CanonicalRef, groups: GroupInputs }),
   z.strictObject({
     scope: z.literal('history'),
     snapshot: CanonicalRef,
@@ -33,6 +36,7 @@ export const ClassificationInputs = z.discriminatedUnion('scope', [
     historyBuild: BuildIdentity,
     requests: CanonicalRef,
     documents: CanonicalRef,
+    groups: GroupInputs,
   }),
 ]);
 

@@ -8,7 +8,7 @@ const ref = { kind: 'canonical', sha256: D, size: 1 };
 const reason = { code: 'x', subject: '', source: '', stage: 'input' };
 const claim = (over: object = {}): unknown => ({
   schema: HISTORY_CLASSIFICATION_SCHEMA,
-  binding: { suppliedHistory: ref, historyVerification: ref, snapshotDigest: D, requestsDigest: D, documentsDigest: D, profileDigest: D },
+  binding: { suppliedHistory: ref, historyVerification: ref, snapshotDigest: D, requestsDigest: D, documentsDigest: D, groupEvidenceDigest: null, profileDigest: D },
   classifier: '0.1.0',
   limits: { maxCells: 1 },
   positions: [],

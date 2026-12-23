@@ -61,6 +61,7 @@ export interface ManagedPolicySpec {
   readonly doc: Doc | null;
   readonly awsManaged?: boolean | 'unknown';
   readonly version?: string;
+  readonly policyId?: string;
 }
 
 export interface OrgPolicySpec {
@@ -203,7 +204,7 @@ export function buildWorld(spec: WorldSpec): World {
       obs({
         account: account === 'aws' ? null : account,
         subject: { kind: 'managed-policy', arn: m.arn },
-        content: { policyId: 'unknown', awsManaged: m.awsManaged ?? false, defaultVersionId: m.version ?? 'v1', documentFile: m.doc === null ? null : file(m.doc) },
+        content: { policyId: m.policyId ?? 'unknown', awsManaged: m.awsManaged ?? false, defaultVersionId: m.version ?? 'v1', documentFile: m.doc === null ? null : file(m.doc) },
       }),
     );
   }

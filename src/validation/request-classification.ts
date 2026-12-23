@@ -61,15 +61,16 @@ import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
 import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
 import { extractAtoms, normalizeKey } from './atoms.js';
-import { buildEvaluatorCall } from './call.js';
+import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
 import { CONTEXT_BUILDER_VERSION } from './context.js';
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
+import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.3.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.4.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -79,6 +80,10 @@ export interface ClassifyRequestInput {
   readonly domains: readonly unknown[];
   readonly store: ArtifactStore;
   readonly evaluator: Evaluator;
+  /** The group policies of users (`prepareGroupSources`); without them those of a user are not known. */
+  readonly groups?: GroupSources | undefined;
+  /** The snapshot the group evidence was joined to, when `snapshot` is a projection of it: its RFC 8785 digest. */
+  readonly base?: string;
   /** A lower bound than the declared one. */
   readonly limits?: { readonly maxCells: number };
 }
@@ -159,7 +164,7 @@ function decide(conclusion: RequestConclusion, resolved: ResolvedRequest, unread
     for (const b of conclusion.blockers) reasons.add(b.code, 'evaluation', b.message, b.evidence[0] ?? 'conclusion');
     return { ...unknown, decisive: [] };
   }
-  const located = r.decisive.map((a) => ({ policy: resolved.policies.findIndex((p) => p.entryId === a.policyName && p.policyClass === a.policyClass), statement: a.statementIndex })).filter((d) => d.policy >= 0);
+  const located = r.decisive.map((a) => ({ policy: resolved.policies.findIndex((p) => p.entryId === a.policyName && askedAs(p.policyClass) === a.policyClass), statement: a.statementIndex })).filter((d) => d.policy >= 0);
   if (r.denyBasis === 'robust-explicit-deny') {
     const read = located.filter((d) => !unread.has(d.policy, d.statement));
     if (read.length > 0) return { decision: 'deny', basis: 'explicit-deny', decisive: read };
@@ -197,10 +202,11 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   if (!domains.success) return { ok: false, issues: domains.error.issues.slice(0, 16).map((i) => `domains/${i.path.join('/')}: ${i.message}`) };
   const declared = new Map(domains.data.map((d) => [normalizeKey(d.key), d]));
   if (declared.size !== domains.data.length) return { ok: false, issues: ['domains: a key is declared twice'] };
-  const prepared = await prepareRequest({ snapshot: input.snapshot, spec: input.spec, store: input.store });
-  if (prepared.kind === 'rejected') return { ok: false, issues: prepared.issues };
   const snapshotDigest = canonicalDigest(input.snapshot);
   if (!snapshotDigest.ok) return { ok: false, issues: ['snapshot: no canonical form'] };
+  if (input.groups !== undefined && input.groups.snapshotDigest !== (input.base ?? snapshotDigest.value)) return { ok: false, issues: ['groups: joined to another snapshot'] };
+  const prepared = await prepareRequest({ snapshot: input.snapshot, spec: input.spec, store: input.store, groups: input.groups });
+  if (prepared.kind === 'rejected') return { ok: false, issues: prepared.issues };
 
   const { resolved } = prepared;
   const reasons = new Reasons();
@@ -209,7 +215,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   const finish = (engineStatus: ClassificationStatus): ClassifyRequestResult => {
     const value = RequestClassification.parse({
       schema: REQUEST_CLASSIFICATION_SCHEMA,
-      binding: { specDigest: resolved.specDigest, snapshotDigest: snapshotDigest.value, semanticConfigDigest: input.snapshot.semanticConfigDigest, profileDigest: fragmentProfileDigest(fragmentProfile()), domainsDigest: digestOf(domains.data) },
+      binding: { specDigest: resolved.specDigest, snapshotDigest: snapshotDigest.value, semanticConfigDigest: input.snapshot.semanticConfigDigest, profileDigest: fragmentProfileDigest(fragmentProfile()), domainsDigest: digestOf(domains.data), groupEvidenceDigest: input.groups?.evidenceDigest ?? null },
       versions: { classifier: REQUEST_CLASSIFIER_VERSION, resolver: RESOLVER_VERSION, contextBuilder: CONTEXT_BUILDER_VERSION, conclusionRules: CONCLUSION_RULES_VERSION, catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION, evaluator },
       limits: { maxCells },
       policies: resolved.policies.slice(0, L.maxPolicies).map((p) => ({ entryId: p.entryId, policyClass: p.policyClass, level: p.level?.index ?? null, sha256: p.document.canonical.sha256 })),

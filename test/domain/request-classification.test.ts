@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CLASSIFICATION_VERIFICATION_SCHEMA, ClassificationVerification, DeclaredKeyDomain, REQUEST_CLASSIFICATION_SCHEMA, RequestClassification } from '../../src/domain/index.js';
 
 const d = 'a'.repeat(64);
-const binding = { specDigest: d, snapshotDigest: d, semanticConfigDigest: d, profileDigest: d, domainsDigest: d };
+const binding = { specDigest: d, snapshotDigest: d, semanticConfigDigest: d, profileDigest: d, domainsDigest: d, groupEvidenceDigest: null };
 const accepts = (schema: { safeParse: (v: unknown) => { success: boolean } }, value: object, change: object): boolean => schema.safeParse({ ...value, ...change }).success;
 
 describe('the verification record', () => {

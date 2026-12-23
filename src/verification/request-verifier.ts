@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Independent verification of the classification of one supplied request
- * (M4c; MC4, MC8a). Fragment: `sts:AssumeRole` on a role, asked by a role or a
- * role session; every other request is INCONCLUSIVE.
+ * (M4c; MC4, MC8a). Fragment: `sts:AssumeRole` on a role, asked by a role, a
+ * role session or an IAM user; every other request is INCONCLUSIVE. For a
+ * user the policies of its groups take part: they are rebuilt from the group
+ * evidence (`group-policies.ts`), and without it, or with an incomplete one,
+ * the request is INCONCLUSIVE.
  *
  * From the request, the snapshot, the declared domains and the stored
  * documents, without the resolver, the context builder, the partition
@@ -35,10 +38,11 @@ import {
   EVALUATOR_MANAGED_RCP,
   REQUEST_CLASSIFICATION_LIMITS,
   DeclaredKeyDomain,
+  GroupEvidence,
   RequestClassification,
   RequestSpec,
   type Attribution,
-  type CanonicalRef,
+  type ArtifactRef,
   type ClassificationCell,
   type ClassificationStatus,
   type EvaluatorCall,
@@ -55,12 +59,13 @@ import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerC
 import { NO_SET_OPERATOR, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
+import { groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.3.0';
+export const REQUEST_VERIFIER_VERSION = '0.4.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.3.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.4.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.4.0', resolver: '0.3.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -88,7 +93,9 @@ export interface RequestVerificationInput {
   readonly snapshot: Snapshot;
   /** The digest of the semantic profile the verification is for. */
   readonly profileDigest: string;
-  readonly read: (ref: CanonicalRef) => Promise<Uint8Array | null>;
+  readonly read: (ref: ArtifactRef) => Promise<Uint8Array | null>;
+  /** The normalized group evidence the claim was made with; left out or null when there was none. */
+  readonly groupEvidence?: unknown;
   readonly evaluator: Evaluator;
 }
 
@@ -113,14 +120,16 @@ class Checks {
 }
 
 interface Actors {
-  /** The role that asks, or the role of the session that asks. */
+  /** The role or the user that asks, or the role of the session that asks. */
   readonly caller: ScopedIdentity;
   readonly callerArn: string;
   readonly session: boolean;
+  readonly user: boolean;
   readonly target: ScopedIdentity;
 }
 
 const ROLE_ARN = /^arn:[a-z-]+:iam::[0-9]{12}:role\/(?:[!-~]*\/)?[A-Za-z0-9+=,.@_-]+$/u;
+const USER_ARN = /^arn:[a-z-]+:iam::[0-9]{12}:user\/(?:[!-~]*\/)?[A-Za-z0-9+=,.@_-]+$/u;
 const SESSION_ARN = /^arn:[a-z-]+:sts::[0-9]{12}:assumed-role\/([A-Za-z0-9+=,.@_-]+)\/[A-Za-z0-9+=,.@_-]+$/u;
 
 function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
@@ -135,7 +144,8 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
     if (role.slice(role.lastIndexOf('/') + 1) !== session[1] || accountOf(role) !== accountOf(spec.principalArn)) return no('the session is evidenced for another role');
     callerArn = role;
   }
-  if (!ROLE_ARN.test(callerArn)) return no('the principal is not a role or a role session');
+  const user = USER_ARN.test(callerArn);
+  if (!user && !ROLE_ARN.test(callerArn)) return no('the principal is not a role, a role session or an IAM user');
   if (callerArn.includes(':role/aws-service-role/')) return no('service-linked roles are outside the fragment');
   if (session !== null && spec.sessionPolicy.state !== 'none') return no('the session policy is not declared absent');
   if (spec.network.state !== 'not-via-vpc-endpoint') return no('a VPC endpoint policy may take part');
@@ -143,8 +153,8 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
   const caller = ev.current('principal', callerArn);
   const target = ev.current('principal', spec.resourceArn);
-  if (caller === null || target === null) return no('the calling or the target role is not current');
-  return { ok: true, value: { caller, callerArn, session: session !== null, target } };
+  if (caller === null || target === null) return no('the caller or the target role is not current');
+  return { ok: true, value: { caller, callerArn, session: session !== null, user, target } };
 }
 
 /**
@@ -183,7 +193,9 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
     case 'aws:principalarn':
       return single('D', a.callerArn);
     case 'aws:principaltype':
-      return a.session ? single('D', 'AssumedRole') : null;
+      return a.session ? single('D', 'AssumedRole') : a.user ? single('D', 'User') : null;
+    case 'aws:username':
+      return a.user ? single('D', a.callerArn.slice(a.callerArn.lastIndexOf('/') + 1)) : null;
     case 'aws:resourceaccount':
       return single('D', spec.resourceAccountId);
     case 'aws:principalorgid':
@@ -299,7 +311,8 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
     mode: 'Strict',
     request: { principal: spec.principalArn, action: spec.action, resource: spec.resourceArn, resourceAccount: spec.resourceAccountId, context: [] },
     policies: {
-      identity: of('identity'),
+      // The evaluator knows no group policies: they grant and deny as the user's own do.
+      identity: [...of('identity'), ...of('identity-group')],
       resource: trust === undefined ? null : { policyClass: 'trust', policy: trust },
       // A boundary that is set stopped the verification before.
       permissionsBoundary: [],
@@ -314,18 +327,19 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
 interface Scene {
   readonly order: readonly VPolicy[];
   readonly set: PolicySet;
+  readonly user: boolean;
   /** The statements with a condition whose truth is not established. */
   readonly unread: ReadonlySet<string>;
 }
 type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: ClassificationCell['basis']; readonly named: ReadonlySet<string> } | { readonly decision: 'unknown'; readonly why: string };
 
 /**
- * The sources of the fragment, all of which are established here. A role has
- * no groups, and no boundary, session policy or endpoint policy takes part,
+ * The sources of the fragment, all of which are established here. Only a user
+ * has groups, and no boundary, session policy or endpoint policy takes part,
  * or the verification stopped before.
  */
-function sourcesOf(set: PolicySet): RequestClassification['coverage'] {
-  const applies = new Set<string>(['identity', 'trust', ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
+function sourcesOf(set: PolicySet, user: boolean): RequestClassification['coverage'] {
+  const applies = new Set<string>(['identity', 'trust', ...(user ? ['identity-group'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
   return (['identity', 'identity-group', 'trust', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).map((policyClass) =>
     applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
   );
@@ -333,11 +347,11 @@ function sourcesOf(set: PolicySet): RequestClassification['coverage'] {
 
 /** Why no Allow is left: a filter without one, then the trust policy without one, else all sources together. */
 function missingGrant(denials: readonly string[], scene: Scene): ClassificationCell['basis'] {
-  const complete = new Set<string>(sourcesOf(scene.set).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
+  const complete = new Set<string>(sourcesOf(scene.set, scene.user).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
   const by = new Set<string>();
   for (const d of denials) {
     const [policyClass = '', qualifier] = d.split(':');
-    if (qualifier !== undefined && (qualifier !== 'no-policy' || scene.order.some((p) => p.policyClass === policyClass))) return null;
+    if (qualifier !== undefined && (qualifier !== 'no-policy' || scene.order.some((p) => (p.policyClass === 'identity-group' ? 'identity' : p.policyClass) === policyClass))) return null;
     if (complete.has(policyClass)) by.add(policyClass);
   }
   if (by.has('scp') || by.has('rcp')) return 'complete-filter';
@@ -418,6 +432,10 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   checks.equal('binding:snapshot', claim.binding.snapshotDigest === digest(input.snapshot) && claim.binding.semanticConfigDigest === input.snapshot.semanticConfigDigest, 'the classification is of this snapshot');
   checks.equal('binding:domains', claim.binding.domainsDigest === digest(domains.data), 'the classification is under these declared domains');
   checks.equal('binding:profile', claim.binding.profileDigest === input.profileDigest, 'the classification is of the semantic profile of the verification');
+  const given = input.groupEvidence ?? null;
+  const groups = given === null ? null : GroupEvidence.safeParse(given);
+  checks.equal('binding:groups', claim.binding.groupEvidenceDigest === (given === null ? null : digest(given)), 'the classification is with this group evidence, or both are without');
+  if (groups?.success === false) checks.add('groups', 'inconclusive', 'the group evidence does not parse');
   if (!checks.clean()) return verdict();
   const current = (Object.keys(RULES) as (keyof typeof RULES)[]).every((k) => claim.versions[k] === RULES[k]);
   checks.add('versions', current ? 'pass' : 'inconclusive', 'the claim was made with the rules this verifier rebuilds');
@@ -436,15 +454,24 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     checks.add('policies', 'inconclusive', set.reason);
     return verdict();
   }
+  const own: VPolicy[] = [];
+  if (actors.value.user) {
+    const inherited = groups?.data === undefined ? no('nothing is known of the groups of the user') : await groupPolicies(groups.data, ev, actors.value.caller, input.read);
+    if (!inherited.ok) {
+      checks.add('policies', 'inconclusive', `groups: ${inherited.reason}`);
+      return verdict();
+    }
+    for (const [i, p] of inherited.policies.entries()) own.push({ policyClass: 'identity-group', level: null, name: `v:identity-group:${String(i)}`, document: p.document, sha256: p.sha256 });
+  }
   // The same policies, in the order of the claim.
-  const left = [...set.value.policies];
+  const left = [...set.value.policies, ...own];
   const order: VPolicy[] = [];
   for (const p of claim.policies) {
     const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256);
     if (i >= 0) order.push(...left.splice(i, 1));
   }
   checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies are those the evidence establishes');
-  checks.equal('coverage', digest(sourcesOf(set.value)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
+  checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
   if (!checks.clean()) return verdict();
 
   const documents = order.map((p) => p.document);
@@ -507,7 +534,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const carries =
     spec.data.declaredContext.some((d) => needsMore(d.key) && !apart(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
     domains.data.some((d) => needsMore(d.key) && !apart(d.key) && d.values.length > 0);
-  const scene: Scene = { order, set: set.value, unread };
+  const scene: Scene = { order, set: set.value, user: actors.value.user, unread };
 
   // Every cell, asked again; cells on which the same statements apply are one question.
   const asked = new Map<string, Rebuilt>();

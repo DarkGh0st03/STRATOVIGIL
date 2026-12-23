@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
-Contracts: `stratovigil.history-classification/v0.1` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.2.0,
-verifier 0.2.0.
+Contracts: `stratovigil.history-classification/v0.2` and
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.3.0,
+verifier 0.3.0.
 
 ## What it answers
 
@@ -102,10 +102,10 @@ views and the content digest of the adapter.
 
 ## Limits
 
-- A history begins with a user. The policies of the user's groups are not in
-  the snapshot, so its first position is unknown unless it is denied. No
-  recorded history is therefore `VALIDATED` or `CONDITIONAL` today. The rules
-  for both are tested with a conclusion written by hand.
+- A history begins with a user. Without complete
+  [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user its first
+  position is unknown unless it is denied, and so the history is neither
+  `VALIDATED` nor `CONDITIONAL`.
 - The policy-source registry has no entry for the IAM operations that change
   policies, so those positions are unknown. They still change the state of the
   later ones.
@@ -114,5 +114,5 @@ views and the content digest of the adapter.
 - Histories classified as `VALIDATED` or `CONDITIONAL` by version 0.1.0 are to
   be classified again: that version did not ask for the permission beside the
   action.
-- `REJECTED` is therefore reached by a violated constraint, or by a denied
-  role assumption after the first one.
+- Without that evidence `REJECTED` is reached by a violated constraint, or by a
+  denied role assumption after the first one.

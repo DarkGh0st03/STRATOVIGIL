@@ -1,13 +1,14 @@
 # Classification of one supplied request
 
-Contracts: `stratovigil.request-classification/v0.1` and
-`stratovigil.classification-verification/v0.1`. Classifier 0.3.0, verifier
-0.3.0.
+Contracts: `stratovigil.request-classification/v0.2` and
+`stratovigil.classification-verification/v0.2`. Classifier 0.4.0, verifier
+0.4.0.
 
 ## What it answers
 
 The input is one supplied synthetic request, an evidence snapshot, the stored
-policy documents and, optionally, declared domains for context keys. The
+policy documents and, optionally, declared domains for context keys and
+[evidence about the groups of a user](GROUP_POLICIES_MODEL.md). The
 question is whether the decision of the policies is the same for every state
 the request context may be in.
 
@@ -113,12 +114,13 @@ itself. The case of a resource policy is in the
 
 ## Independent verification
 
-The verifier covers `sts:AssumeRole` on a role, asked by a role or a role
-session, without VPC endpoint policy, session policy or service-linked role.
+The verifier covers `sts:AssumeRole` on a role, asked by a user, a role or a
+role session, without VPC endpoint policy, session policy or service-linked role.
 From the inputs, and without the resolver, context builder, partition builder
 or classifier of the engine, it rebuilds:
 
-1. the bindings to request, snapshot, domains and semantic profile;
+1. the bindings to request, snapshot, domains, group evidence and semantic
+   profile;
 2. the participating policies, all of them, and the table of sources with
    what is known of each;
 3. the states of every key, and the regions;
@@ -172,8 +174,9 @@ reasons explain the engine and are no verified finding.
 
 ## Limits
 
-- IAM users: their group policies are not established for a request, so only
-  an explicit Deny gives a conclusion, and the verifier does not cover users.
+- IAM users: without complete
+  [evidence about their groups](GROUP_POLICIES_MODEL.md) only an explicit Deny
+  gives a conclusion in the engine, and the outcome is `UNKNOWN`.
 - Values are assumed to be of the type of the operator that tests them. The
   assumption is listed as `model-typed-values` when it is used.
 - A key tested by operators of two types is not split.

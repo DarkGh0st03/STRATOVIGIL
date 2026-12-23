@@ -26,7 +26,8 @@
  *   reported separately in the coverage; the conclusion combines them;
  * - policies inherited by an IAM user from its groups are a class of their
  *   own; M1 records no group membership, so for a user the class is
- *   applicable with unknown completeness, and a complete listing of the
+ *   applicable with unknown completeness unless group evidence is supplied
+ *   (`group-sources.ts`, version 0.3.0), and a complete listing of the
  *   user's own policies never makes it complete (M2b-R1);
  * - every resolved policy keeps the raw documents and observations that
  *   support it; a document is never taken from another observation merely
@@ -57,9 +58,11 @@ import type {
 } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
 import { currentListingCompleteness, currentSlotStatus } from '../evidence/index.js';
+import { askedAs } from './call.js';
+import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.2.1';
+export const RESOLVER_VERSION = '0.3.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -216,6 +219,22 @@ class SnapshotIndex {
     return { id: alias.current, reason: 'current', evidence: this.identityEvidence.get(alias.current) ?? alias.evidence };
   }
 
+  /** Whether the snapshot names it at all, current or not. */
+  knows(kind: string, nativeId: string): boolean {
+    return this.aliases.has(`${this.partition}:${kind}:${nativeId}`);
+  }
+
+  /** Whether the evidence of a value contradicts itself without a resolution. */
+  contested(subject: string, predicate: string): boolean {
+    return this.effectiveValues.get(`${subject}\u0000${predicate}`)?.basis === 'conflict-unresolved';
+  }
+
+  /** The unresolved conflict recorded about a subject, with what supports each side; empty when there is none. */
+  conflict(subject: string, predicate?: string): string {
+    const c = this.snapshot.conflicts.find((x) => x.subject === subject && x.resolution.state === 'unresolved' && (predicate === undefined || x.predicate === predicate));
+    return c === undefined ? '' : ` (conflict, ${c.predicate}: ${c.values.map((v) => v.assertions.join(' ')).join(' against ')})`;
+  }
+
   /** A determined value: present and from fresh, agreeing or precedence-resolved evidence. */
   value(subject: string, predicate: string): { state: 'present'; value: string | number | boolean | null; assertions: readonly string[] } | { state: 'known-absent'; assertions: readonly string[] } | { state: 'unknown'; reason: string } {
     const e = this.effectiveValues.get(`${subject}\u0000${predicate}`);
@@ -322,7 +341,8 @@ class Collector {
   }
 }
 
-export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec): PolicyResolution {
+/** `groups` must come from the snapshot, or from the one this snapshot is a projection of: the caller checks it. */
+export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: GroupSources): PolicyResolution {
   const ix = new SnapshotIndex(snapshot);
   const blockers: EvaluationBlocker[] = [];
   const inputErrors: EvaluationBlocker[] = [];
@@ -447,7 +467,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec): PolicyRe
   const coverage: SourceCoverage[] = [];
   const awsManagedRcps: { level: string; policyId: string }[] = [];
   const orgLevels: { scp: OrgLevel[]; rcp: OrgLevel[] } = { scp: [], rcp: [] };
-  const ctx: ClassContext = { ix, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels };
+  const ctx: ClassContext = { ix, groups, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels };
   for (const rule of entry.classes) {
     const result = resolveClass(ctx, rule);
     policies.push(...result.policies);
@@ -461,7 +481,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec): PolicyRe
       evidence: [...result.evidence].slice(0, 256),
     });
   }
-  for (const [policyClass, list] of groupBy(policies, (p) => p.policyClass)) {
+  for (const [policyClass, list] of groupBy(policies, (p) => askedAs(p.policyClass))) {
     const limit = policyClass === 'scp' || policyClass === 'rcp' ? EVALUATION_LIMITS.maxPoliciesPerLevel * EVALUATION_LIMITS.maxOrgLevels : EVALUATION_LIMITS.maxPoliciesPerClass;
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
@@ -491,6 +511,7 @@ function accountFacts(ix: SnapshotIndex, accountId: string): AccountFacts {
 
 interface ClassContext {
   readonly ix: SnapshotIndex;
+  readonly groups: GroupSources | undefined;
   readonly spec: RequestSpec;
   readonly facts: RequestFacts;
   readonly principalIdentity: string | null;
@@ -563,11 +584,11 @@ function managedPolicy(ctx: ClassContext, policyArn: string, c: Collector, slot:
     if (rejected !== null && (rejected.category === 'duplicate-key' || rejected.category === 'invalid')) {
       ctx.inputErrors.push(blocker(`policy-document-${rejected.category}`, `${policyArn}: ${rejected.code}: ${rejected.message}`, [identity.id, `raw:${rejected.raw.sha256}`]));
     }
-    c.incomplete(`managed policy ${policyArn}: document not usable (never treated as empty)`, identity.id);
+    c.incomplete(`managed policy ${policyArn}: document not usable (never treated as empty)${ctx.ix.conflict(identity.id, 'policy.document')}`, identity.id);
     return;
   }
   if (version.state !== 'present' || typeof version.value !== 'string' || !/^v[1-9][0-9]{0,4}$/.test(version.value)) {
-    c.incomplete(`managed policy ${policyArn}: default version not evidenced`, identity.id);
+    c.incomplete(`managed policy ${policyArn}: default version not evidenced${ctx.ix.conflict(identity.id, 'iam.defaultVersionId')}`, identity.id);
     return;
   }
   const found = ctx.ix.documentOfValue(doc.value, doc.assertions);
@@ -601,7 +622,7 @@ function principalIdentityPolicies(ctx: ClassContext): ClassResult {
   for (const slotClass of ['identity-inline', 'identity-managed-attachment'] as const) {
     const listing = ctx.ix.listingOf(owner, slotClass);
     if (listing === undefined) c.incomplete(`${slotClass}: no listing for the principal`);
-    else if (currentListingCompleteness(listing) !== 'complete') c.incomplete(`${slotClass}: listing not currently complete (${listing.completeness}, applicability ${listing.applicability.state})`, listing.listingId);
+    else if (currentListingCompleteness(listing) !== 'complete') c.incomplete(`${slotClass}: listing not currently complete (${listing.completeness}, applicability ${listing.applicability.state})${ctx.ix.conflict(listing.listingId)}`, listing.listingId);
     else c.evidence.push(listing.listingId);
     for (const slot of ctx.ix.slotsOf(owner, slotClass)) {
       const status = currentSlotStatus(slot);
@@ -637,14 +658,50 @@ function principalIdentityPolicies(ctx: ClassContext): ClassResult {
 
 /**
  * Policies inherited from IAM groups (M2b-R1). Groups contain only users
- * (IAM-GROUPS); M1 records no group membership or group policy, so for a user
- * the class can neither be shown empty nor complete. Its own complete
- * listings do not change that.
+ * (IAM-GROUPS). M1 records no group membership or group policy: without
+ * group evidence the class can neither be shown empty nor complete for a
+ * user, and its own complete listings do not change that. With it, the class
+ * is what `group-sources.ts` establishes, as long as the snapshot says
+ * nothing else of a managed policy of a group.
  */
 function groupPolicies(ctx: ClassContext): ClassResult {
   if (ctx.facts.principal.kind !== 'iam-user') return notApplicable('IAM user groups contain only users; a role or role session inherits no group policy (IAM-GROUPS)');
+  const user = ctx.groups === undefined ? undefined : ctx.ix.snapshot.identities.find((i) => i.identityId === ctx.principalIdentity);
+  if (ctx.groups !== undefined && user !== undefined) {
+    const found = ctx.groups.policiesOf(user);
+    const c = new Collector();
+    for (const p of found.policies) {
+      const said = p.source.kind === 'group-managed' ? otherwise(ctx, ctx.groups, p.source, p.document.canonical.sha256) : null;
+      if (said !== null) c.incomplete(said);
+      // Of two contents of one policy neither is known to apply.
+      else c.policies.push({ entryId: p.entryId, policyClass: 'identity-group', level: null, source: p.source, document: p.document, documentSources: p.documentSources, evidence: p.evidence.slice(0, 256) });
+    }
+    for (const r of found.reasons) c.incomplete(r);
+    c.evidence.push(...found.evidence);
+    // The first reason is the one a report quotes: a contradiction before a gap.
+    c.reasons.sort((a, b) => Number(b.includes('(conflict,')) - Number(a.includes('(conflict,')));
+    return c.result('policies of the IAM groups of the requesting user, from the supplied group evidence (IAM-GROUPS)');
+  }
   const reason = 'group membership of the IAM user and the policies of its groups are not in the M1 evidence model: inherited policies may allow or deny (IAM-GROUPS)';
   return { applicability: 'applicable', applicabilityReason: reason, completeness: 'unknown', reasons: [reason], evidence: [], policies: [] };
+}
+
+/** What the snapshot says of a managed policy of a group that the group evidence does not, or null. */
+function otherwise(ctx: ClassContext, groups: GroupSources, p: { readonly policyArn: string; readonly policyIdentity: string; readonly versionId: string }, sha256: string): string | null {
+  const { ix } = ctx;
+  if (!ix.knows('managed-policy', p.policyArn)) return null;
+  const { id, reason } = ix.current('managed-policy', p.policyArn);
+  const differs = (what: string): string => `managed policy ${p.policyArn}: the snapshot and the group evidence disagree about ${what} (conflict, managed policy)`;
+  if (id === null) return `managed policy ${p.policyArn}: ${reason}`;
+  const own = ix.snapshot.identities.find((i) => i.identityId === id)?.uniqueId ?? 'unknown';
+  const other = groups.uniqueIdOf(p.policyIdentity);
+  if (own !== 'unknown' && other !== 'unknown' && own !== other) return differs('its unique identifier');
+  for (const [predicate, value] of [['iam.defaultVersionId', p.versionId], ['policy.document', `sha256:${sha256}`]] as const) {
+    if (ix.contested(id, predicate)) return differs(predicate);
+    const v = ix.value(id, predicate);
+    if (v.state === 'known-absent' || (v.state === 'present' && v.value !== value)) return differs(predicate);
+  }
+  return null;
 }
 
 function permissionsBoundary(ctx: ClassContext): ClassResult {

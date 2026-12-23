@@ -19,6 +19,7 @@ import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { buildEvaluatorCall } from './call.js';
 import { concludeRequest } from './conclusion.js';
 import { buildRequestContext } from './context.js';
+import type { GroupSources } from './group-sources.js';
 import { assembleResolvedRequest } from './resolved.js';
 import { resolvePolicies, type PolicyResolution } from './resolver.js';
 
@@ -38,6 +39,8 @@ export interface EvaluateRequestInput {
   readonly spec: unknown;
   readonly store: ArtifactStore;
   readonly evaluator: Evaluator;
+  /** The group policies of users, when group evidence was supplied (`prepareGroupSources`). */
+  readonly groups?: GroupSources | undefined;
 }
 
 type Loaded = { readonly ok: true; readonly documents: Map<string, unknown> } | { readonly ok: false; readonly code: string; readonly message: string };
@@ -46,10 +49,11 @@ async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution)
   const documents = new Map<string, unknown>();
   for (const policy of resolution.policies) {
     const ref = policy.document;
-    if (policy.source.kind === 'declared') {
-      // A declared document is checked from its raw bytes (P6).
-      if (ref.raw === null) return { ok: false, code: 'raw-document-required', message: `${policy.entryId}: a declared policy needs its raw bytes` };
-      const raw = await store.read(ref.raw);
+    if (policy.source.kind === 'declared' || policy.source.kind === 'group-inline' || policy.source.kind === 'group-managed') {
+      // A declared document is checked from its raw bytes (P6), and so is one of a group: only its raw bytes are retained.
+      const from = policy.source.kind === 'declared' ? ref.raw : (ref.raw ?? policy.documentSources[0]?.raw ?? null);
+      if (from === null) return { ok: false, code: 'raw-document-required', message: `${policy.entryId}: a declared policy needs its raw bytes` };
+      const raw = await store.read(from);
       if (!raw.ok) return { ok: false, code: 'document-unavailable', message: `${policy.entryId}: ${raw.error.code}` };
       const classified = classifyDocument(raw.value);
       if (classified.state === 'rejected') {
@@ -80,7 +84,7 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
   const parsed = RequestSpec.safeParse(input.spec);
   if (!parsed.success) return { kind: 'rejected', issues: parsed.error.issues.slice(0, 16).map((i) => `${i.path.join('/')}: ${i.message}`) };
   const spec = parsed.data;
-  const resolution = resolvePolicies(input.snapshot, spec);
+  const resolution = resolvePolicies(input.snapshot, spec, input.groups);
   const loaded = resolution.inputErrors.length > 0 ? ({ ok: true, documents: new Map() } as const) : await loadDocuments(input.store, resolution);
   const documents = loaded.ok ? loaded.documents : new Map<string, unknown>();
   const built = buildRequestContext({ spec, resolution, documents });

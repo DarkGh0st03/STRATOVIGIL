@@ -84,14 +84,14 @@ describe('one request', () => {
     const target = { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null } as const;
     // The same policy name was recorded twice at one time, with different contents.
     const conflicting = await request({ world: { principals: [{ ...role, inline: { ask: doc(allow()) } }, { ...role, inline: { ask: doc(deny()) } }, target] } });
-    // Two complete listings of one time, with different names: a known limit of the class, not of the outcome.
+    // Two complete listings of one time, with different names.
     const listings = await request({ world: { principals: [{ ...role, inline: { ask: doc(allow()) } }, { ...role, inline: { other: doc(allow()) } }, target] } });
     // One ARN with two unique identifiers at one time.
     const identities = await request({ world: { principals: [{ ...role, uniqueId: 'AROAAAAAAAAAAAAAAAAA1', inline: { ask: doc(allow()) } }, { ...role, uniqueId: 'AROAAAAAAAAAAAAAAAAA2', inline: { ask: doc(allow()) } }, target] } });
     expect([identities.outcome, classes(identities).includes('contradictory-observations')]).toEqual(['UNKNOWN', true]);
     const missing = await request({ world: { principals: [{ ...role, inline: { ask: doc(allow()) }, listings: 'truncated' }, target] } });
     const seen = (r: UncertaintyReport): unknown => [r.outcome, find(r, 'source-not-complete')?.class, classes(r).includes('contradictory-observations')];
-    expect([seen(conflicting), seen(listings), seen(missing)]).toEqual([['UNKNOWN', 'contradictory-observations', true], ['UNKNOWN', 'incomplete-evidence', false], ['UNKNOWN', 'incomplete-evidence', false]]);
+    expect([seen(conflicting), seen(listings), seen(missing)]).toEqual([['UNKNOWN', 'contradictory-observations', true], ['UNKNOWN', 'contradictory-observations', true], ['UNKNOWN', 'incomplete-evidence', false]]);
   });
 
   it('names an evaluator without an answer, and a claim the verifier refutes or cannot rebuild', async () => {

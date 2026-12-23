@@ -6,12 +6,12 @@ it was verified again. No command uses it yet.
 
 ## The manifest
 
-`stratovigil.classification-run/v0.1` (`src/domain/classification-run.ts`)
+`stratovigil.classification-run/v0.2` (`src/domain/classification-run.ts`)
 names by reference:
 
 | Field | Content |
 | --- | --- |
-| `inputs` | for a request the snapshot, the request and the declared domains; for a history the snapshot, the stored history, the record of its verification with the build that made it, the requests and the written documents |
+| `inputs` | for a request the snapshot, the request and the declared domains; for a history the snapshot, the stored history, the record of its verification with the build that made it, the requests and the written documents; for both the group evidence and its adapter output, or null |
 | `profile`, `build` | the semantic profile, and the build that classified and verified |
 | `classification`, `verification`, `uncertainty` | the claim of the engine, the record of the verifier, and the report of what stays uncertain |
 | `outcome` | the exposed outcome |

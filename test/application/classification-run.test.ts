@@ -18,6 +18,7 @@ import { A1 } from '../evidence/helpers.js';
 import { LONG_TERM, S1, assumeStep, historyDoc, straight } from '../validation/history-world.js';
 import { BOB, M1_EVIDENCE, TWIN } from '../validation/operation-world.js';
 import { CALLER, TARGET, allow, assumed, deny, doc, environment, supplied, trusts, type Case } from '../verification/request-world.js';
+import { suppliedByUser, type GroupCase } from '../verification/group-request-world.js';
 import { withStore } from './ancestry-world.js';
 import { BUILD as HISTORY_BUILD, PROFILE, rawOf, storeHistory, storedHistoryWorld, type StoredHistory, type StoredHistoryWorld } from './stored-history-world.js';
 
@@ -178,11 +179,37 @@ describe('a stored request classification', () => {
   it('is refused when the manifest is oversized, of another version or malformed', async () => {
     const s = await publish({});
     expect(code(await require_(s, { manifest: { ...s.ref, size: 64 * 1024 + 1 } }))).toBe('limit');
-    expect(code(await require_(forged(s, { schema: 'stratovigil.classification-run/v0.2' })))).toBe('manifest-version');
+    expect(code(await require_(forged(s, { schema: 'stratovigil.classification-run/v0.1' })))).toBe('manifest-version');
     expect(code(await require_({ ...forged(s, { schema: 'stratovigil.run-manifest/v0.1' }), manifest: s.manifest }))).toBe('malformed-manifest');
     expect(code(await require_(forged(s, { authorization: 'established' })))).toBe('malformed-manifest');
     expect(code(await require_({ ...s, ref: add(s, null) }))).toBe('malformed-manifest');
     expect(code(await require_(forged(s, { classification: { ...s.manifest.classification, size: 64 * 1024 * 1024 + 1 } })))).toBe('limit');
+  });
+
+  it('of a user keeps the evidence about its groups, and is used only with that evidence', async () => {
+    const by = async (c: GroupCase): Promise<Stored> => {
+      const input = suppliedByUser(c, evaluator);
+      const store = shelf(input.store);
+      return { store, ...value(await publishRequestClassification({ ...input, store, build: BUILD })) };
+    };
+    const [granted, denied] = [await by({ ops: { ask: doc(allow()) } }), await by({ ops: { ask: doc(allow()), no: doc(deny()) } })];
+    expect([value(await require_(granted)).outcome, value(await require_(denied)).outcome]).toEqual(['VALIDATED', 'REJECTED']);
+    const { groups } = granted.manifest.inputs;
+    if (groups === null || granted.manifest.inputs.scope !== 'request') throw new Error('no groups');
+    for (const other of [null, denied.manifest.inputs.groups, { ...groups, output: { ...groups.output, sha256: OTHER } }]) {
+      const inputs = { ...granted.manifest.inputs, groups: other };
+      expect(code(await require_(granted, { inputs }))).toBe('other-inputs');
+    }
+    // A manifest that says so itself: the claim is not one of those inputs.
+    const without = { inputs: { ...granted.manifest.inputs, groups: null } };
+    expect(code(await require_(forged(granted, without)))).toBe('not-reproduced');
+    for (const ref of [groups.evidence, groups.output]) {
+      const kept = granted.store.own.get(ref.sha256) ?? new Uint8Array();
+      granted.store.own.delete(ref.sha256);
+      expect(code(await require_(granted))).toBe('object');
+      granted.store.own.set(ref.sha256, kept);
+    }
+    expect(code(await require_(granted))).toBe('ok');
   });
 
   it('never believes a stored outcome, record or report', async () => {
@@ -221,7 +248,7 @@ describe('a stored request classification', () => {
     const order: string[] = [];
     const store: ArtifactStore = { ...p.store, putCanonical: (v) => (order.push(String((v as { schema?: unknown }).schema)), p.store.putCanonical(v)) };
     value(await publishRequestClassification({ ...p, store }));
-    expect([order.length, order.at(-1)]).toEqual([7, 'stratovigil.classification-run/v0.1']);
+    expect([order.length, order.at(-1)]).toEqual([7, 'stratovigil.classification-run/v0.2']);
   });
 });
 

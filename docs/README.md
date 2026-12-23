@@ -142,6 +142,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [HISTORY_CLASSIFICATION_MODEL.md](phase-08/m4c/HISTORY_CLASSIFICATION_MODEL.md):
   classification of the supplied requests of a supplied history, each in the
   state before its own step.
+- [GROUP_POLICIES_MODEL.md](phase-08/m4c/GROUP_POLICIES_MODEL.md):
+  when the policies of the groups of an IAM user take part, and what is
+  concluded when the evidence about them is not complete.
 - [UNCERTAINTY_MODEL.md](phase-08/m4c/UNCERTAINTY_MODEL.md):
   why a classification has no stronger outcome, and what bounds leave out.
 - [STORED_CLASSIFICATION_MODEL.md](phase-08/m4c/STORED_CLASSIFICATION_MODEL.md):
@@ -149,3 +152,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
   before use.
 - [CONDITIONAL_STATEMENT_MODEL.md](phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md):
   what a reader is told of an outcome that depends on one key of the context.
+
+## Experiment harness (M7a)
+
+- [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of
+  the unmodified Prowler App may be used, and what a valid run does not show.

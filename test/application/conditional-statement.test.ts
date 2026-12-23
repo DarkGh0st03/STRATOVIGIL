@@ -14,6 +14,7 @@ import { conditionalStatement } from '../../src/application/conditional-statemen
 import { classifySuppliedRequest, exposeClassification, type ExposedClassification, type SuppliedRequestInput } from '../../src/application/request-classification.js';
 import { ConditionalStatement, type RequestClassification, type RequestSpec } from '../../src/domain/index.js';
 import { evaluateRequest } from '../../src/validation/index.js';
+import { suppliedByUser } from '../verification/group-request-world.js';
 import { allow, assumed, deny, doc, environment, supplied, trusts, type Case } from '../verification/request-world.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -46,7 +47,7 @@ describe('a conditional statement', () => {
   it('names the key, the inputs, the assumptions and its limits', async () => {
     const { exposed } = await run(DEPENDS);
     expect(conditionalStatement(exposed)).toEqual({
-      schema: 'stratovigil.conditional-statement/v0.1',
+      schema: 'stratovigil.conditional-statement/v0.2',
       scope: 'request',
       binding: exposed.classification.binding,
       classificationDigest: exposed.verification.classificationDigest,
@@ -56,6 +57,15 @@ describe('a conditional statement', () => {
       authorization: 'not-established',
     });
     expect(exposed.assumptions.map((a) => a.assumptionId)).toEqual(expect.arrayContaining(['network', 'no-endpoint']));
+  });
+
+  it('of a user names the evidence about its groups', async () => {
+    const r = await classifySuppliedRequest(suppliedByUser({ ops: { ask: doc(allow(office)) }, spec: { declaredContext: [environment(IP, 'network')] } }, evaluator));
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    const statement = conditionalStatement(r.value);
+    expect([statement?.dependsOn, statement?.binding.groupEvidenceDigest]).toEqual(['aws:sourceip', r.value.classification.binding.groupEvidenceDigest]);
+    expect(statement?.binding.groupEvidenceDigest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(JSON.stringify(statement)).not.toContain('group:');
   });
 
   it('tells no value: neither one of the policies nor a witness', async () => {

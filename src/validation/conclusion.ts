@@ -37,6 +37,10 @@
  *   (`added-permissions.ts`; version 0.4.0), and no NotPrincipal of a
  *   resource policy that may deny the caller (version 0.4.0).
  *
+ * The evaluator is given the policies of the user's groups as identity
+ * policies (version 0.5.0): what it says of the class `identity` is about
+ * both classes, and the coverage of each is required separately.
+ *
  * A condition on a multivalued key without a set operator has no documented
  * meaning (version 0.4.0): a Deny with one is not robust, and no other
  * decision is a conclusion while a resolved policy holds one.
@@ -79,10 +83,11 @@ import {
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry } from '../transitions/index.js';
 import { addedPermissions } from './added-permissions.js';
 import { lacksSetOperator } from './atoms.js';
+import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.4.0';
+export const CONCLUSION_RULES_VERSION = '0.5.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -291,7 +296,7 @@ export function concludeRequest(input: Input): RequestConclusion {
 
   // Attribution verification against the resolved policies (C7).
   const verify = (a: Attribution): Rec | null => {
-    const policy = resolved.policies.find((p) => p.entryId === a.policyName && p.policyClass === a.policyClass);
+    const policy = resolved.policies.find((p) => p.entryId === a.policyName && askedAs(p.policyClass) === a.policyClass);
     if (policy === undefined) return null;
     const statement = statementsOf(documents.get(policy.entryId))[a.statementIndex];
     if (statement === undefined) return null;
@@ -337,7 +342,7 @@ export function concludeRequest(input: Input): RequestConclusion {
   if (obs.decision === 'Allowed') {
     const dc = incomplete((c) => c.capability.deny || c.capability.filter);
     if (dc.length > 0) blockers.push({ code: 'deny-sources-incomplete', message: `deny-capable or filtering classes not complete: ${dc.join(', ')}`, evidence: [] });
-    if (dc.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-deny-possible', message: 'M2b-R1: a policy inherited from an IAM group of the user may deny; group membership is not evidenced', evidence: [] });
+    if (dc.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-deny-possible', message: 'a policy inherited from an IAM group of the user may deny; its groups and their policies are not completely known', evidence: [] });
     const unmodelledDeny = (entry?.unmodelled ?? []).filter((u) => u.capability.deny);
     if (unmodelledDeny.length > 0) blockers.push({ code: 'unmodelled-deny-source', message: `deny sources not modelled: ${unmodelledDeny.map((u) => u.name).join(', ')}`, evidence: [] });
     // The AWS managed RCP added by the evaluator is a filter pass, accepted only when the resolver verified it (P4: complete RCP coverage at its level).
@@ -370,7 +375,7 @@ export function concludeRequest(input: Input): RequestConclusion {
     const cls = d.slice(0, separator);
     const qualifier = d.slice(separator + 1);
     const coverage = resolved.coverage.find((c) => c.policyClass === cls);
-    const resolvedCount = resolved.policies.filter((p) => p.policyClass === cls).length;
+    const resolvedCount = resolved.policies.filter((p) => askedAs(p.policyClass) === cls).length;
     if (qualifier !== 'no-policy') inconsistent.push(`${d} (qualifier not recognised)`);
     else if (coverage === undefined) inconsistent.push(`${d} (class not in the resolved coverage of this request)`);
     else if (resolvedCount > 0) inconsistent.push(`${d} (the snapshot resolved ${String(resolvedCount)} polic${resolvedCount === 1 ? 'y' : 'ies'} of the class)`);
@@ -396,7 +401,7 @@ export function concludeRequest(input: Input): RequestConclusion {
   }
   const ac = incomplete((c) => c.capability.grant);
   if (ac.length > 0) blockers.push({ code: 'grant-sources-incomplete', message: `allow-capable classes not complete: ${ac.join(', ')}`, evidence: [] });
-  if (ac.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-grant-possible', message: 'M2b-R1: a policy inherited from an IAM group of the user may grant; group membership is not evidenced', evidence: [] });
+  if (ac.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-grant-possible', message: 'a policy inherited from an IAM group of the user may grant; its groups and their policies are not completely known', evidence: [] });
   const unmodelledGrant = (entry?.unmodelled ?? []).filter((u) => u.capability.grant);
   if (unmodelledGrant.length > 0) blockers.push({ code: 'unmodelled-grant-source', message: `grant sources not modelled: ${unmodelledGrant.map((u) => u.name).join(', ')}`, evidence: [] });
   const reportingIncomplete = incomplete((c) => reporting.includes(c.policyClass) || uncertain.includes(c.policyClass));

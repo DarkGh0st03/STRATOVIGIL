@@ -23,7 +23,7 @@ import {
   PositionRequest,
   RequestSpec,
   WrittenDocument,
-  type CanonicalRef,
+  type ArtifactRef,
   type ExposedOutcome,
   type HistoryConclusion,
   type HistoryVerificationStatus,
@@ -40,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.2.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.2.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.3.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.3.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -54,7 +54,9 @@ export interface HistoryClassificationVerificationInput {
   readonly requests: readonly unknown[];
   readonly documents: readonly unknown[];
   readonly profileDigest: string;
-  readonly read: (ref: CanonicalRef) => Promise<Uint8Array | null>;
+  readonly read: (ref: ArtifactRef) => Promise<Uint8Array | null>;
+  /** The normalized group evidence the claim was made with, about the base snapshot; left out or null when there was none. */
+  readonly groupEvidence?: unknown;
   readonly evaluator: Evaluator;
 }
 export interface VerifiedPosition {
@@ -176,6 +178,8 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
   equal('binding:snapshot', b.snapshotDigest === snapshotDigest && input.m1.input.snapshotDigest === snapshotDigest, 'the base snapshot is this one, and the one of the adapter output');
   equal('binding:requests', b.requestsDigest === digest(requests.data) && b.documentsDigest === digest(documents.data), 'the requests and the written documents are these');
   equal('binding:profile', b.profileDigest === input.profileDigest, 'the semantic profile is that of the verification');
+  // Nothing the catalogue holds writes a membership or a policy of a group: one evidence for every position.
+  equal('binding:groups', b.groupEvidenceDigest === (input.groupEvidence == null ? null : digest(input.groupEvidence)) && claim.positions.every((p) => p.classification === null || p.classification.binding.groupEvidenceDigest === b.groupEvidenceDigest), 'the classification, and that of every position, is with this group evidence, or all are without');
   if (statusNow() !== 'VERIFIED') return verdict();
   add('version', CLASSIFIERS.has(claim.classifier) ? 'pass' : 'inconclusive', 'the classifier is one whose rules are rebuilt here');
   if (statusNow() !== 'VERIFIED') return verdict();
@@ -228,7 +232,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       at('FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action');
       continue;
     }
-    const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, evaluator: input.evaluator });
+    const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, groupEvidence: input.groupEvidence, evaluator: input.evaluator });
     const worst = v.checks.find((x) => x.status === 'fail') ?? v.checks.find((x) => x.status === 'inconclusive');
     at(v.status, v.outcome, worst === undefined ? 'every check passes' : `${worst.id}: ${worst.detail}`);
     if (v.dependsOn !== null) depends.set(place.stepId, v.dependsOn);

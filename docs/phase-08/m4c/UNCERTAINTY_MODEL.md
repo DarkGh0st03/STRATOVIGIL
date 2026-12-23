@@ -39,13 +39,13 @@ fails when it writes a code the table does not have.
 
 Conflicting evidence and missing evidence have the same code in the engine.
 The report tells them apart by the unresolved conflicts the snapshot records
-for a policy slot, and by the state `conflict` the resolver gives for an
-identity. This changes the class only, never the outcome. Two cases are not
-told apart:
+for a policy slot, by the state `conflict` the resolver gives for an identity,
+and by the conflict a reason names for a listing, a managed policy or the
+groups of a user. This changes the class only, never the outcome. Two cases
+are not told apart:
 
-- Listings that disagree, and values of a managed policy or an organisation
-  that disagree, are `incomplete-evidence`, because the reason does not name
-  them.
+- Values of an organisation that disagree are `incomplete-evidence`, because
+  the reason does not name them.
 - In a history, a slot whose evidence was in conflict keeps that class after a
   step wrote a document to it that was not supplied.
 

@@ -126,6 +126,21 @@ const list = (value: unknown, what: string): readonly unknown[] => (Array.isArra
 const profileOfThisBuild = (): SemanticProfileName => ({ schema: fragmentProfile().schema, digest: fragmentProfileDigest(fragmentProfile()) });
 
 // ---------------------------------------------------------------------------
+// Group evidence
+
+interface HeldGroups {
+  readonly supply: { readonly evidence: unknown; readonly output: unknown } | undefined;
+  readonly refs: ClassificationInputs['groups'];
+  readonly consumed: readonly (readonly [string, Held])[];
+}
+/** Copies of the group evidence a caller supplies, and their references; none when there is none. */
+function heldGroups(supply: SuppliedRequestInput['groupEvidence']): HeldGroups {
+  if (supply === undefined) return { supply, refs: null, consumed: [] };
+  const [evidence, output] = [held(supply.evidence, 'group evidence'), held(supply.output, 'group adapter output')];
+  return { supply: { evidence: evidence.value, output: output.value }, refs: { evidence: evidence.ref, output: output.ref }, consumed: [['group evidence', evidence], ['group adapter output', output]] };
+}
+
+// ---------------------------------------------------------------------------
 // Publication
 
 type Exposed = { readonly scope: 'request'; readonly exposed: ExposedClassification } | { readonly scope: 'history'; readonly exposed: ExposedHistoryClassification };
@@ -163,10 +178,11 @@ export function publishRequestClassification(p: RequestClassificationPublication
     // Copies of everything supplied, before the first wait: what is stored is what was classified.
     const build = parsed(BuildIdentity, p.build, 'invalid-request', 'build identity');
     const [snapshot, spec, domains] = [held(p.snapshot, 'snapshot'), held(p.spec, 'request'), held(p.domains, 'domains')];
+    const groups = heldGroups(p.groupEvidence);
     const evidence = parsed(Snapshot, snapshot.value, 'invalid-request', 'snapshot');
-    const r = await classifySuppliedRequest({ ...p, snapshot: evidence, spec: spec.value, domains: list(domains.value, 'domains') });
+    const r = await classifySuppliedRequest({ ...p, groupEvidence: groups.supply, snapshot: evidence, spec: spec.value, domains: list(domains.value, 'domains') });
     if (!r.ok) return fail('not-classified', r.issues.join('; '));
-    return publish(p.store, { scope: 'request', exposed: r.value }, { scope: 'request', snapshot: snapshot.ref, spec: spec.ref, domains: domains.ref }, evidence, [['snapshot', snapshot], ['request', spec], ['domains', domains]], build);
+    return publish(p.store, { scope: 'request', exposed: r.value }, { scope: 'request', snapshot: snapshot.ref, spec: spec.ref, domains: domains.ref, groups: groups.refs }, evidence, [['snapshot', snapshot], ['request', spec], ['domains', domains], ...groups.consumed], build);
   });
 }
 
@@ -179,11 +195,12 @@ export function publishHistoryClassification(p: HistoryClassificationPublication
   return typed(async () => {
     const build = parsed(BuildIdentity, p.classificationBuild, 'invalid-request', 'build identity');
     const [snapshot, requests, documents] = [held(p.snapshot, 'snapshot'), held(p.requests, 'requests'), held(p.documents, 'documents')];
-    const inputs = parsed(ClassificationInputs, { scope: 'history', snapshot: snapshot.ref, suppliedHistory: p.suppliedHistory, historyVerification: p.verification, historyBuild: p.build, requests: requests.ref, documents: documents.ref }, 'invalid-request', 'history references');
+    const groups = heldGroups(p.groupEvidence);
+    const inputs = parsed(ClassificationInputs, { scope: 'history', snapshot: snapshot.ref, suppliedHistory: p.suppliedHistory, historyVerification: p.verification, historyBuild: p.build, requests: requests.ref, documents: documents.ref, groups: groups.refs }, 'invalid-request', 'history references');
     const evidence = parsed(Snapshot, snapshot.value, 'invalid-request', 'snapshot');
-    const r = await classifySuppliedHistory({ ...p, snapshot: evidence, requests: list(requests.value, 'requests'), documents: list(documents.value, 'documents') });
+    const r = await classifySuppliedHistory({ ...p, groupEvidence: groups.supply, snapshot: evidence, requests: list(requests.value, 'requests'), documents: list(documents.value, 'documents') });
     if (!r.ok) return fail('not-classified', r.issues.join('; '));
-    return publish(p.store, { scope: 'history', exposed: r.value }, inputs, evidence, [['snapshot', snapshot], ['requests', requests], ['documents', documents]], build);
+    return publish(p.store, { scope: 'history', exposed: r.value }, inputs, evidence, [['snapshot', snapshot], ['requests', requests], ['documents', documents], ...groups.consumed], build);
   });
 }
 
@@ -204,8 +221,10 @@ export type RequiredClassification = Exposed & { readonly outcome: ExposedOutcom
 async function verifiedAgain(p: ClassificationRequirement, m: ClassificationRunManifest, snapshot: Snapshot): Promise<Exposed> {
   const { store, evaluator } = p;
   const claim = await read(store, m.classification, 'classification');
+  const { groups } = m.inputs;
+  const groupEvidence = groups === null ? undefined : { evidence: await read(store, groups.evidence, 'group evidence'), output: await read(store, groups.output, 'group adapter output') };
   if (m.inputs.scope === 'request') {
-    const input = { store, evaluator, snapshot, spec: await read(store, m.inputs.spec, 'request'), domains: list(await read(store, m.inputs.domains, 'domains'), 'domains') };
+    const input = { store, evaluator, snapshot, groupEvidence, spec: await read(store, m.inputs.spec, 'request'), domains: list(await read(store, m.inputs.domains, 'domains'), 'domains') };
     const r = await exposeClassification(parsed(RequestClassification, claim, 'object', 'classification'), input);
     return r.ok ? { scope: 'request', exposed: r.value } : fail('not-classified', r.issues.join('; '));
   }
@@ -220,6 +239,7 @@ async function verifiedAgain(p: ClassificationRequirement, m: ClassificationRunM
     profile: m.profile,
     requests: list(await read(store, m.inputs.requests, 'requests'), 'requests'),
     documents: list(await read(store, m.inputs.documents, 'documents'), 'documents'),
+    groupEvidence,
   });
   return r.ok ? { scope: 'history', exposed: r.value } : fail('not-classified', r.issues.join('; '));
 }

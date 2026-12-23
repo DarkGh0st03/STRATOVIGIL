@@ -248,7 +248,7 @@ No membership was invented to improve a metric. Every state in the fixture follo
 ## 7. Limitations and open items
 
 - Synthetic offline evidence only. Real collection (FR34) stays NOT_RUN.
-- Not a semantic input. No resolver, engine, verifier or transition reads group evidence. A future integration (for example, group policies as identity policies of their members) needs a separate review and a change to the authorisation support matrix.
+- Not an input of `ingest`, `validate`, `verify` or `inspect`. The classification of a request of an IAM user can read it, with the conditions in [GROUP_POLICIES_MODEL.md](../m4c/GROUP_POLICIES_MODEL.md).
 - **L-F2 (from M3)** is addressed at the request level by the pre-M4 correction R-1 (conclusion rules 0.3.0). It is unrelated to group evidence.
 - Two rule sets. The listing and freshness rules mirror M1 in a separate component. The identity registry is shared; the listing rule is reimplemented and covered by its own tests.
 - Assumptions A-G1 to A-G4 (section 2).

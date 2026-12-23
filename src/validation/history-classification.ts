@@ -39,11 +39,12 @@ import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { operationEntry, slotKeyOf } from '../transitions/index.js';
 import { normalizeKey } from './atoms.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
+import type { GroupSources } from './group-sources.js';
 import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.2.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.3.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -59,6 +60,12 @@ export interface ClassifyHistoryInput {
   readonly documents: readonly unknown[];
   readonly store: ArtifactStore;
   readonly evaluator: Evaluator;
+  /**
+   * The group policies of users, joined to the base snapshot. No operation of
+   * the catalogue changes a membership or a policy of a group, so they are the
+   * same at every position.
+   */
+  readonly groups?: GroupSources | undefined;
   /** Lower bounds than the declared ones. */
   readonly limits?: { readonly maxCells: number };
 }
@@ -149,6 +156,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   if (stray !== undefined) return { ok: false, issues: [`requests: the history has no step ${stray.stepId}`] };
   const snapshotDigest = canonicalDigest(input.snapshot);
   if (!snapshotDigest.ok || snapshotDigest.value !== input.m1.input.snapshotDigest) return { ok: false, issues: ['snapshot: not the one the adapter output was made from'] };
+  if (input.groups !== undefined && input.groups.snapshotDigest !== snapshotDigest.value) return { ok: false, issues: ['groups: joined to another snapshot'] };
 
   const positions: HistoryPosition[] = [];
   let cells = 0;
@@ -156,7 +164,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     ok: true,
     value: HistoryClassification.parse({
       schema: HISTORY_CLASSIFICATION_SCHEMA,
-      binding: { ...input.references, snapshotDigest: snapshotDigest.value, requestsDigest: digestOf(requests.data), documentsDigest: digestOf(documents.data), profileDigest: fragmentProfileDigest(fragmentProfile()) },
+      binding: { ...input.references, snapshotDigest: snapshotDigest.value, requestsDigest: digestOf(requests.data), documentsDigest: digestOf(documents.data), groupEvidenceDigest: input.groups?.evidenceDigest ?? null, profileDigest: fragmentProfileDigest(fragmentProfile()) },
       classifier: HISTORY_CLASSIFIER_VERSION,
       limits: { maxCells },
       positions,
@@ -203,7 +211,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));
       else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
       else {
-        const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, limits: { maxCells: left } });
+        const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left } });
         if (!c.ok) none(reason('request-not-classified', 'input', step.stepId, c.issues[0] ?? ''));
         else if (extra !== null && (c.value.engineStatus === 'allowed-in-every-region' || c.value.engineStatus === 'depends-on-context')) none(reason('additional-permission-not-modelled', 'evaluation', step.stepId, extra));
         else {

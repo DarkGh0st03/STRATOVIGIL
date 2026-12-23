@@ -16,7 +16,7 @@ import { CanonicalRef } from './refs.js';
 import { ClassificationReason, ExposedOutcome, REQUEST_CLASSIFICATION_LIMITS, RequestClassification } from './request-classification.js';
 import { DocumentDisposition, type PolicySlot, type ScopedIdentity, type SlotDocument, type Snapshot } from './snapshot.js';
 
-export const HISTORY_CLASSIFICATION_SCHEMA = 'stratovigil.history-classification/v0.1';
+export const HISTORY_CLASSIFICATION_SCHEMA = 'stratovigil.history-classification/v0.2';
 export const HISTORY_CLASSIFICATION_VERIFICATION_SCHEMA = 'stratovigil.history-classification-verification/v0.1';
 
 export const HISTORY_CLASSIFICATION_LIMITS = Object.freeze({
@@ -59,6 +59,8 @@ export const HistoryClassification = z
       snapshotDigest: Sha256Hex,
       requestsDigest: Sha256Hex,
       documentsDigest: Sha256Hex,
+      /** RFC 8785 digest of the group evidence, about the base snapshot and used at every position; null when none was supplied. */
+      groupEvidenceDigest: z.union([Sha256Hex, z.null()]),
       profileDigest: Sha256Hex,
     }),
     classifier: z.string().max(32),

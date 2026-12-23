@@ -8,10 +8,10 @@
 import { M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type WrittenDocument } from '../../src/domain/index.js';
 import { applyWriteSet, m1ContentValue } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
-import { recordTransitionHistory, type ClassifyHistoryInput } from '../../src/validation/index.js';
+import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput, type GroupEvidenceSupply } from '../../src/validation/index.js';
 import { D, after, created, fact, idOf, opening, val, type EnvWorld } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
-import { adapted, world } from '../evidence/m1-adapter-world.js';
+import { adapted, world, type World as M1World } from '../evidence/m1-adapter-world.js';
 import { writeSetDoc } from '../evidence/overlay-world.js';
 import { LONG_TERM, assumeStep, historyDoc, opStep, type Assume } from '../validation/history-world.js';
 import { MemoryStore } from '../validation/memory-store.js';
@@ -39,8 +39,10 @@ export interface HistoryCase {
   readonly requests?: Readonly<Record<string, Partial<RequestSpec> | null>>;
   readonly domains?: Readonly<Record<string, readonly DeclaredKeyDomain[]>>;
   readonly world?: Partial<WorldSpec>;
+  /** Evidence about the groups of `bob`: made for this M1 world, with the documents it names. */
+  readonly groups?: (m1: M1World) => { readonly supply: GroupEvidenceSupply; readonly files: Readonly<Record<string, string>> };
 }
-export type HistoryInput = Omit<ClassifyHistoryInput, 'store'> & { readonly store: MemoryStore };
+export type HistoryInput = Omit<ClassifyHistoryInput, 'store'> & { readonly store: MemoryStore; readonly groupEvidence?: unknown };
 
 const NO_ENDPOINT = { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' } as const;
 const NO_SESSION_POLICY = { state: 'none', assumptionId: 'no-session-policy' } as const;
@@ -58,7 +60,10 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   });
   const evidence = world(built.observations, built.files, built.config);
   const m1 = adapted(evidence);
-  const store = MemoryStore.of(built.files);
+  const groups = c.groups?.(evidence);
+  const sources = groups === undefined ? undefined : prepareGroupSources(groups.supply, evidence.snapshot);
+  if (sources?.ok === false) throw new Error(sources.issues.join('; '));
+  const store = MemoryStore.of({ ...built.files, ...groups?.files });
   const idOfArn = (arn: string): string => evidence.snapshot.identities.find((i) => i.arn === arn)?.identityId ?? 'none';
   const [bob, app, target] = [idOfArn(BOB_ARN), idOfArn(CALLER), idOfArn(TARGET)];
 
@@ -114,15 +119,14 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
     return change === null ? [] : [{ stepId, spec: { ...acts[stepId], ...change }, domains: [...(c.domains?.[stepId] ?? [])] }];
   });
   const ref = (fill: string) => ({ kind: 'canonical', sha256: fill.repeat(64), size: 1 }) as const;
-  return { history, conclusion: record.conclusion, references: { suppliedHistory: ref('a'), historyVerification: ref('b') }, m1, overlays, snapshot: evidence.snapshot, requests, documents, store, evaluator };
+  return { history, conclusion: record.conclusion, references: { suppliedHistory: ref('a'), historyVerification: ref('b') }, m1, overlays, snapshot: evidence.snapshot, requests, documents, store, evaluator, ...(groups === undefined ? {} : { groups: sources?.value, groupEvidence: groups.supply.evidence }) };
 }
 
 /**
  * Up to three role assumptions that begin with the long-term identity of the role
  * `app`: `app` assumes `target`, whose session assumes `app` again, and so on. The history contract
- * begins with a user, whose group policies are not in the evidence, so no
- * recorded history has only established positions; this input, with a
- * conclusion written by hand, reaches the rules for those that would.
+ * begins with a user; this input, with a conclusion written by hand, begins
+ * with a role and needs no evidence about groups.
  */
 export function establishedCase(c: Pick<HistoryCase, 'trust' | 'back' | 'requests' | 'inline'> & { readonly steps: 1 | 2 | 3 }, evaluator: Evaluator): HistoryInput {
   const base = historyCase({ ...c, requests: {} }, evaluator);

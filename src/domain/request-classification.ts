@@ -17,7 +17,7 @@ import { ConditionRegionProof, PossibleStates } from './condition-region-proof.j
 import { EVALUATION_LIMITS, PolicyClass } from './evaluation.js';
 import { LocalId, Sha256Hex } from './primitives.js';
 
-export const REQUEST_CLASSIFICATION_SCHEMA = 'stratovigil.request-classification/v0.1';
+export const REQUEST_CLASSIFICATION_SCHEMA = 'stratovigil.request-classification/v0.2';
 
 export const REQUEST_CLASSIFICATION_LIMITS = Object.freeze({
   /** Cells of one request, and so evaluator calls. A caller may lower it, never raise it. */
@@ -94,6 +94,8 @@ export const RequestClassification = z
       semanticConfigDigest: Sha256Hex,
       profileDigest: Sha256Hex,
       domainsDigest: Sha256Hex,
+      /** RFC 8785 digest of the group evidence the policies of the user's groups were read from; null when none was supplied. */
+      groupEvidenceDigest: z.union([Sha256Hex, z.null()]),
     }),
     versions: z.strictObject({
       classifier: z.string().max(32),
@@ -136,7 +138,7 @@ export const RequestClassification = z
 /** What a consumer may see: the engine's status only when it was verified, UNKNOWN otherwise. */
 export const ExposedOutcome = z.enum(['VALIDATED', 'REJECTED', 'CONDITIONAL', 'UNKNOWN']);
 
-export const CLASSIFICATION_VERIFICATION_SCHEMA = 'stratovigil.classification-verification/v0.1';
+export const CLASSIFICATION_VERIFICATION_SCHEMA = 'stratovigil.classification-verification/v0.2';
 
 /**
  * What the verifier found for one classification. A record of a check, not a

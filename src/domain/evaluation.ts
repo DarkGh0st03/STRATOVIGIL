@@ -76,9 +76,10 @@ const IamAction = z.string().max(256).regex(/^[a-z0-9-]+:[A-Za-z0-9]+$/, 'expect
 
 /**
  * Policy classes the registry and the adapter know (MC1). `identity-group`
- * stands for the policies an IAM user inherits from its groups (M2b-R1): the
- * M1 evidence model records no group membership, so the class is never
- * complete for a user and never reaches the evaluator.
+ * stands for the policies an IAM user inherits from its groups. The
+ * M1 evidence model records no group membership: without group evidence the
+ * class is never complete for a user (M4c). The evaluator has no such class:
+ * the policies reach it as identity policies.
  */
 export const PolicyClass = z.enum(['identity', 'identity-group', 'resource', 'trust', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint']);
 
@@ -247,6 +248,16 @@ export const PolicySource = z.discriminatedUnion('kind', [
     awsManaged: z.boolean(),
   }),
   z.strictObject({ kind: z.literal('declared'), assumptionId: LocalId }),
+  /** A policy of a group of the user, from the group evidence (M4c). `group` is the identity id of the group. */
+  z.strictObject({ kind: z.literal('group-inline'), group: z.string().max(4096), policyName: z.string().min(1).max(128) }),
+  z.strictObject({
+    kind: z.literal('group-managed'),
+    group: z.string().max(4096),
+    policyArn: Arn,
+    policyIdentity: z.string().max(4096),
+    versionId: z.string().regex(/^v[1-9][0-9]{0,4}$/),
+    awsManaged: z.union([z.boolean(), z.literal('unknown')]),
+  }),
 ]);
 
 /**

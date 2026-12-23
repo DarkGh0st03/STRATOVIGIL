@@ -7,12 +7,13 @@ about what a reader may be told of such an outcome.
 
 ## The statement
 
-`stratovigil.conditional-statement/v0.1` is made by `conditionalStatement`
+`stratovigil.conditional-statement/v0.2` is made by `conditionalStatement`
 (`src/application/conditional-statement.ts`) from an exposed classification,
 and only when it was verified as `CONDITIONAL`. It contains:
 
-- the digests of the request, the snapshot, the configuration, the domains and
-  the profile, and of the classification;
+- the digests of the request, the snapshot, the configuration, the domains,
+  the profile and the evidence about groups (null when there was none), and of
+  the classification;
 - the key the decision depends on;
 - all assumptions;
 - a fixed list of limitations, and `authorization: not-established`.

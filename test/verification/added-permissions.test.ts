@@ -123,6 +123,11 @@ describe('an element the caller leaves open', () => {
     expect(await brief({ inline, spec: { declaredContext: declared }, domains: [may('aws:TagKeys', 'multi', ['team'], true)] })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
   });
 
+  it('a condition that tells the regions of the key apart leaves the one without it allowed', async () => {
+    const inline = { a: doc(allow(), deny({ Null: { 'sts:SourceIdentity': 'false' } })) };
+    expect(await brief({ inline, domains: [may('sts:SourceIdentity', 'single', ['alice'], true)] })).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL']);
+  });
+
   it('a domain without a value, or of a key that needs nothing, leaves the Allow', async () => {
     for (const domains of [[{ ...may('aws:TagKeys', 'multi', [], true), empty: true }], [may('sts:SourceIdentity', 'single', [], true)], [may('aws:PrincipalTag/team', 'single', ['blue'], true)], [may('sts:ExternalId', 'single', ['x-1'])]]) {
       expect(await brief({ domains })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);

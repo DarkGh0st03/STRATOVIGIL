@@ -4,7 +4,7 @@ This document specifies an additive adapter. It translates the informational IAM
 
 It also specifies the group-evidence manifest, which links group evidence to a published ingest run. Finally it specifies the lineage verification of a v0.2 output against that manifest, which extends the v0.1 lineage ([M1_ADAPTER_LINEAGE.md](M1_ADAPTER_LINEAGE.md)).
 
-The adapter is informational. It records what was observed about groups, memberships and group policies. It derives no inherited or effective permission and no authorization effect from them, and it is not wired into path validation.
+The adapter is informational. It records what was observed about groups, memberships and group policies. It derives no inherited or effective permission and no authorization effect from them, and it is not wired into path validation. The classification of a request of an IAM user reads it ([GROUP_POLICIES_MODEL.md](../m4c/GROUP_POLICIES_MODEL.md)); the permissions are derived there, not here.
 
 | Item | Value |
 | --- | --- |
