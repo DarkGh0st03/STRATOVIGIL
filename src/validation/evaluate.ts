@@ -74,17 +74,36 @@ async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution)
 }
 
 /**
- * The policies that name an AWS principal by a unique id which may be the
- * caller's. AWS stores principals so and shows the ARN while the principal
- * exists; the evaluator compares ARNs only and would take the caller for
- * somebody else. An id is about another principal only when the evidence
- * records the id of the caller (of its role, for a session) and it differs.
+ * The policies that name an AWS principal in a form the evaluator takes for
+ * somebody else and that is, or may be, the caller.
+ *
+ * `ids`: a unique id. AWS stores principals so and shows the ARN while the
+ * principal exists; the evaluator compares ARNs only. An id is about another
+ * principal only when the evidence records the id of the caller (of its role,
+ * for a session) and it differs.
+ *
+ * `paths`: an ARN of the account of the caller with the name of the caller and
+ * not its path, or not its capitals. A name is unique in an account whatever
+ * its path and its capitals are, so there is no other principal it could mean.
  */
-export function namedByUniqueId(resolution: PolicyResolution, snapshot: Snapshot, documents: ReadonlyMap<string, unknown>): string[] {
-  const own = snapshot.identities.find((i) => i.identityId === resolution.principalIdentity)?.uniqueId ?? 'unknown';
+export function uncertainPrincipals(resolution: PolicyResolution, snapshot: Snapshot, documents: ReadonlyMap<string, unknown>): { readonly ids: string[]; readonly paths: string[] } {
+  const caller = snapshot.identities.find((i) => i.identityId === resolution.principalIdentity);
+  const own = caller?.uniqueId ?? 'unknown';
+  const [, account, kind, name] = /^arn:[^:]*:iam::(\d{12}):(role|user)\/(?:.*\/)?([^/]+)$/u.exec(caller?.arn ?? '') ?? [];
+  const same = (a: string | undefined): boolean => a !== undefined && a.toLowerCase() === name?.toLowerCase();
+  const misnamed = (arn: string): boolean => {
+    const [, where, what, rest = ''] = /^arn:[^:]*:(?:iam|sts)::(\d{12}):(role|user|assumed-role)\/(.*)$/u.exec(arn) ?? [];
+    if (where === undefined || where !== account) return false;
+    const parts = rest.split('/');
+    // A session is named by its role, without the path, and by its own name. The grammar refuses one with a path.
+    if (what === 'assumed-role') return kind === 'role' && same(parts[0]) && parts[0] !== name;
+    return what === kind && same(parts.at(-1)) && arn !== caller?.arn;
+  };
   const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : [v]).filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x));
-  const ids = (document: unknown): unknown[] => objects(document).flatMap((d) => objects(d['Statement'])).flatMap((s) => [...objects(s['Principal']), ...objects(s['NotPrincipal'])]).flatMap((p) => p['AWS'] ?? []).filter((v) => typeof v === 'string' && /^A[A-Z0-9]{15,127}$/u.test(v));
-  return resolution.policies.filter((p) => ids(documents.get(p.entryId)).some((id) => own === 'unknown' || id === own)).map((p) => p.entryId);
+  const named = (document: unknown): string[] =>
+    objects(document).flatMap((d) => objects(d['Statement'])).flatMap((s) => [...objects(s['Principal']), ...objects(s['NotPrincipal'])]).flatMap((p) => p['AWS'] ?? []).filter((v) => typeof v === 'string');
+  const where = (test: (entry: string) => boolean): string[] => resolution.policies.filter((p) => named(documents.get(p.entryId)).some(test)).map((p) => p.entryId);
+  return { ids: where((v) => /^A[A-Z0-9]{15,127}$/u.test(v) && (own === 'unknown' || v === own)), paths: where(misnamed) };
 }
 
 /** A request resolved with its documents and context, ready for the evaluator, or concluded before it. */
@@ -103,8 +122,12 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
   const documents = loaded.ok ? loaded.documents : new Map<string, unknown>();
   const built = buildRequestContext({ spec, resolution, documents });
   const assembled = assembleResolvedRequest(input.snapshot, spec, resolution, built);
-  const open = namedByUniqueId(resolution, input.snapshot, documents);
-  const resolved: ResolvedRequest = open.length === 0 ? assembled : { ...assembled, blockers: [...assembled.blockers, { code: 'principal-id-not-established', message: 'a policy names a principal by a unique id that is, or may be, the one of the caller; the evaluator compares ARNs only', evidence: open.slice(0, 64) }] };
+  const open = uncertainPrincipals(resolution, input.snapshot, documents);
+  const blockers = [
+    { code: 'principal-id-not-established', message: 'a policy names a principal by a unique id that is, or may be, the one of the caller; the evaluator compares ARNs only', evidence: open.ids.slice(0, 64) },
+    { code: 'principal-arn-not-established', message: 'a policy names a principal with the name of the caller and not its ARN; no other principal of the account can have that name', evidence: open.paths.slice(0, 64) },
+  ].filter((b) => b.evidence.length > 0);
+  const resolved: ResolvedRequest = blockers.length === 0 ? assembled : { ...assembled, blockers: [...assembled.blockers, ...blockers] };
   if (!loaded.ok) {
     if (loaded.code.startsWith('policy-document-')) {
       // P6 for declared documents: same treatment as a rejected snapshot document.

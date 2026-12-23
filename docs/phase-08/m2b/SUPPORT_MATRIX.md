@@ -50,6 +50,7 @@ the normative vectors in `test/normative/vectors/`.
 | Case variants of operators, `BinaryEquals`, policy variables, case-duplicate condition keys, Federated or CanonicalUser principals, NotPrincipal with Allow | unsupported (GR2-01, GR2-02, GR2-05) |
 | NotPrincipal in a role trust policy (Effect Deny) | unsupported from adapter 0.4.0: AWS documents that a trust policy cannot use it |
 | AWS principal that is a unique id, in a resource or trust policy | evaluated when the evidence has another id for the caller; otherwise UNKNOWN from resolver 0.5.0 (`principal-id-not-established`), because the evaluator compares ARNs only |
+| AWS principal that is an ARN with the account, type and name of the caller, and another path or other capitals | UNKNOWN from resolver 0.6.0 (`principal-arn-not-established`) |
 | NotPrincipal with Deny in a resource policy | evaluated (NP-01, NP-02). From conclusion rules 0.4.0 it never leaves an ALLOW when it does not name the account of the caller, or when the caller has or may have a permissions boundary: whether it denies is then not certain (`notprincipal-not-established`) |
 | Duplicate JSON keys | error at the M1 parsing boundary (ERR-10, P6) |
 | Malformed request principal | error (request contract, ERR-07) |

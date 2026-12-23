@@ -91,6 +91,34 @@ describe('a Deny that applies and that the evaluator does not name', () => {
   });
 });
 
+describe('a Deny whose condition holds and that is not about the request', () => {
+  const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
+  it('is a false claim, however many statements deny', async () => {
+    const at: Case = {
+      inline: { no: doc(deny(), deny(undefined, { Action: 's3:*' }), deny(undefined, { Resource: `${TARGET}2` })), ask: doc(allow()) },
+      trust: doc(trusts(), deny(undefined, { Principal: { AWS: `arn:aws:iam::${MEMBER}:role/else` }, Resource: undefined }), deny(undefined, { Principal: root, Resource: undefined })),
+    };
+    const { input, claim } = await classify(at);
+    const place = (policyClass: string): number => claim.policies.findIndex((p, i) => p.policyClass === policyClass && (policyClass === 'trust' || i === claim.cells[0]?.decisive.find((d) => claim.policies[d.policy]?.policyClass === 'identity')?.policy));
+    const [identity, trust] = [place('identity'), place('trust')];
+    const cell = claim.cells[0];
+    if (cell === undefined || identity < 0 || trust < 0) throw new Error('no cell');
+    const said = async (decisive: { policy: number; statement: number }[]): Promise<unknown> => {
+      cell.decisive = decisive;
+      return (await verify(claim, input)).status;
+    };
+    expect(await said([{ policy: identity, statement: 0 }])).toBe('VERIFIED');
+    for (const [policy, statement] of [[identity, 1], [identity, 2], [trust, 1]] as const) {
+      expect(await said([{ policy, statement }])).toBe('FAILED');
+      expect(await said([{ policy: identity, statement: 0 }, { policy, statement }])).toBe('FAILED');
+      // One that is false is not hidden by one that applies.
+      expect(await said([{ policy: trust, statement: 2 }, { policy, statement }])).toBe('FAILED');
+      expect(await said([{ policy, statement }, { policy: trust, statement: 2 }])).toBe('FAILED');
+    }
+    expect(await said([{ policy: trust, statement: 2 }])).toBe('INCONCLUSIVE');
+  });
+});
+
 describe('an altered classification is never VERIFIED', () => {
   type Change = (c: RequestClassification) => void;
   const flip = (d: string): 'allow' | 'deny' => (d === 'allow' ? 'deny' : 'allow');

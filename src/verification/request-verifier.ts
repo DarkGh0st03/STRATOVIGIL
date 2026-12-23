@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.6.0';
+export const REQUEST_VERIFIER_VERSION = '0.7.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.4.0', resolver: '0.5.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -571,6 +571,25 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   // Every cell, asked again; cells on which the same statements apply are one question.
   const asked = new Map<string, Rebuilt>();
   let evaluator = '';
+  const ask = async (held: ReadonlySet<string>): Promise<EvaluatorRun> => {
+    evaluatorCalls += 1;
+    const run = await input.evaluator.evaluate(callOf(spec.data, scene.set, order, held));
+    evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
+    return run;
+  };
+  // Whether a Deny is about this request, asked with no other Deny. Its condition holds already; null: the evaluator gives no decision.
+  const denying = new Map<string, boolean | null>();
+  const denies = async (deny: string, held: ReadonlySet<string>): Promise<boolean | null> => {
+    const only = new Set([...held].filter((h) => h === deny || !isDeny(h)));
+    const question = [...only].join();
+    let mine = denying.get(question);
+    if (mine === undefined) {
+      const { observation } = await ask(only);
+      mine = observation.kind === 'evaluated' ? observation.decision === 'ExplicitlyDenied' : null;
+      denying.set(question, mine);
+    }
+    return mine;
+  };
   const decisions: { regions: number[]; decision: ClassificationCell['decision'] }[] = [];
   for (const [n, cell] of claim.cells.entries()) {
     const not = new Set(keys.flatMap((k, i) => k.tests.filter((_t, j) => k.regions[cell.regions[i] ?? -1]?.truths[j] !== true).map((t) => nameOf(t.policy, t.statement))));
@@ -578,10 +597,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     const question = [...held].join();
     let mine = asked.get(question);
     if (mine === undefined) {
-      evaluatorCalls += 1;
-      const run = await input.evaluator.evaluate(callOf(spec.data, scene.set, order, held));
-      evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
-      mine = decide(run, scene, held);
+      mine = decide(await ask(held), scene, held);
       asked.set(question, mine);
     }
     if (mine.decision === 'allow' && (carries || keys.some((k, i) => needsMore(k.key) && k.regions[cell.regions[i] ?? -1]?.presence === 'present'))) mine = { decision: 'unknown', why: 'the call needs a permission beside sts:AssumeRole' };
@@ -593,7 +609,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
       const others = cell.decisive.map((d) => nameOf(d.policy, d.statement)).filter((d) => !by.has(d));
       const statements = others.length === 0 && (cell.decisive.length > 0 || by.size === 0);
       // The evaluator does not name every Deny that applies. One the claim names, that applies here too, is not confirmed and not refuted.
-      const unnamed = same && mine.basis === 'explicit-deny' && others.length > 0 && others.every((d) => held.has(d) && isDeny(d));
+      let unnamed = same && mine.basis === 'explicit-deny' && others.length > 0;
+      for (const d of others) unnamed = unnamed && held.has(d) && isDeny(d) && (await denies(d, held)) !== false;
       if (unnamed) checks.add(`cell:${String(n)}`, 'inconclusive', 'the claim names a Deny that applies here and that the evaluator does not name');
       else if (!same || !statements) checks.add(`cell:${String(n)}`, 'fail', same ? 'the deciding statements are not those rebuilt' : `the decision is ${mine.decision} (${mine.basis ?? 'a grant'}), not ${cell.decision} (${cell.basis ?? 'a grant'})`);
     }

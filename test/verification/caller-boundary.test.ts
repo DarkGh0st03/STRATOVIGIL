@@ -15,8 +15,8 @@ import { classifySuppliedRequest, exposeClassification, type ExposedClassificati
 import type { EvaluatorObservation } from '../../src/domain/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { MEMBER, MEMBER2, type ManagedPolicySpec, type PrincipalSpec } from '../validation/world.js';
-import type { World as GroupWorld } from '../evidence/group-world.js';
-import { ADMIN, BOB, BOB_ID, LISTED, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
+import { P, pid, type World as GroupWorld } from '../evidence/group-world.js';
+import { ADMIN, BOB, BOB_ID, LISTED, OPS, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
 import { historyCase, type Change } from './history-classification-world.js';
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification } from '../../src/verification/index.js';
@@ -195,6 +195,63 @@ describe('evidence that is not complete', () => {
   });
 });
 
+describe('evidence that the verifier reads for itself', () => {
+  type Snapshot = SuppliedRequestInput['snapshot'];
+  type Slot = Snapshot['policySlots'][number];
+  const callerOf = (s: Snapshot): string | undefined => s.identities.find((i) => i.arn === CALLER)?.identityId;
+  const slot = (slotClass: Slot['slotClass'], change: (x: Slot) => Slot) => (s: Snapshot): Snapshot => ({ ...s, policySlots: s.policySlots.map((x) => (x.owner === callerOf(s) && x.slotClass === slotClass ? change(x) : x)) });
+  /** A claim that is VERIFIED with the evidence as it is, checked with the evidence changed. */
+  async function checked(s: Setting, change: (s: Snapshot) => Snapshot, unreadable?: string): Promise<unknown> {
+    const input = supplied(setting(s), evaluator);
+    const good = await exposed(input);
+    expect(good.verification.verificationStatus).toBe('VERIFIED');
+    const { store } = input;
+    const other: SuppliedRequestInput = {
+      ...input,
+      snapshot: change(input.snapshot),
+      ...(unreadable === undefined ? {} : { store: Object.create(store, { read: { value: async (ref: { sha256: string }) => (ref.sha256 === unreadable ? { ok: false, error: { code: 'missing', message: 'gone' } } : store.read(ref as Parameters<typeof store.read>[0])) } }) as typeof store }),
+    };
+    const { classification } = await exposed(other);
+    const v = await exposeClassification({ ...good.classification, binding: classification.binding }, other);
+    if (!v.ok) throw new Error('not checked');
+    return [v.value.verification.verificationStatus, v.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail)];
+  }
+  const BOUND: Setting = { policies: [limit(allow())] };
+  const ATTACHED: Setting = { caller: { inline: {}, boundary: null, managed: [EXTRA] }, policies: [{ arn: EXTRA, doc: doc(allow()) }] };
+  const past = (x: Slot): Slot => ({ ...x, applicability: { ...x.applicability, state: 'historical' } });
+
+  it.each(['unknown', 'present-content-unknown'] as const)('a boundary or an attachment that is %s', async (status) => {
+    expect(await checked(BOUND, slot('permissions-boundary', (x) => ({ ...x, status })))).toEqual(['INCONCLUSIVE', [`permissions boundary of the caller not currently established (${status})`]]);
+    if (status === 'unknown') expect(await checked(ATTACHED, slot('identity-managed-attachment', (x) => ({ ...x, status })))).toEqual(['INCONCLUSIVE', [`managed policy attachment not currently established (${status})`]]);
+  });
+  it('a boundary or an attachment that was, and is not known to be', async () => {
+    expect(await checked(BOUND, slot('permissions-boundary', past))).toEqual(['INCONCLUSIVE', ['permissions boundary of the caller not currently established (unknown)']]);
+    expect(await checked(ATTACHED, slot('identity-managed-attachment', past))).toEqual(['INCONCLUSIVE', ['managed policy attachment not currently established (unknown)']]);
+  });
+  it('an attachment that names two policies', async () => {
+    const two = slot('identity-managed-attachment', (x) => ({ ...x, content: { state: 'attached-policy', target: { by: 'policy-arn', policyArn: LIMIT } } }));
+    expect(await checked(ATTACHED, two)).toEqual(['INCONCLUSIVE', ['a managed policy attachment names two policies']]);
+  });
+  it.each(['v0', '1', 'latest', 'v123456'])('a default version that is called %s', async (value) => {
+    const change = (s: Snapshot): Snapshot => ({ ...s, effective: s.effective.map((e) => (e.predicate === 'iam.defaultVersionId' && e.value.state === 'present' ? { ...e, value: { ...e.value, value } } : e)) });
+    expect(await checked(BOUND, change)).toEqual(['INCONCLUSIVE', [`managed policy ${LIMIT}: its default version is not established`]]);
+  });
+  it('an attached policy that is listed and not described, and a document that no observation has', async () => {
+    const none = (s: Snapshot): Snapshot => ({ ...s, policySlots: s.policySlots.filter((x) => x.slotClass !== 'identity-managed-attachment') });
+    expect(await checked(ATTACHED, none)).toEqual(['INCONCLUSIVE', ['identity-managed-attachment listing item without a slot']]);
+    const other = (s: Snapshot): Snapshot => ({ ...s, effective: s.effective.map((e) => (e.predicate === 'policy.document' && e.value.state === 'present' ? { ...e, value: { ...e.value, value: `sha256:${'0'.repeat(64)}` } } : e)) });
+    expect(await checked(BOUND, other)).toEqual(['INCONCLUSIVE', [`managed policy ${LIMIT}: its document is not an accepted one`]]);
+  });
+  it('a document that cannot be read is not an empty one', async () => {
+    // Not the document of the caller's own policy, which is stored once.
+    const bound: Setting = { policies: [limit(allow(), OTHER)] };
+    const input = supplied(setting(bound), evaluator);
+    const digest = (await exposed(input)).classification.policies.find((p) => p.policyClass === 'permissions-boundary')?.sha256;
+    expect(digest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(await checked(bound, (s) => s, digest)).toEqual(['INCONCLUSIVE', [`managed policy ${LIMIT}: its document is not readable`]]);
+  });
+});
+
 describe('managed policies attached to the caller', () => {
   it('grant and deny as its inline policies do', async () => {
     const attached = (...statements: object[]): Setting => ({ caller: { inline: {}, boundary: null, managed: [EXTRA] }, policies: [{ arn: EXTRA, doc: doc(...statements) }] });
@@ -224,6 +281,7 @@ describe('the verifier does not rest on the evaluator for the boundary', () => {
     ['the session', names(SESSION), true],
     ['the session, among others', names([CALLER, SESSION]), true],
     ['everyone', doc({ Effect: 'Allow', Principal: '*', Action: 'sts:AssumeRole' }), true],
+    ['the session, in the second statement', doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }, { Effect: 'Allow', Principal: { AWS: SESSION }, Action: 'sts:AssumeRole' }), true],
   ] as const)('an Allow past a silent boundary needs a trust policy that names the caller: %s', async (_name, trust, passes) => {
     const c = setting({ session: true, trust, policies: [limit(OTHER)] });
     // Both sides are told that nothing limits the caller.
@@ -279,6 +337,37 @@ describe('a user with a boundary', () => {
       const v = await exposeClassification({ ...good.classification, binding: e.classification.binding }, input);
       expect(v.ok && [v.value.outcome, v.value.verification.checks.filter((x) => x.status !== 'pass').map((x) => `${x.id} ${x.detail}`)]).toEqual(['UNKNOWN', ['policies the snapshot and the group evidence disagree about a managed policy of the caller']]);
     }
+  });
+});
+
+describe('group evidence about several policies', () => {
+  const LAST = P('Zed');
+  const base = (boundary: string, known: ManagedPolicySpec): GroupCase => ({ groups: [], opsMembers: [], devMembers: [], world: { principals: [{ arn: BOB, type: 'user', uniqueId: BOB_ID, inline: { ask: doc(allow()) }, boundary }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }], managedPolicies: [known] } });
+  it('is compared policy by policy, not only for the first of a list', async () => {
+    const at = (last: object): SuppliedRequestInput =>
+      suppliedByUser({ ...base(LAST, { arn: LAST, doc: doc(allow()), version: 'v1' }), managedListing: 'missing', more: (w) => {
+        w.managedListing(OPS.arn, [ADMIN, LAST], { groupId: OPS.groupId, at: LISTED });
+        for (const [n, arn, d] of [[1, ADMIN, doc(allow())], [2, LAST, last]] as const) {
+          w.policy(arn, pid(n), 'v1', { at: LISTED });
+          w.version(arn, 'v1', true, w.doc(`several-${String(n)}.json`, JSON.stringify(d)), { at: LISTED });
+        }
+      } }, evaluator);
+    const good = await exposed(at(doc(allow())));
+    const input = at(doc(deny()));
+    const e = await exposed(input);
+    expect([seen(good), e.classification.engineStatus, e.outcome]).toEqual([VALIDATED, 'unknown', 'UNKNOWN']);
+    const v = await exposeClassification({ ...good.classification, binding: e.classification.binding }, input);
+    expect(v.ok && [v.value.outcome, v.value.verification.checks.filter((x) => x.status !== 'pass').map((x) => `${x.id} ${x.detail}`)]).toEqual(['UNKNOWN', ['policies the snapshot and the group evidence disagree about a managed policy of the caller']]);
+  });
+  it('does not contradict the snapshot with what it does not know', async () => {
+    const known = { arn: ADMIN, doc: doc(allow()), version: 'v2' };
+    expect(seen(await exposed(suppliedByUser({ ...base(ADMIN, known), managed: doc(allow()), defaultVersion: 'unknown' }, evaluator)))).toEqual(VALIDATED);
+    // The version is known here, and no document of it.
+    const more = (w: GroupWorld): void => {
+      w.managedListing(OPS.arn, [ADMIN], { groupId: OPS.groupId, at: LISTED });
+      w.policy(ADMIN, pid(1), 'v2', { at: LISTED });
+    };
+    expect(seen(await exposed(suppliedByUser({ ...base(ADMIN, known), managedListing: 'missing', more }, evaluator)))).toEqual(VALIDATED);
   });
 });
 

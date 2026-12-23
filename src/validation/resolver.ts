@@ -62,7 +62,7 @@ import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.5.0';
+export const RESOLVER_VERSION = '0.6.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used

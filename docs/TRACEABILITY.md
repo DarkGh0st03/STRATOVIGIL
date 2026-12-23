@@ -97,6 +97,8 @@ separate commit after it.
 | `evidence/30949642d2a7167d6ea0f2560c3a963ed9e9f3b3/` | final source commit of the confined profile: comparison of the effective settings, endings, handling of files and image definition with an engine that starts nothing | evidence of that change; the proof on a real engine is outside it |
 | `evidence/a28d15d8d5d31321f8e744eb2625d3c19afe0af3/` | final source commit of the managed policies and the permissions boundary of the caller in the verifier | evidence of that change |
 | `evidence/d0fe77ff31bf2ceb02b211fb1972cc34117c2eb3/` | final source commit of the stricter confined run | evidence of that change |
+| `evidence/3cc609500728f38755c633c64fafdb89e347e95c/` | final source commit of principals named by a unique id | evidence of that change |
+| `evidence/460a93b057d7c88a4962daf2c8d1686c147a37fd/` | final source commit of the campaign of hostile and large inputs on the confined profile | evidence of that change; the runs on a real engine are outside it |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

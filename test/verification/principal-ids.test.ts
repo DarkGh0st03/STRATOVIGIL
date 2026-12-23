@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Policies that name an AWS principal by its unique id (M4c, MC4): the
- * evaluator compares ARNs only, so an id that is or may be the caller's leaves
- * the request open, for the engine and for the verifier, each with code of its
+ * Policies that name an AWS principal by its unique id, or by its name without
+ * its path (M4c, MC4): the evaluator compares ARNs only, so an id that is or
+ * may be the caller's, and an ARN with its name that is not its own, leave the
+ * request open, for the engine and for the verifier, each with code of its
  * own. Synthetic evidence only.
  */
 import { existsSync } from 'node:fs';
@@ -114,5 +115,61 @@ describe('a resource policy of another service', () => {
       expect(await conclusion(doc(send('Deny', { NotPrincipal: { AWS: [OWN, account] } })), id)).toEqual(['UNKNOWN', OPEN]);
     }
     expect(await conclusion(doc(send('Deny', { NotPrincipal: { AWS: [CALLER, account] } })), OWN)).toEqual(['ALLOW']);
+  });
+});
+
+describe('the name of the caller with another path, or in other capitals', () => {
+  const at = (path: string): string => `arn:aws:iam::${MEMBER}:role/${path}`;
+  const session = (path: string): string => `arn:aws:sts::${MEMBER}:assumed-role/${path}`;
+  const NOT_ITS_ARN = 'the trust policy names a principal with the name of the caller and not its ARN';
+  function called(role: string, trust: object, asked: 'role' | 'session'): SuppliedRequestInput {
+    const principals: PrincipalSpec[] = [
+      { arn: role, type: 'role', trust: SERVICE, inline: { ask: doc(allow()) }, boundary: null },
+      { arn: TARGET, type: 'role', trust, boundary: null },
+    ];
+    const c: Case = asked === 'role' ? { spec: { principalArn: role } } : asSession();
+    return supplied({ ...c, world: { principals, ...(asked === 'role' ? {} : { sessions: [{ arn: SESSION, roleArn: role, sessionName: 'worker' }] }) } }, evaluator);
+  }
+  const outcomeOf = async (role: string, who: string, asked: 'role' | 'session', t: keyof typeof TRUSTS): Promise<unknown> => (await exposed(called(role, TRUSTS[t].trust(who), asked))).outcome;
+
+  it.each([
+    [at('team/app'), at('app')],
+    [at('team/app'), at('other/app')],
+    [at('app'), at('team/app')],
+    [at('team/app'), at('team/App')],
+    [at('team/app'), at('team/app').replace('arn:aws:', 'arn:aws-cn:')],
+    [at('team/app'), session('App/worker')],
+  ])('%s, named %s: nothing is concluded', async (role, who) => {
+    for (const asked of ['role', 'session'] as const) {
+      for (const t of Object.keys(TRUSTS) as (keyof typeof TRUSTS)[]) {
+        expect(await outcomeOf(role, role, asked, t)).toBe(TRUSTS[t].named);
+        const input = called(role, TRUSTS[t].trust(who), asked);
+        const e = await exposed(input);
+        expect([e.classification.engineStatus, e.outcome, e.reasons.map((r) => r.code)]).toEqual(['unknown', 'UNKNOWN', ['principal-arn-not-established']]);
+        const harmless = await exposed(called(role, TRUSTS[t].trust(at('team/other')), asked));
+        const v = await exposeClassification({ ...harmless.classification, binding: e.classification.binding }, input);
+        expect(v.ok && [v.value.outcome, v.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => [c.id, c.status, c.detail])]).toEqual(['UNKNOWN', [['policies', 'inconclusive', NOT_ITS_ARN]]]);
+      }
+    }
+  });
+  it('another name, another account, another kind and a session of the role are read as they stand', async () => {
+    const [own, elsewhere] = [at('team/app'), at('app').replace(MEMBER, '999988887777')];
+    for (const who of [at('app/else'), at('team/app2'), at('team/my-app'), elsewhere, `arn:aws:iam::${MEMBER}:user/app`, session('app/other'), session('other/app')]) {
+      for (const asked of ['role', 'session'] as const) {
+        const e = await exposed(called(own, TRUSTS['a Deny'].trust(who), asked));
+        expect([who, e.outcome, e.verification.verificationStatus]).toEqual([who, 'VALIDATED', 'VERIFIED']);
+      }
+    }
+    expect([await outcomeOf(own, SESSION, 'session', 'a Deny'), await outcomeOf(own, SESSION, 'session', 'the only grant')]).toEqual(['REJECTED', 'VALIDATED']);
+  });
+  it('a user has a name as well', async () => {
+    const named = (who: string) => suppliedByUser({ trust: doc(trusts(), says('Deny', who)), inline: { ask: doc(allow()) } }, evaluator);
+    const input = named(BOB.replace('user/', 'user/team/'));
+    const e = await exposed(input);
+    expect([e.outcome, e.reasons.map((r) => r.code)]).toEqual(['UNKNOWN', ['principal-arn-not-established']]);
+    const good = await exposed(named(BOB.replace('user/', 'role/')));
+    expect(good.outcome).toBe('VALIDATED');
+    const v = await exposeClassification({ ...good.classification, binding: e.classification.binding }, input);
+    expect(v.ok && v.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail)).toEqual([NOT_ITS_ARN]);
   });
 });

@@ -68,7 +68,7 @@ import { EvidenceView } from './evidence-view.js';
 import { accountOf, callOf, contextOf, initialState, policySet, requestSpecOf, type PolicySet, type VPolicy } from './reconstruct.js';
 import { digestOf, matchesRef, parseCanonical, refOf, sameJson, type Contract, type Parsed } from './structure.js';
 
-export const VERIFIER_VERSION = '0.1.2';
+export const VERIFIER_VERSION = '0.1.3';
 
 /** Everything the verifier is given; nothing from the validation engine except its published artefacts. */
 export interface VerifyPathInput {

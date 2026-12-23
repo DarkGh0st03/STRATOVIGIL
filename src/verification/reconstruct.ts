@@ -202,16 +202,31 @@ async function boundary(ev: EvidenceView, read: Reader, owner: ScopedIdentity, a
   return { ok: true, policies: [{ policyClass: 'permissions-boundary', level: null, name: 'v:boundary', document: managed.document, sha256: managed.sha256, policyArn: only.content.target.policyArn }] };
 }
 
+/** The account of an IAM or STS ARN, its type and the name in it: the last part, or for a session the name of its role. */
+function nameIn(arn: string): { readonly account: string; readonly type: string; readonly name: string } | null {
+  const [, , , , account = '', resource = ''] = arn.split(':');
+  const parts = resource.split('/');
+  const session = parts[0] === 'assumed-role';
+  const name = session ? parts[1] : parts.at(-1);
+  return parts.length < 2 || name === undefined ? null : { account, type: session ? 'role' : (parts[0] ?? ''), name };
+}
+
 /**
- * Whether an entry under `AWS` says for certain that it is not the caller, or
- * says it in a form the evaluator reads: everyone, an account, or an ARN.
- * What is left is a unique id, which the evaluator never matches: it is
- * somebody else's only when the evidence has another id for the caller.
+ * Why an entry under `AWS` may be the caller in a form the evaluator takes for
+ * somebody else, or null. Everyone, an account and the ARN of the caller are
+ * read as they stand. A unique id is never matched: it is somebody else's only
+ * when the evidence has another id for the caller. An ARN with the name of the
+ * caller and another path or other capitals is nobody else's: a name is unique
+ * in its account whatever they are.
  */
-function readable(entry: unknown, caller: ScopedIdentity): boolean {
-  if (typeof entry !== 'string') return false;
-  if (entry === '*' || entry.startsWith('arn:') || /^[0-9]{12}$/u.test(entry)) return true;
-  return caller.uniqueId !== 'unknown' && caller.uniqueId !== entry;
+function mistaken(entry: unknown, caller: ScopedIdentity): string | null {
+  if (typeof entry !== 'string') return 'names a principal in a form that is not read';
+  if (entry === '*' || /^[0-9]{12}$/u.test(entry)) return null;
+  if (!entry.startsWith('arn:')) return caller.uniqueId !== 'unknown' && caller.uniqueId !== entry ? null : 'names a principal by a unique id that is, or may be, the one of the caller';
+  const [own, other] = [nameIn(caller.arn ?? ''), nameIn(entry)];
+  if (own === null || other === null || own.account !== other.account || own.type !== other.type || own.name.toLowerCase() !== other.name.toLowerCase()) return null;
+  // As it is written: the role or the user itself, or a session of the role, whose ARN has no path.
+  return entry === caller.arn || (entry.includes(':assumed-role/') && own.name === other.name) ? null : 'names a principal with the name of the caller and not its ARN';
 }
 
 async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, caller: ScopedIdentity): Promise<Collected> {
@@ -227,7 +242,8 @@ async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, cal
   for (const s of (Array.isArray(body) ? body : [body]) as unknown[]) {
     const principal = typeof s === 'object' && s !== null ? (s as Record<string, unknown>)['Principal'] : undefined;
     const aws = typeof principal === 'object' && principal !== null ? (principal as Record<string, unknown>)['AWS'] : undefined;
-    if (aws !== undefined && !(Array.isArray(aws) ? (aws as unknown[]) : [aws]).every((e) => readable(e, caller))) return { ok: false, reason: 'the trust policy names a principal by a unique id that is, or may be, the one of the caller' };
+    const why = aws === undefined ? [] : (Array.isArray(aws) ? (aws as unknown[]) : [aws]).flatMap((e) => mistaken(e, caller) ?? []);
+    if (why[0] !== undefined) return { ok: false, reason: `the trust policy ${why[0]}` };
   }
   return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', document, sha256: only.content.document.canonical.sha256 }] };
 }

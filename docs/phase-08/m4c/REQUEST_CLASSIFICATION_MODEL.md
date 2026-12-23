@@ -117,6 +117,19 @@ that asks, and it is a different one. Otherwise nothing is concluded
 holds for the resource policies of the other services and for the trust policy
 of a path.
 
+An ARN can miss the caller too. `role/app` in the account of `role/team/app`
+names no other role, because
+[a name is unique in its account and is not distinguished by case](https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateRole.html).
+AWS should not store such a policy, and evidence written by hand can hold one.
+The evaluator takes it for somebody else in a request of the role, and for the
+role in a request of its session, whose ARN has no path. An ARN with the
+account, the type and the name of the caller, and another path or other
+capitals, therefore leaves the request open (`principal-arn-not-established`).
+
+When a claim names a Deny that the evaluator does not name, the verifier asks
+again with that one as the only Deny. If it denies, the cell is not confirmed
+and not refuted. If it does not, the claim is false.
+
 ## NotPrincipal
 
 AWS documents that a role trust policy
