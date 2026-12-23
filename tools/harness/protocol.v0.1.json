@@ -1,0 +1,82 @@
+{
+  "schema": "stratovigil.harness-protocol/v0.1",
+  "description": "What a replay run must show to be valid. Expected values were fixed before the first run of this harness and are never changed to match a result.",
+  "images": {
+    "api": "prowlercloud/prowler-api@sha256:dce0fc019b65ba1d4a674e9bf4218b1946079d66d561badeada5765be18d398d",
+    "worker": "prowlercloud/prowler-api@sha256:dce0fc019b65ba1d4a674e9bf4218b1946079d66d561badeada5765be18d398d",
+    "neo4j": "graphstack/dozerdb@sha256:9b54d6b3a98a76c00bd23e8e78d8c82081ff168162aebd47b25c234e092cb0a0",
+    "postgres": "postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
+    "valkey": "valkey/valkey@sha256:a038175878d66b9d274fbf8be73c0305e93798b83917647f167e18cef3c71eec",
+    "permissions": "busybox@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028"
+  },
+  "recordOnlyImages": {
+    "moto": "motoserver/moto@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
+  },
+  "apoc": {
+    "sourceImage": "neo4j@sha256:937fbd163e302a5751dd329b719c1b05e2a4293af223d61b1aa17e3dea087709",
+    "path": "/var/lib/neo4j/labs/apoc-5.26.27-core.jar",
+    "loadedPath": "/var/lib/neo4j/plugins/apoc.jar",
+    "sha256": "59bb2a42376cd3c8c54ccdd804eb974bc71439656aba328fa724e4f65a7d1492"
+  },
+  "versions": {
+    "python": "3.12.16",
+    "prowler": "5.54.0",
+    "cartography": "0.138.1",
+    "boto3": "1.40.61",
+    "botocore": "1.40.61",
+    "aioboto3": "15.5.0",
+    "aiobotocore": "2.25.1"
+  },
+  "files": {
+    "container/driver.py": "7e618c2990482c868fd64f6d38f064b60f25114e75c81000ee9dd509837bf148",
+    "container/probe.py": "19bc26cfd2d9900046c85e6dedac98bb0ea4dd6148f8e408b173d3f5f6cf4788",
+    "container/seed.py": "a55bd53151555f328e4e470ec1e91419a65de1ff553a5a666a553332012f1fa7",
+    "container/hook/sitecustomize.py": "2f68f52047a8eabb492398b095fb817f6dc91cf6e2da69448fbb25ed6b137b80",
+    "container/hook/sv_replay_core.py": "2ebe1e29a1edf88b02ff0203329f4dadaf66d1c668c7893e779579f0f21ee10b",
+    "compose.yml": "95426adbcaf0a252f8479f8813b015515f190f69c3b74b1f07039f4418473d38",
+    "overrides": "895d18f5fe3cceb74871925123c9206a8b81e5be78a54e1747a3622183323765",
+    "fixture": "8e86e37cde8a4a670b84042c06b75b1c96ee50ad5026eadfd3e2b87e61994391"
+  },
+  "queries": { "count": 102, "sha256": "ac81486339a046e47396eba443014d1c9faab4cc3975b0fc8b617465a8b370c0" },
+  "calls": {
+    "provider-connection-check": 1,
+    "scan-perform": 1660,
+    "scan-report": 3,
+    "attack-paths-scan-perform": 162
+  },
+  "tasks": [
+    "attack-paths-scan-perform",
+    "integration-check",
+    "provider-connection-check",
+    "scan-attack-surface-overviews",
+    "scan-compliance-overviews",
+    "scan-compliance-reports",
+    "scan-daily-severity",
+    "scan-finding-group-summaries",
+    "scan-perform",
+    "scan-provider-compliance-scores",
+    "scan-report",
+    "scan-reset-ephemeral-resources",
+    "scan-summary"
+  ],
+  "failedSyncs": {
+    "ecr:image_layers": {
+      "exception": "botocore.exceptions.ClientError",
+      "code": "AccessDenied",
+      "operation": "GetDownloadUrlForLayer",
+      "provenance": "emulator-gap"
+    }
+  },
+  "isolation": {
+    "reachable": ["tcp:postgres:5432", "dns:postgres"],
+    "unreachable": [
+      "dns:sts.amazonaws.com",
+      "aws:sts",
+      "tcp:1.1.1.1:443",
+      "tcp:52.94.236.248:443",
+      "udp:8.8.8.8:53",
+      "tcp:169.254.169.254:80",
+      "host"
+    ]
+  }
+}
