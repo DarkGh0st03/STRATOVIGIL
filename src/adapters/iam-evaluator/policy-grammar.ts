@@ -275,6 +275,8 @@ function checkStatement(ctx: Ctx, statement: unknown, path: string): void {
       checkPrincipalValue(ctx, statement['NotPrincipal'], `${path}/NotPrincipal`);
       // M2b erratum (GR2-02): AWS documents NotPrincipal as not supported with Effect Allow (IAM-NOTPRIN), so it is invalid, not merely unmodelled.
       if (effect === 'Allow') add(ctx, 'invalid', 'notprincipal-allow', `${path}/NotPrincipal`, 'NotPrincipal is not supported with Effect Allow (IAM-NOTPRIN)');
+      // Adapter 0.4.0: AWS documents that a trust policy cannot use it. A policy in the evidence that does has no documented meaning.
+      else if (ctx.policyClass === 'trust') add(ctx, 'unsupported', 'notprincipal-trust', `${path}/NotPrincipal`, 'NotPrincipal cannot be used in a role trust policy (IAM-NOTPRIN)');
     }
   }
   // SCP rules (ORG-SCPSYN).

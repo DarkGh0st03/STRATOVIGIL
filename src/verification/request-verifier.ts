@@ -52,15 +52,15 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
-import { foldKey, readConditions, type ConditionTest } from './condition-reading.js';
+import { NO_SET_OPERATOR, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.1.0';
+export const REQUEST_VERIFIER_VERSION = '0.2.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.1.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.3.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.2.0', resolver: '0.2.1', contextBuilder: '0.2.0', conclusionRules: '0.4.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -146,6 +146,25 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   if (caller === null || target === null) return no('the calling or the target role is not current');
   return { ok: true, value: { caller, callerArn, session: session !== null, target } };
 }
+
+/**
+ * Whether a key is in a request only because the call carries tags, a source
+ * identity or a context of its own. Such a call also has to be allowed
+ * `sts:TagSession`, `sts:SetSourceIdentity` or `sts:SetContext`, about which
+ * nothing is asked here: it is never confirmed as allowed. `aws:SourceIdentity`
+ * is that of the calling session, which passes it on.
+ */
+export function needsMore(key: string): boolean {
+  const k = foldKey(key);
+  const colon = k.indexOf(':');
+  const service = k.slice(0, colon);
+  const name = k.slice(colon + 1);
+  if (name === 'sourceidentity') return service === 'aws' || service === 'sts';
+  if (service === 'aws') return name === 'tagkeys' || name.startsWith('requesttag/');
+  return service === 'sts' && (name === 'transitivetagkeys' || name.startsWith('requestcontext'));
+}
+/** The assumption of every Allow: the request passes and inherits nothing of the kind that it does not declare. */
+const NOTHING_UNDECLARED = 'model-no-undeclared-session-elements';
 
 const single = (classification: PossibleStates['classification'], value: string | null): PossibleStates => ({ valued: 'single', classification, absent: value === null, empty: false, values: value === null ? [] : [value] });
 
@@ -479,6 +498,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     else if (!truth) never.add(nameOf(t.policy, t.statement));
   }
   const candidates = documents.flatMap((d, p) => statementsOf(d).map((_s, i) => nameOf(p, i))).filter((n) => !unread.has(n) && !never.has(n));
+  // A call that is said to carry something needs more than this action, whether or not a condition names it.
+  const carries = spec.data.declaredContext.some((d) => needsMore(d.key) && d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0));
   const scene: Scene = { order, set: set.value, unread };
 
   // Every cell, asked again; cells on which the same statements apply are one question.
@@ -497,6 +518,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
       mine = decide(run, scene, held);
       asked.set(question, mine);
     }
+    if (mine.decision === 'allow' && (carries || keys.some((k, i) => needsMore(k.key) && k.regions[cell.regions[i] ?? -1]?.presence === 'present'))) mine = { decision: 'unknown', why: 'the call needs a permission beside sts:AssumeRole' };
     decisions.push({ regions: cell.regions, decision: mine.decision });
     if (mine.decision === 'unknown') checks.add(`cell:${String(n)}`, 'inconclusive', mine.why);
     else {
@@ -514,7 +536,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     const split = claim.reasons.filter((r) => r.code === 'key-not-split').map((r) => r.subject);
     const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split');
     const places = conditions.map((r) => (r.code !== 'condition-not-read' ? undefined : claim.regions?.unread.find((u) => (u.pointer === '' ? 'the whole policy' : u.pointer) === r.subject && claim.policies[u.policy]?.entryId === r.source)));
-    const hidden = regions.unread.some((u) => (u.key === null || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
+    const hidden = regions.unread.some((u) => (u.key === null || u.why === NO_SET_OPERATOR || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
     checks.equal('reasons', !hidden && !places.includes(undefined) && sameSet(split, regions.unsplit.filter((k) => !fixed.has(k))), 'the conclusion lists what it leaves open');
   }
 
@@ -523,7 +545,11 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(spec.data.sessionPolicy.assumptionId);
   if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(spec.data.network.assumptionId);
   if (keys.some((k) => k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence'))) required.add('model-typed-values');
-  checks.equal('assumptions', sameSet(required, claim.assumptions.map((a) => a.assumptionId)), 'the listed assumptions are those the conclusion rests on');
+  if (decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED);
+  // Whether a cell that could not be rebuilt is allowed is open, and so is what an Allow there would rest on.
+  const listed = claim.assumptions.map((a) => a.assumptionId);
+  if (status === 'unknown' && listed.includes(NOTHING_UNDECLARED)) required.add(NOTHING_UNDECLARED);
+  checks.equal('assumptions', sameSet(required, listed), 'the listed assumptions are those the conclusion rests on');
 
   if (status === 'allowed-in-every-region') return verdict('VALIDATED');
   if (status === 'denied-in-every-region') return verdict('REJECTED');

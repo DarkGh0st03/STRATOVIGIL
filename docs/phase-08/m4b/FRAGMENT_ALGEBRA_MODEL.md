@@ -52,6 +52,7 @@ produces no atom:
 | Reason | Construct |
 | --- | --- |
 | `set-operator-ifexists` | `ForAllValues:` or `ForAnyValue:` with `IfExists`, a combination the pages do not describe |
+| `set-operator-missing` | from extraction 0.6.0: a key documented as a list, tested without `ForAllValues` or `ForAnyValue` (`Null` excepted) |
 | `set-operator` | extraction before 0.3.0 only: any set operator; from 0.3.0 they are atoms with a quantifier |
 | `ignore-case` | `StringEqualsIgnoreCase`, `StringNotEqualsIgnoreCase` |
 | `binary` | `BinaryEquals` |
@@ -105,7 +106,10 @@ states the key may take. Nothing is chosen.
 
 ### Multivalued keys
 
-Only the caller can say that a key is multivalued. Its states are then three
+A key is multivalued when the caller says so, and from extraction 0.6.0 also
+when it is one that AWS documents as a list (`MULTIVALUED_KEYS`): an operator
+without a set operator on such a key is unsupported (`set-operator-missing`)
+whatever the caller says. The states of a multivalued key are three
 different things: **absent**, **present and empty**, and **a non-empty set of
 values**; unknown is a classification (`U`), and unsupported a status. The
 context gives a known set (`D`), or the values elements may have and whether

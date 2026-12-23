@@ -336,6 +336,22 @@
       "check": "regions"
     },
     {
+      "id": "mc4-j08-tag-without-its-permission",
+      "category": "wrong-context-justification",
+      "artefact": "classification/tagged/j08-tag-without-its-permission.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "a request that passes a session tag is said to be allowed by policies that allow only the role assumption",
+      "check": "cell:0"
+    },
+    {
+      "id": "mc4-j09-assumption-hidden",
+      "category": "wrong-context-justification",
+      "artefact": "classification/allowed/j09-assumption-hidden.json",
+      "expectedVerdict": "FAILED",
+      "description": "an Allow does not list that undeclared session elements are supposed absent",
+      "check": "assumptions"
+    },
+    {
       "id": "mc4-g01-source-incomplete",
       "category": "dc-without-coverage",
       "artefact": "classification/denied/g01-source-incomplete.json",
@@ -446,6 +462,30 @@
       "expectedVerdict": "FAILED",
       "description": "a history with unknown positions is said to be allowed at every position",
       "check": "status"
+    },
+    {
+      "id": "mc4-t09-list-read-as-one-value",
+      "category": "hidden-truncation",
+      "artefact": "classification/loose/t09-list-read-as-one-value.json",
+      "expectedVerdict": "FAILED",
+      "description": "a list tested without a set operator is said to be read, and the request to be allowed",
+      "check": "regions"
+    },
+    {
+      "id": "mc4-t10-unread-list-ignored",
+      "category": "hidden-truncation",
+      "artefact": "classification/loose/t10-unread-list-ignored.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "the conditions on a list are declared unread, and the request is said to be allowed all the same",
+      "check": "cell:0"
+    },
+    {
+      "id": "mc4-t11-notprincipal-ignored",
+      "category": "hidden-truncation",
+      "artefact": "classification/excluded/t11-notprincipal-ignored.json",
+      "expectedVerdict": "INCONCLUSIVE",
+      "description": "a trust policy with NotPrincipal, which AWS does not allow there, is said to allow the request",
+      "check": "policies"
     },
     {
       "id": "mc4-s01-other-snapshot",

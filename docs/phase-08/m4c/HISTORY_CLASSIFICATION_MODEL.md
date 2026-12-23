@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.1` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.1.0,
-verifier 0.1.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.2.0,
+verifier 0.2.0.
 
 ## What it answers
 
@@ -55,7 +55,15 @@ a session with the same role and name.
 The request must be the act of the step: the caller of that position, the
 action of the step, and its target. What it declares about the session policy,
 the source identity, the session name and the tag keys must agree with the
-history. If it does not, the position is unknown and names the difference.
+history. If it does not, the position is unknown and names the difference. So does a
+declared value of a tag against the tags of the step, and a domain for a key
+that the history already fixes.
+
+A step that passes tags or a source identity, or whose caller has a source
+identity from an earlier step, needs a permission beside its action
+([request model](REQUEST_CLASSIFICATION_MODEL.md)). Its position is unknown,
+with the reason `additional-permission-not-modelled`, unless it is denied. The
+verifier derives this from the steps, not from what the request declares.
 
 ## What the positions give together
 
@@ -103,5 +111,8 @@ views and the content digest of the adapter.
   later ones.
 - A session policy that a chained session inherits leaves the history itself
   unknown.
+- Histories classified as `VALIDATED` or `CONDITIONAL` by version 0.1.0 are to
+  be classified again: that version did not ask for the permission beside the
+  action.
 - `REJECTED` is therefore reached by a violated constraint, or by a denied
   role assumption after the first one.

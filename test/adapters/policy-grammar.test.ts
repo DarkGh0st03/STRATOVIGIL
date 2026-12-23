@@ -55,6 +55,14 @@ describe('resource and trust policies', () => {
     expect(verdicts('resource', doc({ ...allow, NotPrincipal: { AWS: 'arn:aws:iam::111111111111:role/app' } }))).toEqual(['invalid:notprincipal-allow']);
   });
 
+  it('does not support NotPrincipal in a trust policy, where AWS documents that it cannot be used', () => {
+    const trust = (extra: object) => doc({ Effect: 'Deny', Action: 'sts:AssumeRole', ...extra });
+    expect(verdicts('trust', trust({ NotPrincipal: { AWS: 'arn:aws:iam::111111111111:role/app' } }))).toEqual(['unsupported:notprincipal-trust']);
+    expect(verdicts('trust', trust({ NotPrincipal: { AWS: ['111111111111', 'arn:aws:iam::111111111111:role/app'] } }))).toEqual(['unsupported:notprincipal-trust']);
+    expect(verdicts('trust', trust({ Effect: 'Allow', NotPrincipal: { AWS: '111111111111' } }))).toEqual(['invalid:notprincipal-allow']);
+    expect(verdicts('trust', trust({ Principal: { AWS: '111111111111' } }))).toEqual([]);
+  });
+
   it('checks principal values (IAM-PRIN)', () => {
     for (const ok of ['*', '111111111111', 'arn:aws:iam::111111111111:root', 'arn:aws:iam::111111111111:user/a', 'arn:aws:sts::111111111111:assumed-role/r/s', 'AROAEXAMPLEEXAMPLE01']) {
       expect(verdicts('resource', doc({ ...allow, Principal: { AWS: ok } })), ok).toEqual([]);

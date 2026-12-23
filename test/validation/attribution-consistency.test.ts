@@ -79,8 +79,8 @@ const codes = (c: RequestConclusion): string[] => c.blockers.map((b) => b.code);
 const INCONSISTENT = 'evaluator-attribution-inconsistent';
 
 describe('R-1: conclusion rules version', () => {
-  it('is 0.3.0', () => {
-    expect(CONCLUSION_RULES_VERSION).toBe('0.3.0');
+  it('is 0.4.0', () => {
+    expect(CONCLUSION_RULES_VERSION).toBe('0.4.0');
   });
 });
 

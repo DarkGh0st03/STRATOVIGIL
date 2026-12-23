@@ -170,6 +170,9 @@ async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity): Pr
   if (ev.slotStatus(only) !== 'present' || only.content.state !== 'document' || only.content.document.state !== 'accepted') return { ok: false, reason: 'trust policy not currently present with an accepted document' };
   const document = await load(read, only.content.document.canonical);
   if (document === undefined) return { ok: false, reason: 'trust policy document not readable' };
+  // A trust policy cannot use NotPrincipal (IAM-NOTPRIN): what one does with it is not documented. Read here, not left to the grammar both sides share.
+  const body = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['Statement'] : undefined;
+  if ((Array.isArray(body) ? body : [body]).some((s: unknown) => typeof s === 'object' && s !== null && Object.hasOwn(s, 'NotPrincipal'))) return { ok: false, reason: 'the trust policy uses NotPrincipal' };
   return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', document, sha256: only.content.document.canonical.sha256 }] };
 }
 

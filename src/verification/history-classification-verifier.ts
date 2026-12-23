@@ -15,6 +15,7 @@
  */
 import {
   AssumeRoleStep,
+  DeclaredKeyDomain,
   HISTORY_CLASSIFICATION_LIMITS,
   HistoryClassification,
   OperationClaim,
@@ -39,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.1.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.1.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.2.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.2.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -80,6 +81,10 @@ interface Place {
   readonly overlay: string;
   /** What the history fixes of the context: a text, a set of texts, or null for absent. */
   readonly fixes: ReadonlyMap<string, string | null | ReadonlySet<string>>;
+  /** The keys of the tags a role assumption passes, folded; null for another operation. */
+  readonly tags: ReadonlySet<string> | null;
+  /** Whether the call carries tags or a source identity, its own or those of the session: it needs more than its action. */
+  readonly more: boolean;
   /** Whether the caller's session has a session policy; null for long-term credentials. */
   readonly sessionPolicy: boolean | null;
 }
@@ -104,25 +109,31 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       const entry = operationEntry(done.operation);
       if (!step.success || !claim.success || entry === null || step.data.stepId !== done.stepId || claim.data.operation !== done.operation) return null;
       keys.push(slotKeyOf(entry, claim.data.parameters));
-      places.push({ ...common, kind: 'operation', action: done.operation, target: claim.data.target.identityId });
+      places.push({ ...common, kind: 'operation', action: done.operation, target: claim.data.target.identityId, tags: null, more: false });
     } else {
       const step = AssumeRoleStep.safeParse(h.steps[i]);
       if (!step.success || step.data.stepId !== done.stepId) return null;
       const s = step.data;
       names.set(s.stepId, s.sessionName);
       fixes.set('sts:sourceidentity', s.sourceIdentity).set('sts:rolesessionname', s.sessionName).set('aws:tagkeys', new Set(s.sessionTags)).set('sts:transitivetagkeys', new Set(s.transitiveTagKeys));
-      places.push({ ...common, kind: 'assume-role', action: 'sts:AssumeRole', target: s.target.identityId });
+      const more = [s.sourceIdentity, opened?.sourceIdentity ?? null, ...s.sessionTags, ...s.transitiveTagKeys, ...(opened?.transitiveTagKeys ?? [])].some((x) => x !== null);
+      places.push({ ...common, kind: 'assume-role', action: 'sts:AssumeRole', target: s.target.identityId, tags: new Set(s.sessionTags.map(foldKey)), more });
     }
   }
   return { places, keys };
 }
 
 /** Whether the request is the act of the position. */
-function isAct(spec: RequestSpec, p: Place, callerArn: string, targetArn: string | null): boolean {
+function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place, callerArn: string, targetArn: string | null): boolean {
   if (spec.principalArn !== callerArn || spec.action !== p.action || targetArn === null || spec.resourceArn !== targetArn) return false;
   if (p.sessionPolicy === true && spec.sessionPolicy.state === 'none') return false;
   if (p.sessionPolicy === false && spec.sessionPolicy.state === 'declared') return false;
+  const tagOf = (key: string): string | null => (p.tags !== null && foldKey(key).startsWith('aws:requesttag/') ? foldKey(key).slice('aws:requesttag/'.length) : null);
+  // What the history says needs no domain, and a domain could leave it out.
+  if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null)) return false;
   return spec.declaredContext.every((d) => {
+    const tag = tagOf(d.key);
+    if (tag !== null) return p.tags?.has(tag) === (d.value.state === 'present');
     const fixed = p.fixes.get(foldKey(d.key));
     if (fixed === undefined) return true;
     const said = d.value.state === 'present' ? d.value.value : null;
@@ -209,8 +220,12 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       at('FAILED', 'UNKNOWN', `the position has no state: ${state.reason}`);
       continue;
     }
-    if (!isAct(spec.data, place, state.value.callerArn, input.snapshot.identities.find((x) => x.identityId === place.target)?.arn ?? null)) {
+    if (!isAct(spec.data, own[0]?.domains ?? [], place, state.value.callerArn, input.snapshot.identities.find((x) => x.identityId === place.target)?.arn ?? null)) {
       at('FAILED', 'UNKNOWN', 'the request is not the act of the step');
+      continue;
+    }
+    if (place.more && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {
+      at('FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action');
       continue;
     }
     const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, evaluator: input.evaluator });

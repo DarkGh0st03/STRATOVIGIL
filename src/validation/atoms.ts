@@ -21,6 +21,11 @@
  * - policy variables (`${...}`) in a value, which depend on the request;
  * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
  *   for negated string and ARN operators only;
+ * - an operator without a set operator on a key documented as multivalued
+ *   (version 0.6.0): the pages require one and do not say what happens
+ *   without it. Before, such a key was read as holding one value, and two
+ *   values of one request could never satisfy two conditions together.
+ *   `Null` asks only whether the key is there and stays an atom;
  * - a key with a character outside ASCII (version 0.4.0): keys are not case
  *   sensitive, and the pages do not say how other letters compare;
  * - dates in epoch form (the unit is not stated) and values not of the type
@@ -31,9 +36,28 @@
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
 
-export const ATOM_EXTRACTION_VERSION = '0.5.0';
+export const ATOM_EXTRACTION_VERSION = '0.6.0';
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
+
+/**
+ * Keys documented as multivalued: `Multivalued` on IAM-KEYS, a type
+ * `ArrayOf...` in the Service Authorization Reference of STS and KMS. The
+ * list is not exhaustive: a multivalued key that is not here is read by the
+ * operators the policy uses.
+ */
+export const MULTIVALUED_KEYS: ReadonlySet<string> = new Set([
+  'aws:calledvia', 'aws:principalorgpaths', 'aws:principalservicenameslist', 'aws:resourceorgpaths', 'aws:sourceorgpaths', 'aws:tagkeys', 'aws:vpceorgpaths',
+  'sts:identitytokenaudience', 'sts:identitytokenscope', 'sts:requestcontextproviders', 'sts:transitivetagkeys',
+  'kms:encryptioncontextkeys', 'kms:grantoperations',
+  'saml:cn', 'saml:eduorghomepageuri', 'saml:eduorgidentityauthnpolicyuri', 'saml:eduorglegalname', 'saml:eduorgsuperioruri', 'saml:eduorgwhitepagesuri', 'saml:edupersonaffiliation',
+  'saml:edupersonassurance', 'saml:edupersonentitlement', 'saml:edupersonnickname', 'saml:edupersonorgunitdn', 'saml:edupersonscopedaffiliation', 'saml:edupersontargetedid',
+]);
+
+/** Whether an operator compares a multivalued key as if it held one value. */
+export function lacksSetOperator(operator: string, key: string): boolean {
+  return operator !== 'Null' && !operator.startsWith('ForAnyValue:') && !operator.startsWith('ForAllValues:') && MULTIVALUED_KEYS.has(normalizeKey(key));
+}
 
 /** One supported atom. Values are normalized to the family: strings, decimal strings, epoch milliseconds, `true`/`false`, CIDR blocks. */
 export interface Atom {
@@ -59,6 +83,8 @@ export type UnsupportedReason =
   /** Before version 0.3.0 only: any set operator. */
   | 'set-operator'
   | 'set-operator-ifexists'
+  /** A multivalued key without a set operator. */
+  | 'set-operator-missing'
   | 'ignore-case'
   | 'binary'
   | 'unknown-operator'
@@ -275,6 +301,10 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
         const texts = list.map((v) => String(v));
         if (quantifier !== null && ifExists) {
           reject('set-operator-ifexists', key, kp);
+          continue;
+        }
+        if (lacksSetOperator(operator, key)) {
+          reject('set-operator-missing', key, kp);
           continue;
         }
         // With a set operator, absence is decided by the quantifier.

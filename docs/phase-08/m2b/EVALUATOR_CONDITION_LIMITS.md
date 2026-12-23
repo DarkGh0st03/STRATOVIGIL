@@ -1,7 +1,8 @@
 # Conditions the pinned evaluator compares otherwise than IAM
 
 Applies to `@actsecurity/iam-simulate` 0.1.214 behind the production adapter.
-Adapter version 0.3.0 (`policy-grammar.ts`, issue `evaluator-condition`).
+Adapter version 0.4.0 (`policy-grammar.ts`, issue `evaluator-condition`, since
+0.3.0).
 
 The evaluator decides the conditions below differently from the documented IAM
 semantics. Before adapter 0.3.0 a request whose decision rested on one of them
@@ -25,6 +26,14 @@ reported. It does not look at whether the statement would have mattered for
 the decision, so it can report `UNKNOWN` where the decision would have been
 right.
 
+## A list tested without a set operator
+
+The evaluator does not apply a statement that tests a key it knows as a list
+with a plain operator. For a Deny this meant a request reported as allowed.
+AWS documents no result for such a condition. The adapter does not report it;
+the conclusion rules do, from version 0.4.0, for every key in their own list:
+no Allow, and no Deny resting on that statement (`set-operator-missing`).
+
 ## How the list was found, and its limit
 
 The list comes from comparing the evaluator's result for one condition with an
@@ -37,6 +46,13 @@ difference exists.
 Conclusions drawn with adapter 0.2.0 or earlier are to be repeated if a policy
 of the request contains one of these comparisons. The committed vectors,
 fixtures and scenarios contain none.
+
+Conclusions `ALLOW` drawn with conclusion rules 0.3.0 or earlier are to be
+repeated if a policy tests a list with a plain operator, if the request passes
+tags, a source identity or provided contexts to a role assumption, or if a
+trust or resource policy uses `NotPrincipal`. No committed vector,
+fixture or scenario had such an `ALLOW`. One test of the classifier did, and
+its expected outcome was corrected.
 
 The adapter version is part of every certificate. The artefacts of the
 [verifier corpus](../../../test/verification/mutation-corpus/README.md) were

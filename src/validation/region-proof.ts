@@ -77,12 +77,14 @@ function emptyBlocks(policy: unknown): string[] {
   });
 }
 
-function regionsOf(p: Extract<KeyPartition, { status: 'complete' }>): Extract<ConditionKeyProof, { status: 'split' }>['regions'] {
+function regionsOf(p: Extract<KeyPartition, { status: 'complete' }>, s: PossibleStates): Extract<ConditionKeyProof, { status: 'split' }>['regions'] {
   if (p.valued === 'single') return p.regions.map((r) => ({ presence: r.presence, truths: [...r.provenance], witness: r.witness }));
+  // The only state of a known set is that set: values no condition tells apart are not dropped from it.
+  const known = s.classification === 'D' && s.values !== 'any' ? s.values : null;
   return p.regions.map((r) => ({
     presence: r.presence === 'set' ? 'present' : r.presence,
     truths: [...r.provenance],
-    witness: r.witness.kind === 'absent' ? { kind: 'absent' } : { kind: 'set', values: [...r.witness.values] },
+    witness: r.witness.kind === 'absent' ? { kind: 'absent' } : { kind: 'set', values: [...(known ?? r.witness.values)] },
   }));
 }
 
@@ -119,7 +121,7 @@ export function proveConditionRegions(input: RegionProofInput): RegionProofResul
     if (mistyped.has(k.key)) return { ...about, status: 'unsplit', reason: 'value-not-of-family' };
     if (k.status === 'incomplete') return { ...about, status: 'unsplit', reason: k.budget };
     if (k.status === 'unsupported') return { ...about, status: 'unsplit', reason: k.reasons.join(' ') };
-    return { ...about, status: 'split', regions: regionsOf(k) };
+    return { ...about, status: 'split', regions: regionsOf(k, about.states) };
   });
   const proof = ConditionRegionProof.safeParse({ schema: CONDITION_REGION_PROOF_SCHEMA, profile: { schema: FRAGMENT_PROFILE_SCHEMA, digest: fragmentProfileDigest(fragmentProfile(limits.atoms, limits.partitions)) }, policiesDigest: policiesDigest.value, keys, unread });
   return proof.success ? { ok: true, value: proof.data } : { ok: false, reason: 'proof-bounds' };

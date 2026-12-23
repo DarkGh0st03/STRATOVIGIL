@@ -39,7 +39,7 @@ describe('a decision on every region', () => {
     const e = await run({});
     expect(brief(e)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
     expect([cells(e), e.reasons, e.classification.keys]).toEqual([['allow'], [], []]);
-    expect(e.assumptions.map((a) => a.assumptionId)).toEqual(['no-endpoint']);
+    expect(e.assumptions.map((a) => a.assumptionId)).toEqual(['no-endpoint', 'model-no-undeclared-session-elements']);
     expect([e.classification.authorization, e.verification.authorization]).toEqual(['not-established', 'not-established']);
     const none = await run({ inline: {} });
     expect(brief(none)).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
@@ -94,7 +94,7 @@ describe('a decision on every region', () => {
     const trust = doc({ Effect: 'Allow', Principal: { AWS: SESSION }, Action: 'sts:AssumeRole', Condition: { StringEquals: { 'sts:RoleSessionName': 'job' } } });
     const e = await run({ trust, ...asSession({ declaredContext: [named('job')] }) });
     expect(brief(e)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
-    expect(e.assumptions.map((a) => a.assumptionId).sort()).toEqual(['name', 'no-endpoint', 'no-session-policy']);
+    expect(e.assumptions.map((a) => a.assumptionId).sort()).toEqual(['model-no-undeclared-session-elements', 'name', 'no-endpoint', 'no-session-policy']);
     expect(brief(await run({ trust, ...asSession({ declaredContext: [named('other')] }) }))).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
   });
 });
@@ -106,7 +106,7 @@ describe('a decision that depends on the context', () => {
     const e = await run({ trust, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } });
     expect(brief(e)).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL']);
     expect(e.dependsOn).toBe('aws:sourceip');
-    expect(e.assumptions.map((a) => a.assumptionId).sort()).toEqual(['model-typed-values', 'network', 'no-endpoint']);
+    expect(e.assumptions.map((a) => a.assumptionId).sort()).toEqual(['model-no-undeclared-session-elements', 'model-typed-values', 'network', 'no-endpoint']);
   });
 
   it('is UNKNOWN when the key is unknown, and when two keys decide together', async () => {
@@ -218,14 +218,16 @@ describe('what cannot be established is UNKNOWN, with a reason', () => {
 
 describe('multivalued keys', () => {
   it('are split over sets, also when the set is empty', async () => {
-    const e = await run({ inline: { a: doc(allow({ 'ForAllValues:StringEquals': { 'aws:TagKeys': ['team'] } }), allow({ 'ForAnyValue:StringNotEquals': { 'aws:TagKeys': ['team'] } })) } });
+    const e = await run({ inline: { a: doc(allow({ 'ForAllValues:StringEquals': { 'aws:PrincipalOrgPaths': ['o-1/a/'] } }), allow({ 'ForAnyValue:StringNotEquals': { 'aws:PrincipalOrgPaths': ['o-1/a/'] } })) } });
     expect(brief(e)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
-    expect(e.classification.keys.map((k) => [k.key, k.classification])).toEqual([['aws:tagkeys', 'U']]);
+    expect(e.classification.keys.map((k) => [k.key, k.classification])).toEqual([['aws:principalorgpaths', 'U']]);
   });
 
   it('a known set is one state', async () => {
     const inline = { a: doc(allow({ 'ForAllValues:StringEquals': { 'aws:TagKeys': ['team', 'cost'] } })) };
-    expect(brief(await run({ inline, spec: { declaredContext: [assumed('aws:TagKeys', ['team'])] } }))).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    // The policies allow the action, and passing a tag needs another permission: see added-permissions.test.ts.
+    const tagged = await run({ inline, spec: { declaredContext: [assumed('aws:TagKeys', ['team'])] } });
+    expect([...brief(tagged), codes(tagged), tagged.classification.fixed[0]?.states.values]).toEqual(['unknown', 'VERIFIED', 'UNKNOWN', ['additional-permission-not-modelled'], ['team']]);
     expect(brief(await run({ inline, spec: { declaredContext: [assumed('aws:TagKeys', ['team', 'other'])] } }))).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
     const none = await run({ inline, spec: { declaredContext: [assumed('aws:TagKeys', [])] } });
     expect([...brief(none), none.classification.fixed[0]?.states.empty]).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED', true]);

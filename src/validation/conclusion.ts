@@ -32,8 +32,14 @@
  *   replace that grant; same key, P7 and P2 conditions;
  * - ALLOW: an Allow with verified grant attributions, every deny-capable or
  *   filtering class complete or not applicable, no unmodelled deny source,
- *   no material unknown key (P1), no material ignored key (P7) and no P2
- *   case.
+ *   no material unknown key (P1), no material ignored key (P7), no P2 case,
+ *   and nothing in the request that needs a permission of its own
+ *   (`added-permissions.ts`; version 0.4.0), and no NotPrincipal of a
+ *   resource policy that may deny the caller (version 0.4.0).
+ *
+ * A condition on a multivalued key without a set operator has no documented
+ * meaning (version 0.4.0): a Deny with one is not robust, and no other
+ * decision is a conclusion while a resolved policy holds one.
  *
  * Implicit-denial attribution (L-F2, pre-M4 R-1): an unqualified entry is
  * the class's own implicit denial. A qualified entry `<class>:no-policy`
@@ -71,10 +77,12 @@ import {
   type ResolvedRequest,
 } from '../domain/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry } from '../transitions/index.js';
+import { addedPermissions } from './added-permissions.js';
+import { lacksSetOperator } from './atoms.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.3.0';
+export const CONCLUSION_RULES_VERSION = '0.4.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -90,6 +98,13 @@ function keysOfStatement(statement: Rec): string[] {
   const condition = statement['Condition'];
   if (!isRecord(condition)) return [];
   return Object.values(condition).flatMap((block) => (isRecord(block) ? Object.keys(block).map((k) => k.toLowerCase()) : []));
+}
+
+/** The multivalued keys a statement tests without a set operator. */
+function loosely(statement: Rec): string[] {
+  const condition = statement['Condition'];
+  if (!isRecord(condition)) return [];
+  return Object.entries(condition).flatMap(([operator, block]) => (isRecord(block) ? Object.keys(block).filter((k) => lacksSetOperator(operator, k)) : []));
 }
 
 const concrete = (e: ContextEntry | undefined): boolean => e !== undefined && (e.classification === 'D' || e.classification === 'A') && (e.value.state === 'present' || e.value.state === 'known-absent');
@@ -115,6 +130,23 @@ export function p2Affected(resolved: ResolvedRequest, documents: ReadonlyMap<str
     if (keysOfStatement(s).some((k) => principalKeys.has(k))) return { affected: true, detail: 'resource Allow conditions on a principal key that can distinguish the session' };
   }
   return { affected: false, detail: 'no resource Allow can match the session directly (role ARN only)' };
+}
+
+/**
+ * Resource policies whose `NotPrincipal` may deny the caller although it does
+ * not name the caller's account: the documentation says to name the account
+ * with the principal, and that a principal with a boundary is always denied.
+ */
+export function notPrincipalOpen(resolved: ResolvedRequest, documents: ReadonlyMap<string, unknown>): string[] {
+  const account = resolved.facts?.principal.accountId ?? '';
+  const bounded = resolved.coverage.some((c) => c.policyClass === 'permissions-boundary' && c.applicability !== 'not-applicable');
+  return resolved.policies
+    .filter((p) => (p.policyClass === 'resource' || p.policyClass === 'vpc-endpoint') && statementsOf(documents.get(p.entryId)).some((s) => {
+      if (!Object.hasOwn(s, 'NotPrincipal')) return false;
+      const named = isRecord(s['NotPrincipal']) ? listOf(s['NotPrincipal']['AWS']) : [];
+      return bounded || !named.some((v) => typeof v === 'string' && (v === account || v.endsWith(`:iam::${account}:root`)));
+    }))
+    .map((p) => p.entryId);
 }
 
 interface Input {
@@ -274,6 +306,7 @@ export function concludeRequest(input: Input): RequestConclusion {
     for (const a of obs.explicitDenials) {
       const statement = verify(a);
       if (statement === null) continue;
+      if (loosely(statement).length > 0) continue;
       const keys = keysOfStatement(statement);
       if (keys.every((k) => (concrete(byKey.get(k)) && !ignored.has(k)) || absentByProof.has(k))) robust.push(a);
     }
@@ -293,6 +326,8 @@ export function concludeRequest(input: Input): RequestConclusion {
   } else {
     record('P1', 'satisfied', 'Strict evaluation on concrete keys only; no Discovery result used');
   }
+  const loose = [...new Set([...documents.values()].flatMap((d) => statementsOf(d).flatMap(loosely)))];
+  if (loose.length > 0) blockers.push({ code: 'set-operator-missing', message: `multivalued keys tested without a set operator: ${loose.join(', ')}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: loose.slice(0, 64) });
   if (materialIgnored.length > 0) blockers.push({ code: 'ignored-context-key', message: `the evaluator ignored referenced keys: ${materialIgnored.join(', ')}`, evidence: materialIgnored.slice(0, 64) });
   if (p2.affected) blockers.push({ code: 'session-arn-grant', message: `P2: ${p2.detail}`, evidence: [] });
 
@@ -312,6 +347,11 @@ export function concludeRequest(input: Input): RequestConclusion {
     const filterPasses = obs.grants.filter(managedRcpPass);
     const grants = obs.grants.filter((g) => !managedRcpPass(g) && verify(g) !== null);
     if (grants.length === 0 || grants.length + filterPasses.length !== obs.grants.length) blockers.push({ code: 'grant-attribution-unverified', message: 'the Allow is not attributed to verified statements of resolved policies', evidence: [] });
+    const open = notPrincipalOpen(resolved, documents);
+    if (open.length > 0) blockers.push({ code: 'notprincipal-not-established', message: 'a Deny with NotPrincipal does not name the account of the caller, or the caller may have a boundary: whether it denies the caller is not documented as certain', evidence: open.slice(0, 64) });
+    for (const a of addedPermissions(resolved.facts?.action ?? '', resolved.context.entries)) {
+      blockers.push({ code: 'additional-permission-not-modelled', message: `the request carries ${a.key} and needs ${a.permission} as well, which is not evaluated`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [a.key] });
+    }
     if (blockers.length > 0) return unknown(blockers);
     return finish({ kind: 'conclusion', conclusion: 'ALLOW', denyBasis: null, decisive: grants }, []);
   }

@@ -8,18 +8,27 @@
  */
 import type { HistoryClassification, RequestClassification } from '../../src/domain/index.js';
 import type { HistoryCase } from './history-classification-world.js';
-import { CALLER, allow, deny, doc, environment, trusts, type Case } from './request-world.js';
+import { CALLER, allow, assumed, deny, doc, environment, trusts, type Case } from './request-world.js';
 import { OUTSIDE } from '../validation/world.js';
 
 const team = 'aws:PrincipalTag/team';
 const teams = [allow({ StringEquals: { [team]: 'blue' } }), allow({ StringNotEquals: { [team]: 'blue' } })];
 const elsewhere = doc(deny({ StringEquals: { 'aws:PrincipalAccount': OUTSIDE } }));
 
-/** One request each: allowed in three regions, denied for want of a grant, denied by a statement with conditions left open, dependent on one key. */
+/**
+ * One request each: allowed in three regions, denied for want of a grant,
+ * denied by a statement with conditions left open, dependent on one key; and
+ * three that are unknown: one passes a session tag where the policies allow
+ * only the role assumption, one tests a list as a single value, one has a
+ * trust policy with NotPrincipal.
+ */
 export const REQUEST_BASES = {
   allowed: { inline: { a: doc(...teams), b: elsewhere } },
   denied: { inline: { a: doc(allow(undefined, { Resource: CALLER })) } },
   refused: { inline: { a: doc(allow({ StringEqualsIgnoreCase: { [team]: 'x' } }), allow({ StringEquals: { 'aws:PrincipalTag/n': '1' }, NumericEquals: { 'aws:PrincipalTag/n': '1' } }), deny()) } },
+  tagged: { spec: { declaredContext: [assumed('aws:TagKeys', ['team'])] } },
+  loose: { inline: { a: doc(allow(), deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' }, StringLike: { 'aws:PrincipalOrgPaths': 'o-1/b*' } })) } },
+  excluded: { trust: doc(trusts(), { Effect: 'Deny', NotPrincipal: { AWS: CALLER }, Action: 'sts:AssumeRole' }) },
   depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
 } satisfies Record<string, Case>;
 
@@ -57,6 +66,14 @@ const regionsOf = (c: RequestClassification, key: string) => {
   return k.regions;
 };
 const TEAM = 'aws:principaltag/team';
+const NOTHING_UNDECLARED = 'model-no-undeclared-session-elements';
+/** The claim about one cell the engine leaves unknown, turned into an Allow. */
+const allowed = (c: RequestClassification): void => {
+  Object.assign(must(c.cells[0]), { decision: 'allow', basis: null, decisive: [{ policy: 0, statement: 0 }] });
+  c.engineStatus = 'allowed-in-every-region';
+  c.reasons = [];
+  c.assumptions.push({ assumptionId: NOTHING_UNDECLARED, subject: 'x' });
+};
 const OTHER = '0'.repeat(64);
 /** One cell fewer in the declared count. */
 const fewer = (c: RequestClassification): void => { c.cellCount = must(c.cellCount) - 1; };
@@ -82,6 +99,8 @@ export const CORRUPTIONS: readonly Corruption[] = [
   request('wrong-context-justification', 'depends', 'j05-unknown-called-environmental', 'keys', 'a tag nobody declared is called environmental', (c) => { must(c.keys.find((k) => k.key === TEAM)).classification = 'V'; }),
   request('wrong-context-justification', 'depends', 'j06-states-narrowed', 'regions', 'the source address is said to be always present', (c) => { must(c.regions?.keys.find((k) => k.key === 'aws:sourceip')).states.absent = false; }),
   request('wrong-context-justification', 'allowed', 'j07-unknown-called-assumed', 'regions', 'the states of an unknown key are said to be assumed', (c) => { must(c.regions?.keys.find((k) => k.key === TEAM)).states.classification = 'D'; }),
+  request('wrong-context-justification', 'tagged', 'j08-tag-without-its-permission', 'cell:0', 'a request that passes a session tag is said to be allowed by policies that allow only the role assumption', allowed, 'INCONCLUSIVE'),
+  request('wrong-context-justification', 'allowed', 'j09-assumption-hidden', 'assumptions', 'an Allow does not list that undeclared session elements are supposed absent', (c) => { c.assumptions = c.assumptions.filter((a) => a.assumptionId !== NOTHING_UNDECLARED); }),
 
   request('dc-without-coverage', 'denied', 'g01-source-incomplete', 'coverage', 'a denial for want of a grant although the identity policies are said to be incomplete', (c) => { must(c.coverage.find((x) => x.policyClass === 'identity')).completeness = 'unknown'; }),
   request('dc-without-coverage', 'denied', 'g02-source-not-applicable', 'coverage', 'the trust policy is said not to apply', (c) => { Object.assign(must(c.coverage.find((x) => x.policyClass === 'trust')), { applicability: 'not-applicable', completeness: 'not-applicable' }); }),
@@ -98,6 +117,9 @@ export const CORRUPTIONS: readonly Corruption[] = [
   history('hidden-truncation', 'history', 't06-unknown-position-removed', 'positions', 'a position with an unknown answer is removed', (c) => { const at = c.positions.findIndex((p) => p.classification === null); c.positions.splice(at, 1); }),
   history('hidden-truncation', 'walk', 't07-cells-understated', 'cells', 'fewer cells are declared than the positions have', (c) => { c.cells -= 1; }),
   history('hidden-truncation', 'history', 't08-unknown-called-allowed', 'status', 'a history with unknown positions is said to be allowed at every position', (c) => { c.engineStatus = 'allowed-at-every-position'; c.decidedBy = null; }),
+  request('hidden-truncation', 'loose', 't09-list-read-as-one-value', 'regions', 'a list tested without a set operator is said to be read, and the request to be allowed', (c) => { allowed(c); must(c.regions).unread = []; }),
+  request('hidden-truncation', 'loose', 't10-unread-list-ignored', 'cell:0', 'the conditions on a list are declared unread, and the request is said to be allowed all the same', allowed, 'INCONCLUSIVE'),
+  request('hidden-truncation', 'excluded', 't11-notprincipal-ignored', 'policies', 'a trust policy with NotPrincipal, which AWS does not allow there, is said to allow the request', allowed, 'INCONCLUSIVE'),
 
   request('state-digest-mismatch', 'allowed', 's01-other-snapshot', 'binding:snapshot', 'the digest of another snapshot', (c) => { c.binding.snapshotDigest = OTHER; }),
   request('state-digest-mismatch', 'allowed', 's02-other-configuration', 'binding:snapshot', 'the digest of another configuration', (c) => { c.binding.semanticConfigDigest = OTHER; }),

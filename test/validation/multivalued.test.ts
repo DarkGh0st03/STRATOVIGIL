@@ -102,8 +102,10 @@ describe('what is not decided', () => {
     expect(reasons(partition(undefined, t))).toEqual(['valuedness']);
     expect(reasons(partition({ classification: 'U' }, t))).toEqual(['valuedness']);
     expect(reasons(partition({ classification: 'D', state: { kind: 'value', value: 'a' } }, t))).toEqual(['valuedness']);
-    const plain = [extractAtoms({ Statement: { Effect: 'Allow', Condition: { StringEquals: { [KEY]: 'a' } } } })];
-    expect(reasons(partitionRequest(plain, { [K]: ANY }).keys[0])).toEqual(['valuedness']);
+    const plain = (key: string) => [extractAtoms({ Statement: { Effect: 'Allow', Condition: { StringEquals: { [key]: 'a' } } } })];
+    expect(reasons(partitionRequest(plain('x:list'), { 'x:list': ANY }).keys[0])).toEqual(['valuedness']);
+    // From extraction 0.6.0 a documented list is known as one, whatever the caller says.
+    expect(reasons(partitionRequest(plain(KEY), { [K]: ANY }).keys[0])).toEqual(['set-operator-missing']);
     const ifExists = extractAtoms({ Statement: { Effect: 'Allow', Condition: { 'ForAllValues:StringEqualsIfExists': { [KEY]: 'a' } } } });
     expect(ifExists.atoms).toEqual([]);
     expect(reasons(partitionRequest([ifExists], { [K]: ANY }).keys[0])).toEqual(['set-operator-ifexists']);

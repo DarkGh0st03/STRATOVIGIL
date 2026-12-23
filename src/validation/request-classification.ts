@@ -28,6 +28,11 @@
  * `unknown`, with a reason for everything that was missing. When the cells
  * exceed the bound none is evaluated: a lower bound never gives a conclusion.
  *
+ * A cell in which the request carries session tags, a source identity or a
+ * provided context is not allowed: the call needs another permission, which
+ * is not evaluated (`added-permissions.ts`). An Allow of a role assumption
+ * rests on the listed assumption that nothing undeclared is passed.
+ *
  * No request is made, changed or compared with another, and the result is a
  * claim to verify: see `application/request-classification.ts`.
  */
@@ -53,6 +58,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
+import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption } from './added-permissions.js';
 import { extractAtoms, normalizeKey } from './atoms.js';
 import { buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
@@ -62,7 +68,7 @@ import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.1.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.2.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -269,8 +275,10 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   // What was not read: conditions, and the conditions of keys that could not be split. A fixed key is constant anyway.
   const unread = new StatementSet();
   for (const u of regions.unread) {
-    const key = extractions[u.policy]?.unsupported.find((x) => x.pointer === u.pointer)?.key ?? null;
-    if (key !== null && fixed.has(normalizeKey(key))) continue;
+    const what = extractions[u.policy]?.unsupported.find((x) => x.pointer === u.pointer);
+    const key = what?.key ?? null;
+    // A missing set operator has no meaning in any state, a known one included.
+    if (key !== null && fixed.has(normalizeKey(key)) && what?.reason !== 'set-operator-missing') continue;
     unread.add(u.policy, u.pointer);
     reasons.add('condition-not-read', 'regions', u.pointer === '' ? 'the whole policy' : u.pointer, resolved.policies[u.policy]?.entryId ?? '');
   }
@@ -316,5 +324,6 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     const conclusion = concludeRequest({ resolved: cell, run, documents: prepared.documents, ...(call.ok ? {} : { preEvaluationError: { code: call.code, message: call.message } }) });
     parts.cells.push({ regions: at, ...decide(conclusion, resolved, unread, reasons) });
   }
+  if (isRoleAssumption(prepared.spec.action) && parts.cells.some((c) => c.decision === 'allow')) parts.assumptions.push({ assumptionId: UNDECLARED_ELEMENTS_ASSUMPTION, subject: UNDECLARED_ELEMENTS_SUBJECT });
   return finish(statusOf(parts.cells));
 }

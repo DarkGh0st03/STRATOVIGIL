@@ -13,6 +13,7 @@
  * the other positions.
  */
 import {
+  DeclaredKeyDomain,
   HISTORY_CLASSIFICATION_LIMITS,
   HISTORY_CLASSIFICATION_SCHEMA,
   HistoryClassification,
@@ -42,7 +43,7 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.1.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.2.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -81,7 +82,7 @@ function declared(spec: RequestSpec, key: string): string | readonly string[] | 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
 
 /** What keeps a request from being the act of a step by this caller, or null. */
-function mismatch(spec: RequestSpec, step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
+function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
   const target = step.kind === 'assume-role' ? step.target.identityId : (claimOf(step)?.target.identityId ?? '');
   if (spec.resourceArn !== arnOf(target)) return 'the resource is not the target of the step';
@@ -91,6 +92,11 @@ function mismatch(spec: RequestSpec, step: Step, caller: HistoryPrincipalRecord,
     const source = declared(spec, 'aws:sourceidentity');
     if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
   }
+  // The history says what these keys hold: a domain could only leave the true value out.
+  const determined = [...(caller.session === null ? [] : ['aws:sourceidentity']), ...(step.kind === 'assume-role' ? ['sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  // Malformed domains are refused where the request is classified.
+  const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find((d) => determined.includes(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/')));
+  if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
   if (step.kind === 'operation') return null;
   const passed = declared(spec, 'sts:sourceidentity');
   if (passed !== undefined && passed !== step.sourceIdentity) return 'the source identity is not the one the step passes';
@@ -102,7 +108,24 @@ function mismatch(spec: RequestSpec, step: Step, caller: HistoryPrincipalRecord,
     const list = given === null ? [] : typeof given === 'string' ? [given] : given;
     if (!sameSet(list, keys)) return `the declared ${key} are not those of the step`;
   }
+  const tags = new Set(step.sessionTags.map((t) => t.toLowerCase()));
+  for (const d of spec.declaredContext) {
+    const key = d.key.toLowerCase();
+    if (key.startsWith('aws:requesttag/') && tags.has(key.slice('aws:requesttag/'.length)) !== (d.value.state === 'present')) return `the declared ${d.key} is not what the step passes`;
+  }
   return null;
+}
+
+/**
+ * What the act of a step carries that needs a permission beside
+ * `sts:AssumeRole`, passed by the step or inherited from the session that
+ * acts; null when nothing. Whether inherited transitive tags need
+ * `sts:TagSession` is not documented, so they count.
+ */
+function carried(step: Step, caller: HistoryPrincipalRecord): string | null {
+  if (step.kind !== 'assume-role') return null;
+  if (step.sourceIdentity !== null || caller.sourceIdentity !== null) return 'a source identity (sts:SetSourceIdentity)';
+  return step.sessionTags.length + step.transitiveTagKeys.length + caller.transitiveTagKeys.length > 0 ? 'session tags (sts:TagSession)' : null;
 }
 
 /** Classifies every position and says what they give together. */
@@ -174,13 +197,15 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     else if (!spec.success) none(reason('request-malformed', 'input', step.stepId, spec.error.issues[0]?.message ?? ''));
     else if (!state.ok) none(reason('state-not-projected', 'sources', step.stepId, state.reason));
     else {
-      const wrong = mismatch(spec.data, step, caller, state.callerArn, arnOf);
+      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf);
+      const extra = carried(step, caller);
       const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
       if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));
       else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
       else {
         const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, limits: { maxCells: left } });
         if (!c.ok) none(reason('request-not-classified', 'input', step.stepId, c.issues[0] ?? ''));
+        else if (extra !== null && (c.value.engineStatus === 'allowed-in-every-region' || c.value.engineStatus === 'depends-on-context')) none(reason('additional-permission-not-modelled', 'evaluation', step.stepId, extra));
         else {
           cells += c.value.cells.length;
           positions.push({ stepId: step.stepId, kind: step.kind, classification: c.value, reasons: [] });

@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.1` and
-`stratovigil.classification-verification/v0.1`. Classifier 0.1.0, verifier
-0.1.0.
+`stratovigil.classification-verification/v0.1`. Classifier 0.2.0, verifier
+0.2.0.
 
 ## What it answers
 
@@ -49,8 +49,58 @@ The number of cells is bounded (`maxCells`, at most 256). Over the bound no
 cell is evaluated and the status is `unknown`. A lower bound can only remove a
 conclusion.
 
-An explicit Deny that was read stands even when another source is incomplete
-or another condition was not read. Every other decision needs all of them.
+An explicit Deny that was read stands in the engine even when another source
+is incomplete or another condition was not read. Every other decision needs
+all of them. The verifier asks for more: it rebuilds a denial only when every
+source and the organisation of both accounts are known, and is `INCONCLUSIVE`
+otherwise. Such a denial is exposed as `UNKNOWN`.
+
+## Permissions beside the action
+
+A role assumption that carries certain elements needs a second permission, in
+the policies of the caller and in the trust policy. Only the action of the
+request is evaluated, so an Allow of it does not establish the second one.
+
+| Passed with the call | Context keys that say so | Also needed |
+| --- | --- | --- |
+| session tags | `aws:TagKeys`, `aws:RequestTag/…`, `sts:TransitiveTagKeys` | `sts:TagSession` |
+| a source identity, also one the session of the caller already has | `sts:SourceIdentity`, `aws:SourceIdentity` | `sts:SetSourceIdentity` |
+| provided contexts | `sts:RequestContextProviders`, `sts:RequestContext/…` | `sts:SetContext` |
+
+Sources:
+[session tags](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html),
+[source identity](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_monitor.html)
+and the
+[service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sts.html).
+
+- A cell in which one of these keys is present is never an Allow. Its reason
+  is `additional-permission-not-modelled`. A key that is absent, or a list
+  that is empty, passes nothing.
+- A denial is not affected: a second permission cannot undo it.
+- A key that nobody declared may still have been passed. Every classification
+  with an allowed cell lists the assumption
+  `model-no-undeclared-session-elements`, and the verifier requires it.
+- The policies are not searched for the second permission. Even a policy that
+  grants both gives `UNKNOWN`.
+
+## Lists tested as single values
+
+Some keys hold a list (`aws:TagKeys`, `aws:PrincipalOrgPaths`,
+`aws:CalledVia` and others, `MULTIVALUED_KEYS`). A condition on one of them
+without `ForAllValues` or `ForAnyValue` has
+[no documented result](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-single-vs-multi-valued-context-keys.html).
+Such a condition is not read, also when the request declares the key: the
+reason is `set-operator-missing`. An Allow needs every condition, so there is
+none. A Deny without such a condition still stands.
+
+## NotPrincipal
+
+AWS documents that a role trust policy
+[cannot use `NotPrincipal`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html).
+A trust policy in the evidence that does gives `UNKNOWN`, whoever it names.
+The adapter does not ask the evaluator, and the verifier looks for the element
+itself. The case of a resource policy is in the
+[support matrix](../m2b/SUPPORT_MATRIX.md).
 
 ## Independent verification
 
@@ -119,3 +169,16 @@ reasons explain the engine and are no verified finding.
   assumption is listed as `model-typed-values` when it is used.
 - A key tested by operators of two types is not split.
 - Operators that ignore case and policy variables are not read.
+- The list of keys that hold a list was copied from the AWS pages by hand, in
+  the engine and in the verifier. A key that AWS adds later, or one of a
+  service that is not in it, is taken as a single value unless a domain says
+  otherwise.
+- Whether tags a chained session inherits need `sts:TagSession` again is not
+  documented. They are treated as passed.
+
+## Earlier versions
+
+Classifier 0.1.0 with verifier 0.1.0 gave `VALIDATED` in the three situations
+above. Do not rely on a conclusion of those versions: classify the request
+again. The verifier does not know classifier 0.1.0 and answers `INCONCLUSIVE`
+to its claims.

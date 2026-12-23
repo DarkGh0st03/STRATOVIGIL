@@ -166,6 +166,16 @@ describe('an altered proof is never VERIFIED', () => {
     expect(outcome(verify(altered((_p, key) => { const a = key('aws:x').atoms[0]; if (a !== undefined) a.policy = 1; }), P, BY))).toEqual(['FAILED', bad]);
   });
 
+  it('a known set stands for itself: a witness that holds a part of it is another state', () => {
+    const S = [policy({ 'ForAnyValue:StringLike': { 'k:set': 'z*' } })];
+    const known = { 'k:set': states({ valued: 'multi', classification: 'D', absent: false, empty: false, values: ['a', 'b'] }) };
+    const proof = engineProof(S, known);
+    // No condition tells the two values apart, and the engine lists both.
+    expect(outcome(verify(proof, S, known))).toBe('VERIFIED');
+    // The same truth vector as the whole set, so only the witness is wrong.
+    for (const values of [['a'], ['b'], []]) expect(outcome(verify(altered((_p, key) => Object.assign(key('k:set').regions[0] ?? {}, { witness: { kind: 'set', values } }), proof), S, known)), values.join()).toEqual(['FAILED', 'key:0:regions']);
+  });
+
   it('keys left out, invented, repeated or in another order', () => {
     expect(outcome(verify(altered((p) => p.keys.pop()), P, BY))).toEqual(['FAILED', 'keys']);
     expect(outcome(verify(altered((p) => p.keys.reverse()), P, BY))).toEqual(['FAILED', 'keys']);

@@ -73,6 +73,30 @@ type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const segment = (s: string): string => s.split('~').join('~0').split('/').join('~1');
 
+/**
+ * Keys whose value is a list in the AWS documentation, by the place that says
+ * so. Written here and not taken from the engine: reading one of them as a
+ * single value was once a mistake both made.
+ */
+const LISTS: Readonly<Record<string, readonly string[]>> = {
+  aws: ['TagKeys', 'CalledVia', 'PrincipalOrgPaths', 'PrincipalServiceNamesList', 'ResourceOrgPaths', 'SourceOrgPaths', 'VpceOrgPaths'],
+  sts: ['TransitiveTagKeys', 'RequestContextProviders', 'IdentityTokenAudience', 'IdentityTokenScope'],
+  kms: ['EncryptionContextKeys', 'GrantOperations'],
+  saml: [
+    'cn',
+    ...['homepageuri', 'identityauthnpolicyuri', 'legalname', 'superioruri', 'whitepagesuri'].map((x) => `eduorg${x}`),
+    ...['affiliation', 'assurance', 'entitlement', 'nickname', 'orgunitdn', 'scopedaffiliation', 'targetedid'].map((x) => `eduperson${x}`),
+  ],
+};
+/** Whether a key holds a list of values: such a key is tested with a set operator or not at all. */
+export function holdsList(key: string): boolean {
+  const colon = key.indexOf(':');
+  const service = foldKey(key.slice(0, Math.max(colon, 0)));
+  return Object.hasOwn(LISTS, service) && (LISTS[service] ?? []).some((name) => foldKey(name) === foldKey(key.slice(colon + 1)));
+}
+/** Why a test of a list without a set operator is not read. The meaning is missing in every state of the key. */
+export const NO_SET_OPERATOR = 'a key with a list of values and no set operator';
+
 /** ASCII letters without case, by code: no Unicode mapping can join two keys. */
 export function foldKey(key: string): string {
   let out = '';
@@ -340,6 +364,7 @@ export function readConditions(policies: readonly unknown[]): ConditionReading {
           const values = readValues(op, block[key]);
           if (typeof values === 'string') skip(statement, pointer, values, key);
           else if (!printable(key)) skip(statement, pointer, 'the key has a character outside printable ASCII', key);
+          else if (op.quantifier === null && op.type !== 'presence' && holdsList(key)) skip(statement, pointer, NO_SET_OPERATOR, key);
           else tests.push({ policy, statement, pointer, key: foldKey(key), quantifier: op.quantifier, type: op.type, relation: op.relation, negated: op.negated, ifExists: op.ifExists, ...values });
         }
       }
