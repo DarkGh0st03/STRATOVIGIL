@@ -26,14 +26,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildFixture, readFixture } from './fixture.mjs';
-import { RUN_SCHEMA, loadRun, readProtocol } from './gate.mjs';
+import { FIXTURE, RUN_SCHEMA, loadRun, readProtocol } from './gate.mjs';
 import { array, parseJson, record, sha256, stableJson } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = 'stratovigil-harness';
 const PYTHON = '../.venv/bin/python'; // from the image's working directory
 const OVERRIDES = path.join(here, 'fixture', 'overrides.v0.1.jsonl');
-const FIXTURE = path.join(here, 'fixture', 'replay.v0.1.jsonl');
 const execute = promisify(execFile);
 const protocol = readProtocol();
 

@@ -25,7 +25,7 @@ node tools/harness/compare.mjs /tmp/run-1 /tmp/run-2  # same UTC day only
 ```
 
 The output directory must not exist. `gate.mjs` and `compare.mjs` exit with 0
-only for VALID and IDENTICAL. A run that was killed leaves its containers
+only for VALID and IDENTICAL; only VALID runs are compared. A run that was killed leaves its containers
 behind, and the next one refuses to start; remove them with
 `docker compose -p stratovigil-harness down -v`.
 
@@ -41,7 +41,8 @@ the protocol (`run.mjs files` prints them) and a review of the expected values.
 | `gate.mjs` | validity of a run and evidence of a scenario |
 | `compare.mjs` | comparison of two runs from the raw answers |
 | `fixture.mjs` | fixture format: check, build, remove one operation |
-| `protocol.v0.1.json` | pinned images, versions and files, and expected values |
+| `protocol.v0.1.json` | pinned images, versions and files, declared failure and probe targets |
+| `expected.v0.1.json` | expected calls and sizes of the results |
 | `compose.yml` | the isolated stack |
 | `container/` | what runs inside the containers: hook, driver, seed, probe |
 | `fixture/` | stored answers, with provenance and digest for each |

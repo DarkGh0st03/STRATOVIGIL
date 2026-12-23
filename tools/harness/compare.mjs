@@ -12,16 +12,21 @@
  * Some checks state an age in days, so results depend on the date. Two runs
  * can be compared only when both ran within one and the same UTC day.
  *
- * Usage: node tools/harness/compare.mjs <run directory> <run directory>
+ * Only VALID runs can be compared: two empty or equally broken runs are equal
+ * too, and say nothing.
+ *
+ * Usage: node tools/harness/compare.mjs <run directory> <run directory> [fixture]
  * Prints one JSON report. Exit code: 0 identical, 1 different or not
  * comparable, 2 usage error.
  */
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { loadRun } from './gate.mjs';
+import { FIXTURE, evaluateRun, loadRun, readProtocol } from './gate.mjs';
 import { array, parseJson, record, sha256, stableJson } from './lib.mjs';
 
 export const VOLATILE_FINDING_FIELDS = Object.freeze(['first_seen_at', 'id', 'inserted_at', 'scan_id', 'updated_at']);
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const INTERNAL_LABEL = /^(_Tenant_|_Provider_).+$/;
 
 /** @param {Record<string, unknown>} node */
@@ -84,42 +89,53 @@ function resultsOf(files) {
   return results;
 }
 
-/** @param {import('./gate.mjs').RunFiles} files */
-function context(files) {
+/** The UTC days in which a run started and ended; null for a time that cannot be read. @param {import('./gate.mjs').RunFiles} files */
+function daysOf(files) {
   const run = record(parseJson(files.get('run.json') ?? 'null'));
-  const days = [run['startedAt'], run['finishedAt']].map((time) => String(time).slice(0, 10));
-  return { days: [...new Set(days)], inputs: stableJson(record(run['files'])['before'] ?? null) };
+  return [run['startedAt'], run['finishedAt']].map((time) => (typeof time === 'string' && TIME.test(time) ? time.slice(0, 10) : null));
 }
 
-/** @param {import('./gate.mjs').RunFiles} left @param {import('./gate.mjs').RunFiles} right */
-export function compareRuns(left, right) {
-  const [a, b] = [context(left), context(right)];
-  /** @type {string[]} */
-  const obstacles = [];
-  const days = [...new Set([...a.days, ...b.days])];
-  if (days.length !== 1) obstacles.push(`the runs span several UTC days: ${days.join(', ')}`);
-  if (a.inputs !== b.inputs) obstacles.push('the runs had different inputs');
+/**
+ * @param {import('./gate.mjs').RunFiles} left @param {import('./gate.mjs').RunFiles} right
+ * @param {string} fixtureText @param {import('./gate.mjs').Protocol} protocol
+ */
+export function compareRuns(left, right, fixtureText, protocol) {
+  // Both runs are held to one protocol and one fixture, so VALID also means equal inputs.
+  const obstacles = [left, right].flatMap((files, index) => {
+    const { status, reasons } = evaluateRun(files, fixtureText, protocol);
+    return status === 'VALID' ? [] : [`run ${String(index + 1)} is INVALID: ${[...new Set(reasons.map((reason) => reason.code))].join(', ')}`];
+  });
+  if (obstacles.length === 0) {
+    const days = [...new Set([...daysOf(left), ...daysOf(right)])];
+    if (days.includes(null)) obstacles.push('a run has no readable start or end');
+    else if (days.length !== 1) obstacles.push(`the runs span several UTC days: ${days.join(', ')}`);
+  }
+  if (obstacles.length > 0) return report('NOT-COMPARABLE', obstacles, new Map(), new Map());
   const [x, y] = [resultsOf(left), resultsOf(right)];
-  const different = [...new Set([...x.keys(), ...y.keys()])].filter((key) => x.get(key) !== y.get(key)).sort();
-  /** @param {Map<string, string>} results */
-  const digest = (results) => sha256(stableJson(Object.fromEntries(results)));
-  return {
-    schema: 'stratovigil.harness-comparison/v0.1',
-    status: obstacles.length > 0 ? 'NOT-COMPARABLE' : different.length > 0 ? 'DIFFERENT' : 'IDENTICAL',
-    obstacles,
-    compared: x.size,
-    different,
-    digests: [digest(x), digest(y)],
-  };
+  return report(stableJson(Object.fromEntries(x)) === stableJson(Object.fromEntries(y)) ? 'IDENTICAL' : 'DIFFERENT', obstacles, x, y);
 }
+
+/**
+ * @param {'IDENTICAL' | 'DIFFERENT' | 'NOT-COMPARABLE'} status @param {string[]} obstacles
+ * @param {Map<string, string>} x @param {Map<string, string>} y
+ */
+const report = (status, obstacles, x, y) => ({
+  schema: 'stratovigil.harness-comparison/v0.2',
+  status,
+  obstacles,
+  compared: x.size,
+  // Two VALID runs have the same queries and the same inventory kinds.
+  different: [...x.keys()].filter((key) => x.get(key) !== y.get(key)).sort(),
+  digests: [x, y].map((results) => (results.size === 0 ? null : sha256(stableJson(Object.fromEntries(results))))),
+});
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [left, right, extra] = process.argv.slice(2);
+  const [left, right, fixture, extra] = process.argv.slice(2);
   if (left === undefined || right === undefined || extra !== undefined) {
-    process.stderr.write('usage: node tools/harness/compare.mjs <run directory> <run directory>\n');
+    process.stderr.write('usage: node tools/harness/compare.mjs <run directory> <run directory> [fixture]\n');
     process.exit(2);
   }
-  const report = compareRuns(loadRun(left), loadRun(right));
-  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  process.exitCode = report.status === 'IDENTICAL' ? 0 : 1;
+  const result = compareRuns(loadRun(left), loadRun(right), readFileSync(fixture ?? FIXTURE, 'utf8'), readProtocol());
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  process.exitCode = result.status === 'IDENTICAL' ? 0 : 1;
 }

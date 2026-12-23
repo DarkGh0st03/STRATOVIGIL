@@ -12,7 +12,7 @@ describe('fixture', () => {
     const { entries, problems: found } = readFixture(fixtureText());
     expect(found).toEqual([]);
     expect(entries.map((entry) => [entry.provenance, entry.acquisition])).toEqual([
-      ['override', 'ok'], ['recorded', 'ok'], ['recorded', 'access-denied'], ['recorded', 'not-found'], ['emulator-gap', 'error'],
+      ['recorded', 'ok'], ['override', 'ok'], ['recorded', 'ok'], ['recorded', 'access-denied'], ['recorded', 'not-found'], ['emulator-gap', 'error'],
     ]);
   });
 
@@ -58,7 +58,7 @@ describe('fixture', () => {
   it('text that is not a fixture is refused', () => {
     expect(readFixture('').problems).toEqual(['line 1: no valid header']);
     expect(readFixture(fixtureText().replace('v0.1', 'v9')).problems).toEqual(['line 1: no valid header']);
-    expect(readFixture(`${fixtureText()}{"provenance"`).problems).toEqual(['line 7: not a JSON object']);
+    expect(readFixture(`${fixtureText()}{"provenance"`).problems).toEqual(['line 8: not a JSON object']);
   });
 
   it('a gap is an error whatever its transport says', () => {

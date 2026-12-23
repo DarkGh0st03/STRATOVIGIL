@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { readFixture } from '../../tools/harness/fixture.mjs';
-import { type EvidenceProfile, evaluateRun, evaluateScenario, readCalls, readProtocol, syncFailureCause } from '../../tools/harness/gate.mjs';
+import { type EvidenceProfile, evaluateRun, evaluateScenario, readProtocol, syncFailureCause } from '../../tools/harness/gate.mjs';
 import { mountedFiles } from '../../tools/harness/run.mjs';
-import { ENTRIES, FAILURE, type Files, type Json, call, fixtureText, protocol, runRecord, seal, validRun } from './synthetic-run.js';
+import { ENTRIES, FAILURE, type Files, type Json, NODES, PARAMETERS, answer, call, fixtureText, protocol, runRecord, seal, stored, validRun } from './synthetic-run.js';
 
 const codes = (files: Files, fixture = fixtureText(), rules = protocol()): string[] => [
   ...new Set(evaluateRun(files, fixture, rules).reasons.map((reason) => reason.code)),
@@ -35,11 +35,11 @@ function withRunField(route: readonly string[], value: unknown): Files {
 describe('a complete run', () => {
   it('is VALID and reports its calls by task and by provenance', () => {
     expect(evaluateRun(validRun(), fixtureText(), protocol())).toEqual({
-      schema: 'stratovigil.harness-gate/v0.1',
+      schema: 'stratovigil.harness-gate/v0.2',
       status: 'VALID',
       reasons: [],
       calls: { scan: 4, paths: 2 },
-      provenance: { override: 2, recorded: 3, 'emulator-gap': 1 },
+      provenance: { override: 1, recorded: 4, 'emulator-gap': 1 },
     });
   });
 });
@@ -65,6 +65,10 @@ describe('call log', () => {
     files.delete('calls/2.jsonl');
     expect(codes(seal(files))).toEqual(expect.arrayContaining(['call-count']));
     expect(codes(changed('calls/1.jsonl', (t) => t + call('scan', ENTRIES.roles)))).toEqual(['call-count']);
+    // The total is right: one call is missing and another is repeated.
+    expect(codes(changed('calls/1.jsonl', (t) => t.replace(call('scan', ENTRIES.denied), call('scan', ENTRIES.roles))))).toEqual(['call-count']);
+    // Nor may the call of one task stand in for the same call of another.
+    expect(codes(changed('calls/1.jsonl', (t) => t.replace(call('scan', ENTRIES.roles), call('paths', ENTRIES.roles))))).toEqual(['call-count']);
     expect(codes(changed('calls/1.jsonl', (t) => t.replace('"scan"', 'null')))).toEqual(['call-count']);
   });
 
@@ -74,8 +78,8 @@ describe('call log', () => {
 
   it('an answer must be in the fixture, with the same provenance', () => {
     expect(codes(changed('calls/1.jsonl', (t) => t.replace(ENTRIES.roles.sha256, 'f'.repeat(64))))).toEqual(['call-log']);
-    expect(codes(changed('calls/1.jsonl', (t) => t.replace('"provenance":"override"', '"provenance":"recorded"')))).toEqual(['call-log']);
-    expect(codes(changed('calls/1.jsonl', (t) => t.replace('"operation":"ListRoles"', '"operation":"ListUsers"')))).toEqual(['call-log']);
+    expect(codes(changed('calls/1.jsonl', (t) => t.replace('"provenance":"recorded"', '"provenance":"override"')))).toEqual(['call-log']);
+    expect(codes(changed('calls/1.jsonl', (t) => t.replace('"operation":"ListRoles"', '"operation":"ListUsers"')))).toEqual(['call-log', 'call-count']);
   });
 });
 
@@ -108,13 +112,23 @@ describe('failed synchronisations', () => {
 
   it('a recorded denial does not stand in for the declared emulator gap', () => {
     const denial = { ...ENTRIES.gap, provenance: 'recorded', body: ENTRIES.denied.body, sha256: ENTRIES.denied.sha256 };
-    const fixture = fixtureText([ENTRIES.regions, ENTRIES.roles, ENTRIES.denied, ENTRIES.absent, denial]);
+    const fixture = fixtureText([ENTRIES.instances, ENTRIES.regions, ENTRIES.roles, ENTRIES.denied, ENTRIES.absent, denial]);
     const rules = protocol(fixture);
     const files = changed('calls/2.jsonl', () => call('paths', ENTRIES.regions) + call('paths', denial));
     files.set('run.json', JSON.stringify({ ...runRecord(), files: { before: rules.files, after: rules.files } }));
     expect(evaluateRun(seal(files), fixture, rules).reasons).toEqual([
       { code: 'sync', detail: 'provenance behind ecr:image_layers: ["recorded"], expected ["emulator-gap"]' },
     ]);
+  });
+
+  it('every answer behind the declared failure counts, not only the first', () => {
+    const denial = stored('recorded', 'ecr', 'GetDownloadUrlForLayer', 403, { Error: { Code: 'AccessDenied', Message: 'no' } }, { layer: 2 });
+    const fixture = fixtureText([...Object.values(ENTRIES), denial]);
+    const rules = protocol(fixture);
+    rules.expected = { ...rules.expected, calls: { ...rules.expected.calls, paths: { 'ec2:DescribeRegions': 1, 'ecr:GetDownloadUrlForLayer': 2 } } };
+    const files = changed('calls/2.jsonl', (t) => t + call('paths', denial));
+    files.set('run.json', JSON.stringify({ ...runRecord(), files: { before: rules.files, after: rules.files } }));
+    expect(codes(seal(files), fixture, rules)).toEqual(['sync']);
   });
 
   it('reads the cause from the last line only', () => {
@@ -126,6 +140,8 @@ describe('failed synchronisations', () => {
     for (const [field, value] of [['state', 'failed'], ['progress', 99], ['graph_data_ready', false]] as const) {
       expect(codes(graph((row) => { row[field] = value; }))).toEqual(['scan']);
     }
+    const twice = changed('db/attack-paths-scans.json', (text) => JSON.stringify([...(JSON.parse(text) as Json[]), { state: 'completed', progress: 100, graph_data_ready: true }]));
+    expect(codes(twice)).toEqual(['scan']);
     for (const scans of ['[]', '[{"state":"failed"}]', '[{"state":"completed"},{"state":"completed"}]']) {
       expect(codes(changed('db/scans.json', () => scans))).toEqual(['scan']);
     }
@@ -138,6 +154,62 @@ describe('failed synchronisations', () => {
     for (const names of [['scan'], ['scan', 'scan', 'paths'], ['scan', 'paths', 'other']]) {
       expect(codes(changed('db/tasks.json', () => JSON.stringify(names.map((name) => ({ name, status: 'SUCCESS' })))))).toEqual(['task']);
     }
+  });
+});
+
+describe('results', () => {
+  const results = (edit: (answers: Record<string, Json>) => void): Files =>
+    changed('api/query-results.json', (text) => {
+      const answers = JSON.parse(text) as Record<string, Json>;
+      edit(answers);
+      return JSON.stringify(answers);
+    });
+  const attributes = (value: Json | undefined): Json =>
+    ((value?.['result'] as Json)['data'] as Json)['attributes'] as Json;
+
+  it.each<[string, (answers: Record<string, Json>) => void]>([
+    ['no query has a result', (a) => { a['q1'] = { status: 404, parameters: PARAMETERS, result: {} }; }],
+    ['200 without a body', (a) => { a['q1'] = { status: 200, parameters: PARAMETERS }; }],
+    ['200 without a graph', (a) => { a['q1'] = { status: 200, parameters: PARAMETERS, result: { data: null } }; }],
+    ['a result where none is expected', (a) => { a['q2'] = answer([], [], {}); }],
+    ['an error', (a) => { a['q2'] = { status: 400, parameters: {}, result: {} }; }],
+    ['an error with the expected graph', (a) => { (a['q1'] as Json)['status'] = 500; }],
+    ['a truncated result', (a) => { attributes(a['q1'])['truncated'] = true; }],
+    ['a result that does not say whether it is truncated', (a) => { delete attributes(a['q1'])['truncated']; }],
+    ['more nodes than were returned', (a) => { attributes(a['q1'])['total_nodes'] = 3; }],
+    ['fewer nodes', (a) => { a['q1'] = answer(NODES.slice(1), [{}], PARAMETERS); }],
+    ['fewer relationships', (a) => { a['q1'] = answer(NODES, [], PARAMETERS); }],
+    ['the second address of the fixture', (a) => { (a['q1'] as Json)['parameters'] = { ...PARAMETERS, ip: '192.0.2.7' }; }],
+    ['no address found', (a) => { (a['q1'] as Json)['parameters'] = { ...PARAMETERS, ip: '0.0.0.0' }; }],
+    ['another tag', (a) => { (a['q1'] as Json)['parameters'] = { ...PARAMETERS, tag_key: 'x' }; }],
+    ['a missing parameter', (a) => { (a['q1'] as Json)['parameters'] = { ip: PARAMETERS.ip }; }],
+    ['a parameter the query does not define', (a) => { (a['q2'] as Json)['parameters'] = PARAMETERS; }],
+  ])('%s is INVALID', (_name, edit) => {
+    expect(codes(results(edit))).toEqual(['results']);
+  });
+
+  it.each<[string, unknown]>([
+    ['empty', {}],
+    ['without a result', { AWSRole: { status: 404, result: {} } }],
+    ['with fewer nodes', { AWSRole: answer(NODES.slice(1)) }],
+    ['with another kind', { AWSRole: answer(NODES), S3Bucket: answer([]) }],
+  ])('an inventory %s is INVALID', (_name, inventory) => {
+    expect(codes(changed('api/inventory.json', () => JSON.stringify(inventory)))).toEqual(['results']);
+  });
+
+  it('the number of findings of each check and status counts', () => {
+    expect(codes(changed('db/findings.txt', () => 'check|PASS|a\n'))).toEqual(['results']);
+    expect(codes(changed('db/findings.txt', (t) => t.replace('FAIL', 'PASS')))).toEqual(['results']);
+    expect(codes(changed('db/findings.txt', (t) => t.replace('check|FAIL', 'other|FAIL')))).toEqual(['results']);
+    expect(codes(changed('db/findings.txt', (t) => `${t}check|PASS|c\n`))).toEqual(['results']);
+    expect(codes(changed('db/findings.txt', (t) => `${t}other|PASS|a\n`))).toEqual(['results']);
+    expect(evaluateRun(changed('db/findings.txt', () => ''), fixtureText(), protocol()).reasons).toContainEqual({ code: 'incomplete', detail: 'db/findings.txt is missing or empty' });
+  });
+
+  it('an expected result of a query that no longer exists is missed', () => {
+    const rules = protocol();
+    rules.expected = { ...rules.expected, queries: { ...rules.expected.queries, q9: { nodes: 1, relationships: 0 } } };
+    expect(codes(validRun(), fixtureText(), rules)).toEqual(['results']);
   });
 });
 
@@ -154,9 +226,9 @@ describe('identity of the run', () => {
   });
 
   it('the query set is part of the protocol, and every query has a result', () => {
-    expect(codes(changed('api/queries.json', (t) => t.replace('"q1"', '"q3"')))).toEqual(expect.arrayContaining(['protocol', 'incomplete']));
-    expect(codes(changed('api/query-results.json', (t) => t.replace('404', '500')))).toEqual(['incomplete']);
-    expect(codes(changed('api/query-results.json', () => '{"q1":{"status":200}}'))).toEqual(['incomplete']);
+    expect(codes(changed('api/queries.json', (t) => t.replace('"q1"', '"q3"')))).toEqual(['protocol', 'incomplete', 'results']);
+    expect(codes(changed('api/query-results.json', (t) => t.replace(/,"q2".*$/, '}')))).toEqual(['incomplete']);
+    expect(codes(changed('api/query-results.json', (t) => t.replace('{"q1"', '{"q0":{"status":404},"q1"')))).toEqual(['incomplete']);
   });
 
   it('the gate and the run used the same fixture', () => {
@@ -212,6 +284,15 @@ describe('isolation and containers', () => {
     }
   });
 
+  it('the rules hold for every container', () => {
+    const socket = { type: 'bind', target: '/etc', writable: false };
+    for (const name of Object.keys(protocol().images)) {
+      const own = name === 'api' || name === 'worker' ? mounts : [];
+      expect(codes(withRunField(['containers', name, 'mounts'], [...own, socket])), name).toEqual(['container']);
+    }
+    for (const name of ['api', 'worker']) expect(codes(withRunField(['containers', name, 'mounts'], mounts.slice(1))), name).toEqual(['container']);
+  });
+
   it('exactly the declared containers', () => {
     expect(codes(withRunField(['containers', 'worker'], undefined))).toEqual(['container']);
     expect(codes(withRunField(['containers', 'moto'], (runRecord()['containers'] as Json)['api']))).toEqual(['container']);
@@ -234,6 +315,10 @@ describe('completeness', () => {
       expect(codes(files)).toContain('incomplete');
     }));
     expect(codes(validRun().set('extra.txt', 'x'))).toEqual(['incomplete']);
+    // One character near the end of a digest.
+    const sums = validRun();
+    sums.set('SHA256SUMS', (sums.get('SHA256SUMS') ?? '').replace(/([0-9a-f])( {2}api\/inventory)/, (_all, digit: string, rest: string) => (digit === '0' ? '1' : '0') + rest));
+    expect(codes(sums)).toEqual(['incomplete']);
   });
 
   it('a required output that is absent from a sealed run is noticed', () => {
@@ -246,43 +331,75 @@ describe('completeness', () => {
 });
 
 describe('evidence of a scenario', () => {
-  const { entries } = readFixture(fixtureText());
-  const calls = readCalls(validRun(), () => { throw new Error('unexpected'); });
-  const status = (...evidence: EvidenceProfile['evidence']) => evaluateScenario({ id: 's', evidence }, calls, entries).status;
+  type Evidence = EvidenceProfile['evidence'][number];
+  const evaluate = (files: Files, ...evidence: Evidence[]) => evaluateScenario({ id: 's', evidence }, files, fixtureText(), protocol());
+  const status = (...evidence: Evidence[]) => evaluate(validRun(), ...evidence).status;
+  const roles: Evidence = { task: 'scan', service: 'iam', operation: 'ListRoles', expect: ['ok'] };
+  const denied: Evidence = { task: 'scan', service: 'iam', operation: 'GetRole', expect: ['access-denied'] };
+  const layers: Evidence = { task: 'paths', service: 'ecr', operation: 'GetDownloadUrlForLayer', expect: ['error'] };
 
-  it('is EVALUABLE when it was collected as declared', () => {
-    expect(status({ service: 'iam', operation: 'ListRoles', expect: ['ok'] })).toBe('EVALUABLE');
+  it('is EVALUABLE when it was collected as declared, and names what was collected', () => {
+    expect(evaluate(validRun(), roles, layers)).toEqual({
+      id: 's', status: 'EVALUABLE', reasons: [],
+      evidence: [
+        { task: 'scan', service: 'iam', operation: 'ListRoles', states: ['ok'], provenance: ['recorded'] },
+        { task: 'paths', service: 'ecr', operation: 'GetDownloadUrlForLayer', states: ['error'], provenance: ['emulator-gap'] },
+      ],
+    });
   });
 
-  it('is NOT-EVALUABLE with an undeclared gap', () => {
-    expect(status({ service: 'ecr', operation: 'GetDownloadUrlForLayer', expect: ['ok'] })).toBe('NOT-EVALUABLE');
+  it('says when the evidence was written by hand', () => {
+    const { roles: entry } = ENTRIES;
+    const written = { ...entry, provenance: 'hand-authored', rationale: 'because' };
+    const fixture = fixtureText(Object.values(ENTRIES).map((e) => (e === entry ? written : e)));
+    const rules = protocol(fixture);
+    const files = changed('calls/1.jsonl', (t) => t.replace(call('scan', entry), call('scan', written)));
+    files.set('run.json', JSON.stringify({ ...runRecord(), files: { before: rules.files, after: rules.files } }));
+    expect(evaluateScenario({ id: 's', evidence: [roles] }, seal(files), fixture, rules)).toMatchObject({ status: 'EVALUABLE', evidence: [{ provenance: ['hand-authored'] }] });
   });
 
-  it('a gap never counts as a denied collection, although its transport is AccessDenied', () => {
-    expect(status({ service: 'ecr', operation: 'GetDownloadUrlForLayer', expect: ['access-denied'] })).toBe('NOT-EVALUABLE');
-    expect(status({ service: 'iam', operation: 'GetRole', expect: ['access-denied'] })).toBe('EVALUABLE');
-    expect(status({ service: 'iam', operation: 'GetRole', expect: ['error'] })).toBe('NOT-EVALUABLE');
+  it('what one task collected is not evidence of another', () => {
+    expect(status({ ...roles, task: 'paths' })).toBe('NOT-EVALUABLE');
+    expect(status({ ...layers, task: 'scan' })).toBe('NOT-EVALUABLE');
   });
 
-  it('a deliberate omission is EVALUABLE when it happened and NOT-EVALUABLE when it did not', () => {
-    expect(status({ service: 'ecr', operation: 'GetDownloadUrlForLayer', expect: ['error'] })).toBe('EVALUABLE');
-    expect(status({ service: 'iam', operation: 'ListRoles', expect: ['error'] })).toBe('NOT-EVALUABLE');
-    expect(status({ service: 'iam', operation: 'ListRoles', expect: ['ok', 'error'] })).toBe('NOT-EVALUABLE');
+  it('a gap is neither an answer nor a denied collection, although its transport is AccessDenied', () => {
+    expect(status({ ...layers, expect: ['ok'] })).toBe('NOT-EVALUABLE');
+    expect(status({ ...layers, expect: ['access-denied'] })).toBe('NOT-EVALUABLE');
+    expect(status(denied)).toBe('EVALUABLE');
+    expect(status({ ...denied, expect: ['error'] })).toBe('NOT-EVALUABLE');
+  });
+
+  it('every declared state must occur, and no other', () => {
+    expect(status({ ...roles, expect: ['error'] })).toBe('NOT-EVALUABLE');
+    expect(status({ ...roles, expect: ['ok', 'error'] })).toBe('NOT-EVALUABLE');
+    expect(status({ ...layers, expect: ['ok', 'error'] })).toBe('NOT-EVALUABLE');
+    expect(status({ ...roles, expect: [] })).toBe('NOT-EVALUABLE');
+  });
+
+  it('one refused page among good ones is a state too', () => {
+    const refused = stored('recorded', 'iam', 'ListRoles', 403, { Error: { Code: 'AccessDenied', Message: 'no' } }, { Marker: '2' });
+    const fixture = fixtureText([...Object.values(ENTRIES), refused]);
+    const rules = protocol(fixture);
+    rules.expected = { ...rules.expected, calls: { ...rules.expected.calls, scan: { ...rules.expected.calls['scan'], 'iam:ListRoles': 2 } } };
+    const files = changed('calls/1.jsonl', (t) => t + call('scan', refused));
+    files.set('run.json', JSON.stringify({ ...runRecord(), files: { before: rules.files, after: rules.files } }));
+    seal(files);
+    const evaluated = (...expected: Evidence['expect']) => evaluateScenario({ id: 's', evidence: [{ ...roles, expect: expected }] }, files, fixture, rules);
+    expect(evaluated('ok')).toMatchObject({ status: 'NOT-EVALUABLE', reasons: ['scan: iam:ListRoles: access-denied, declared ok'] });
+    expect(evaluated('ok', 'access-denied').status).toBe('EVALUABLE');
   });
 
   it('evidence that was never requested, and an empty profile, show nothing', () => {
-    expect(status({ service: 'iam', operation: 'ListUsers', expect: ['ok'] })).toBe('NOT-EVALUABLE');
+    expect(evaluate(validRun(), { ...roles, operation: 'ListUsers' }).reasons).toContain('scan: iam:ListUsers was never requested');
     expect(status()).toBe('NOT-EVALUABLE');
   });
 
-  it('an unmapped call is NOT-EVALUABLE whatever the profile declares', () => {
-    const unmapped = [{ task: 'scan', service: 'iam', operation: 'ListRoles', outcome: 'unmapped', provenance: null, sha256: null }];
-    const profile: EvidenceProfile = { id: 's', evidence: [{ service: 'iam', operation: 'ListRoles', expect: ['ok', 'error', 'not-found', 'access-denied'] }] };
-    expect(evaluateScenario(profile, unmapped, entries).status).toBe('NOT-EVALUABLE');
-    // Beside a declared gap of the same operation it would otherwise pass for one.
-    const beside = calls.filter((c) => c.service === 'ecr').flatMap((c) => [c, { ...c, outcome: 'unmapped', provenance: null, sha256: null }]);
-    const gap: EvidenceProfile = { id: 's', evidence: [{ service: 'ecr', operation: 'GetDownloadUrlForLayer', expect: ['error'] }] };
-    expect(evaluateScenario(gap, beside, entries).status).toBe('NOT-EVALUABLE');
+  it('an INVALID run has no evaluable scenario, whatever was collected', () => {
+    const files = changed('db/scans.json', () => '[{"state":"failed"}]');
+    expect(evaluate(files, roles)).toMatchObject({ status: 'NOT-EVALUABLE', reasons: ['the run is INVALID'] });
+    const unmapped = changed('calls/2.jsonl', (t) => t.replace('"answered"', '"unmapped"').replace(/"provenance":"[^"]*","sha256":"[^"]*"/, '"key":"k"'));
+    expect(evaluate(unmapped, { task: 'paths', service: 'ec2', operation: 'DescribeRegions', expect: ['ok'] }).status).toBe('NOT-EVALUABLE');
   });
 });
 

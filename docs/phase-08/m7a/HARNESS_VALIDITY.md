@@ -34,13 +34,31 @@ result at all.
 | `call-log` | the log is missing, empty, cut or unreadable; an answer is not in the fixture |
 | `hook-error` | the hook failed or could not be installed |
 | `unmapped` | one call, in any task, had no stored answer |
-| `call-count` | a task made more or fewer calls than declared |
+| `call-count` | a task called an operation more or fewer times than declared |
 | `task`, `scan` | a task or scan is missing, repeated or not successful |
 | `sync` | the failed synchronisations are not exactly the declared ones, for the declared cause |
+| `results` | the findings, the query results, their parameters or the inventory do not have the expected size |
 
-The expected values are in `protocol.v0.1.json`. They were taken from an earlier
-experiment, before the first run of this harness, and are not changed to match
-a result.
+The pins are in `protocol.v0.1.json`, the expected calls and results in
+`expected.v0.1.json`. They were taken from an earlier experiment, before the
+first run of this harness, and are not changed to match a result.
+
+## Expected results
+
+Prowler can also return empty or partial results without an error. The gate
+therefore requires:
+
+- the expected number of findings for each check and status, 2944 in all;
+- for each of the 20 queries with a result, the expected number of nodes and
+  relationships, and HTTP 404, which here means "no result", for the other 82;
+- the expected number of nodes of each of the 11 inventory kinds;
+- a graph that says it is not truncated and holds as many nodes as it declares;
+- the declared query parameters. The address is computed from the fixture: the
+  first public address, in order, among the stored instances.
+
+These are sizes. The gate does not compare the properties of a node or the
+resource of a finding with an expected value; the comparison of two runs does
+compare them with each other.
 
 One synchronisation is declared as failed, `ecr:image_layers`: it needs an
 operation the emulator lacks. The gate checks the exception, the error code, the
@@ -86,6 +104,17 @@ a repeatable way. It is not an AWS decision, and it never counts as a denied
 collection. The fixture has one override: `ec2:DescribeRegions` answers with
 `us-east-1` only. One answer is hand-authored, the list of RDS engine versions: it is
 the recorded list without one entry, and the account has no database instance.
+It keeps the HTTP headers of the original, so its `content-length` is that of the
+longer list.
+
+## Evidence of a scenario
+
+A profile lists the operations a scenario depends on. For each it names the task
+that must have asked, because the scan and the graph collect separately, and the
+acquisition states that must occur: all of them, and no other. A deliberate
+omission is declared by its state. The scenario is `EVALUABLE` only in a `VALID`
+run. The report gives the states and the provenance of each piece of evidence,
+because a hand-authored answer is `ok` too.
 
 ## Comparing two runs
 
@@ -97,6 +126,9 @@ the number of relationships.
 
 Some checks print an age in days, so results change with the date although the
 inputs do not. Two runs of different UTC days are `NOT-COMPARABLE`.
+
+So are two runs of which one is `INVALID`: two empty or equally broken runs are
+equal, and say nothing. The gate holds both to one protocol and one fixture.
 
 The inventory lists at most 200 nodes of each kind. Only the findings exceed it in
 the graph; all of them are compared from the database, by check, status and

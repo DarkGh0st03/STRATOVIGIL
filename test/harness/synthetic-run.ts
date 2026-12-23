@@ -5,6 +5,7 @@ import { type Protocol, RUN_SCHEMA } from '../../tools/harness/gate.mjs';
 import { sha256, stableJson } from '../../tools/harness/lib.mjs';
 
 export type Files = Map<string, string>;
+export type Json = Record<string, unknown>;
 export interface Stored {
   provenance: string;
   service: string;
@@ -29,6 +30,9 @@ export function stored(provenance: string, service: string, operation: string, s
 }
 
 export const ENTRIES = {
+  instances: stored('recorded', 'ec2', 'DescribeInstances', 200, {
+    Reservations: [{ Instances: [{ PublicIpAddress: '192.0.2.7' }, {}] }, { Instances: [{ PublicIpAddress: '192.0.2.1' }] }],
+  }),
   regions: stored('override', 'ec2', 'DescribeRegions', 200, { Regions: [] }),
   roles: stored('recorded', 'iam', 'ListRoles', 200, { Roles: [] }),
   denied: stored('recorded', 'iam', 'GetRole', 403, { Error: { Code: 'AccessDenied', Message: 'no' } }),
@@ -52,20 +56,43 @@ export const FAILURE = [
   '',
 ].join('\n');
 
-const QUERIES = [{ id: 'q1' }, { id: 'q2' }];
+const query = (id: string, ...names: string[]): object => ({ id, attributes: { parameters: names.map((name) => ({ name })) } });
+const QUERIES = [query('q1', 'ip', 'tag_key'), query('q2')];
+
+/** An answer of the API with a graph. */
+export const answer = (nodes: readonly object[], relationships: readonly object[] = [], parameters?: object): Json => ({
+  status: 200,
+  ...(parameters === undefined ? {} : { parameters }),
+  result: { data: { attributes: { nodes, relationships, total_nodes: nodes.length, truncated: false } } },
+});
+export const NODES = [
+  { id: '1', labels: ['AWSRole'], properties: { arn: 'arn:role/r' } },
+  { id: '2', labels: ['AWSRole'], properties: { arn: 'arn:role/s' } },
+];
+const EDGES = [{ id: '9', label: 'TRUSTS', source: '1', target: '2' }];
+export const PARAMETERS = { ip: '192.0.2.1', tag_key: 'k' };
 
 export const protocol = (fixture = fixtureText()): Protocol => ({
-  images: { api: 'api@sha256:1', worker: 'api@sha256:1', permissions: 'box@sha256:2' },
+  images: { api: 'api@sha256:1', worker: 'api@sha256:1', neo4j: 'graph@sha256:3', postgres: 'sql@sha256:4', valkey: 'cache@sha256:5', permissions: 'box@sha256:2' },
   apoc: { sha256: PLUGIN, path: '', loadedPath: '', sourceImage: '' },
   versions: { prowler: '1', botocore: '2' },
   files: { 'compose.yml': 'c', overrides: 'o', fixture: sha256(fixture) },
   queries: { count: 2, sha256: sha256(stableJson(QUERIES)) },
-  calls: { scan: 4, paths: 2 },
   tasks: ['scan', 'paths'],
   failedSyncs: {
     'ecr:image_layers': { exception: 'botocore.exceptions.ClientError', code: 'AccessDenied', operation: 'GetDownloadUrlForLayer', provenance: 'emulator-gap' },
   },
   isolation: { reachable: ['tcp:postgres:5432'], unreachable: ['dns:sts.amazonaws.com', 'host'] },
+  expected: {
+    calls: {
+      scan: { 'ec2:DescribeInstances': 1, 'iam:ListRoles': 1, 'iam:GetRole': 1, 's3:GetBucketPolicy': 1 },
+      paths: { 'ec2:DescribeRegions': 1, 'ecr:GetDownloadUrlForLayer': 1 },
+    },
+    findings: { 'check|PASS': 2, 'check|FAIL': 1 },
+    queries: { q1: { nodes: 2, relationships: 1 } },
+    inventory: { AWSRole: 2 },
+    parameters: { tag_key: 'k' },
+  },
 });
 
 const container = (name: string): object => ({
@@ -81,8 +108,6 @@ const container = (name: string): object => ({
         { type: 'volume', target: '/sv/data', writable: true },
       ],
 });
-
-export type Json = Record<string, unknown>;
 
 export function runRecord(): Json {
   const p = protocol();
@@ -105,17 +130,17 @@ export function seal(files: Files): Files {
 }
 
 export function validRun(): Files {
-  const { regions, roles, denied, absent, gap } = ENTRIES;
+  const { instances, regions, roles, denied, absent, gap } = ENTRIES;
   return seal(new Map([
     ['run.json', JSON.stringify(runRecord())],
-    ['calls/1.jsonl', call('scan', regions) + call('scan', roles) + call('scan', denied) + call('scan', absent)],
+    ['calls/1.jsonl', call('scan', instances) + call('scan', roles) + call('scan', denied) + call('scan', absent)],
     ['calls/2.jsonl', call('paths', regions) + call('paths', gap, { client: 'async' })],
     ['db/tasks.json', JSON.stringify([{ name: 'paths', status: 'SUCCESS' }, { name: 'scan', status: 'SUCCESS' }])],
     ['db/scans.json', JSON.stringify([{ state: 'completed' }])],
     ['db/attack-paths-scans.json', JSON.stringify([{ state: 'completed', progress: 100, graph_data_ready: true, ingestion_exceptions: { 'ecr:image_layers': FAILURE } }])],
-    ['db/findings.txt', 'check|PASS|uid\n'],
+    ['db/findings.txt', 'check|FAIL|a\ncheck|PASS|a\ncheck|PASS|b\n'],
     ['api/queries.json', JSON.stringify({ data: QUERIES })],
-    ['api/query-results.json', JSON.stringify({ q1: { status: 200, result: { data: null } }, q2: { status: 404, result: {} } })],
-    ['api/inventory.json', '{}'],
+    ['api/query-results.json', JSON.stringify({ q1: answer(NODES, EDGES, PARAMETERS), q2: { status: 404, parameters: {}, result: {} } })],
+    ['api/inventory.json', JSON.stringify({ AWSRole: answer(NODES) })],
   ]));
 }

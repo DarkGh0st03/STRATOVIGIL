@@ -38,12 +38,6 @@
     "fixture": "8e86e37cde8a4a670b84042c06b75b1c96ee50ad5026eadfd3e2b87e61994391"
   },
   "queries": { "count": 102, "sha256": "ac81486339a046e47396eba443014d1c9faab4cc3975b0fc8b617465a8b370c0" },
-  "calls": {
-    "provider-connection-check": 1,
-    "scan-perform": 1660,
-    "scan-report": 3,
-    "attack-paths-scan-perform": 162
-  },
   "tasks": [
     "attack-paths-scan-perform",
     "integration-check",

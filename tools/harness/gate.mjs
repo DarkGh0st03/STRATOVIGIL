@@ -22,7 +22,9 @@ import { array, lines, parseJson, record, sha256, stableJson } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const RUN_SCHEMA = 'stratovigil.harness-run/v0.1';
-export const GATE_SCHEMA = 'stratovigil.harness-gate/v0.1';
+/** The committed fixture. */
+export const FIXTURE = path.join(here, 'fixture', 'replay.v0.1.jsonl');
+export const GATE_SCHEMA = 'stratovigil.harness-gate/v0.2';
 
 /**
  * @typedef {object} Protocol
@@ -31,10 +33,18 @@ export const GATE_SCHEMA = 'stratovigil.harness-gate/v0.1';
  * @property {Record<string, string>} versions
  * @property {Record<string, string>} files
  * @property {{ count: number, sha256: string }} queries
- * @property {Record<string, number>} calls
  * @property {string[]} tasks
  * @property {Record<string, { exception: string, code: string, operation: string, provenance: string }>} failedSyncs
  * @property {{ reachable: string[], unreachable: string[] }} isolation
+ * @property {Expected} expected
+ */
+/**
+ * @typedef {object} Expected
+ * @property {Record<string, Record<string, number>>} calls     Task, then "service:operation".
+ * @property {Record<string, number>} findings                 "check|status".
+ * @property {Record<string, { nodes: number, relationships: number }>} queries  Those with a result.
+ * @property {Record<string, number>} inventory                Nodes of each kind.
+ * @property {Record<string, string>} parameters               Query parameters, without the address.
  */
 /** @typedef {{ code: string, detail: string }} Reason */
 /**
@@ -55,7 +65,8 @@ const READ_ONLY = ['/sv/container', '/sv/fixture.jsonl', '/sv/overrides.jsonl'];
 
 /** @returns {Protocol} */
 export function readProtocol() {
-  return /** @type {Protocol} */ (parseJson(readFileSync(path.join(here, 'protocol.v0.1.json'), 'utf8')));
+  const read = (/** @type {string} */ name) => record(parseJson(readFileSync(path.join(here, name), 'utf8')));
+  return /** @type {Protocol} */ ({ ...read('protocol.v0.1.json'), expected: read('expected.v0.1.json') });
 }
 
 /** @param {unknown} value */
@@ -164,9 +175,13 @@ export function evaluateRun(files, fixtureText, protocol) {
   /** @type {Record<string, number>} */
   const perTask = {};
   /** @type {Record<string, number>} */
+  const perOperation = {};
+  /** @type {Record<string, number>} */
   const perProvenance = {};
   for (const call of calls) {
     perTask[call.task] = (perTask[call.task] ?? 0) + 1;
+    const operation = `${call.task} ${call.service}:${call.operation}`;
+    perOperation[operation] = (perOperation[operation] ?? 0) + 1;
     if (call.outcome === 'unmapped') {
       fail('unmapped', `${call.task}: ${call.service}:${call.operation}`);
       continue;
@@ -178,7 +193,10 @@ export function evaluateRun(files, fixtureText, protocol) {
       perProvenance[provenance] = (perProvenance[provenance] ?? 0) + 1;
     }
   }
-  same('call-count', 'calls per task', perTask, protocol.calls);
+  // Totals would hide a missing call behind a repeated one.
+  sameCounts('call-count', 'calls', perOperation, Object.fromEntries(
+    Object.entries(protocol.expected.calls).flatMap(([task, operations]) => Object.entries(operations).map(([name, n]) => [`${task} ${name}`, n])),
+  ), fail);
 
   // States, from the database: the API does not expose the failures.
   const tasks = array(json('db/tasks.json')).map(record);
@@ -204,14 +222,8 @@ export function evaluateRun(files, fixtureText, protocol) {
   const queries = array(record(json('api/queries.json'))['data']);
   same('protocol', 'query set', { count: queries.length, sha256: sha256(stableJson(queries)) }, protocol.queries);
   const results = record(json('api/query-results.json'));
-  same('incomplete', 'query results', Object.keys(results).sort(), queries.map((q) => String(record(q)['id'])).sort());
-  for (const [id, result] of Object.entries(results)) {
-    // 404 is how this API says that a query has no result.
-    const status = record(result)['status'];
-    if (status !== 200 && status !== 404) fail('incomplete', `query ${id}: HTTP ${show(status)}`);
-  }
-  json('api/inventory.json');
-  if ((files.get('db/findings.txt') ?? '') === '') fail('incomplete', 'db/findings.txt is missing or empty');
+  checkResults({ queries, results, inventory: record(json('api/inventory.json')), findings: files.get('db/findings.txt') ?? '' },
+    { ...protocol.expected.parameters, ip: publicAddress(fixture.entries) }, protocol.expected, fail);
 
   return {
     schema: GATE_SCHEMA,
@@ -220,6 +232,84 @@ export function evaluateRun(files, fixtureText, protocol) {
     calls: perTask,
     provenance: perProvenance,
   };
+}
+
+/**
+ * Compares counts name by name, so that the reason says which one differs.
+ * @param {string} code @param {string} what @param {Record<string, number>} observed @param {Record<string, number>} expected
+ * @param {(code: string, detail: string) => void} fail
+ */
+function sameCounts(code, what, observed, expected, fail) {
+  for (const name of [...new Set([...Object.keys(observed), ...Object.keys(expected)])].sort()) {
+    const [n, m] = [observed[name] ?? 0, expected[name] ?? 0];
+    if (n !== m) fail(code, `${what}, ${name}: ${String(n)}, expected ${String(m)}`);
+  }
+}
+
+/** The address the driver asks about: the first public one of the stored instances. @param {import('./fixture.mjs').Entry[]} entries */
+function publicAddress(entries) {
+  const addresses = entries
+    .filter((entry) => entry.service === 'ec2' && entry.operation === 'DescribeInstances')
+    .flatMap((entry) => array(record(record(parseJson(entry.body))['response'])['Reservations']))
+    .flatMap((reservation) => array(record(reservation)['Instances']))
+    .map((instance) => record(instance)['PublicIpAddress'])
+    .filter((address) => typeof address === 'string');
+  return addresses.sort()[0] ?? 'none';
+}
+
+/**
+ * Nodes and relationships of one API answer, or null when it holds no complete graph.
+ * @param {unknown} answer
+ */
+function graphSize(answer) {
+  const graph = record(record(record(record(answer)['result'])['data'])['attributes']);
+  const { nodes, relationships } = graph;
+  if (record(answer)['status'] !== 200 || !Array.isArray(nodes) || !Array.isArray(relationships)) return null;
+  if (graph['truncated'] !== false || graph['total_nodes'] !== nodes.length) return null;
+  return { nodes: nodes.length, relationships: relationships.length };
+}
+
+/**
+ * Prowler gives empty or partial results without an error, so their size is
+ * compared with what is expected. Their content is not: compare.mjs does that
+ * between two runs.
+ * @param {{ queries: unknown[], results: Record<string, unknown>, inventory: Record<string, unknown>, findings: string }} observed
+ * @param {Record<string, string>} parameters @param {Expected} expected
+ * @param {(code: string, detail: string) => void} fail
+ */
+function checkResults({ queries, results, inventory, findings }, parameters, expected, fail) {
+  const defined = new Map(queries.map(record).map((query) => [String(query['id']), query]));
+  for (const id of new Set([...defined.keys(), ...Object.keys(results)])) {
+    const answer = record(results[id]);
+    if (!defined.has(id) || !(id in results)) {
+      fail('incomplete', `query ${id} has no ${defined.has(id) ? 'result' : 'definition'}`);
+      continue;
+    }
+    // 404 is how this API says that a query has no result.
+    const wanted = expected.queries[id];
+    const size = graphSize(answer);
+    if (wanted === undefined ? answer['status'] !== 404 : stableJson(size) !== stableJson(wanted)) {
+      fail('results', `query ${id}: HTTP ${show(answer['status'])}, ${show(size)}, expected ${show(wanted ?? 'HTTP 404')}`);
+    }
+    const names = array(record(record(defined.get(id))['attributes'])['parameters']).map((parameter) => String(record(parameter)['name']));
+    const used = Object.fromEntries(names.map((name) => [name, parameters[name] ?? 'undeclared']));
+    if (stableJson(answer['parameters'] ?? null) !== stableJson(used)) fail('results', `query ${id}: parameters ${show(answer['parameters'])}, expected ${show(used)}`);
+  }
+  for (const id of Object.keys(expected.queries)) if (!defined.has(id)) fail('results', `query ${id}, which has a result, is not defined`);
+
+  for (const kind of new Set([...Object.keys(inventory), ...Object.keys(expected.inventory)])) {
+    const nodes = graphSize(inventory[kind])?.nodes ?? null;
+    if (nodes !== (expected.inventory[kind] ?? 'undeclared')) fail('results', `inventory of ${kind}: ${show(nodes)}, expected ${show(expected.inventory[kind])}`);
+  }
+
+  if (findings === '') fail('incomplete', 'db/findings.txt is missing or empty');
+  /** @type {Record<string, number>} */
+  const perStatus = {};
+  for (const line of lines(findings)) {
+    const name = line.split('|').slice(0, 2).join('|');
+    perStatus[name] = (perStatus[name] ?? 0) + 1;
+  }
+  sameCounts('results', 'findings', perStatus, expected.findings, fail);
 }
 
 /** SHA256SUMS is written last, so a run that was interrupted has none. @param {RunFiles} files @param {(code: string, detail: string) => void} fail */
@@ -280,38 +370,40 @@ function checkIsolation(run, protocol, fail, same) {
 /**
  * @typedef {object} EvidenceProfile
  * @property {string} id
- * @property {{ service: string, operation: string, expect: ('ok' | 'access-denied' | 'not-found' | 'error')[] }[]} evidence
- *   The operations the scenario depends on, and every acquisition state they
- *   may have. A deliberate omission is declared by expecting its state.
+ * @property {{ task: string, service: string, operation: string, expect: import('./fixture.mjs').Acquisition[] }[]} evidence
+ *   The operations the scenario depends on, the task that must have asked them
+ *   (the scan and the graph collect separately), and the acquisition states
+ *   that must occur: all of them and no other. A deliberate omission is
+ *   declared by its state.
  */
+/** @typedef {{ task: string, service: string, operation: string, states: string[], provenance: string[] }} CollectedEvidence */
 
 /**
  * Whether the evidence a scenario depends on was collected as declared. The
- * profile is written without looking at any expected outcome.
- * @param {EvidenceProfile} profile @param {Call[]} calls @param {import('./fixture.mjs').Entry[]} entries
- * @returns {{ id: string, status: 'EVALUABLE' | 'NOT-EVALUABLE', reasons: string[] }}
+ * profile is written without looking at any expected outcome. The report names
+ * the provenance of the evidence, because a hand-written answer is `ok` too.
+ * @param {EvidenceProfile} profile @param {RunFiles} files @param {string} fixtureText @param {Protocol} protocol
+ * @returns {{ id: string, status: 'EVALUABLE' | 'NOT-EVALUABLE', reasons: string[], evidence: CollectedEvidence[] }}
  */
-export function evaluateScenario(profile, calls, entries) {
+export function evaluateScenario(profile, files, fixtureText, protocol) {
   /** @type {string[]} */
   const reasons = [];
+  if (evaluateRun(files, fixtureText, protocol).status !== 'VALID') reasons.push('the run is INVALID');
   if (profile.evidence.length === 0) reasons.push('the profile declares no evidence');
-  const acquisition = new Map(entries.map((e) => [`${e.service}:${e.operation}:${e.sha256}`, e.acquisition]));
-  for (const { service, operation, expect } of profile.evidence) {
-    const name = `${service}:${operation}`;
-    const observed = new Set(
-      calls
-        .filter((c) => c.service === service && c.operation === operation)
-        .map((c) => acquisition.get(`${name}:${c.sha256 ?? ''}`) ?? 'unmapped'),
-    );
-    if (observed.size === 0) reasons.push(`${name} was never requested`);
-    for (const state of observed) {
-      if (state === 'unmapped' || !expect.includes(state)) reasons.push(`${name}: ${state}, declared ${expect.join(' or ')}`);
-    }
-    for (const state of expect) {
-      if (state !== 'ok' && !observed.has(state)) reasons.push(`${name}: the declared state ${state} did not occur`);
-    }
-  }
-  return { id: profile.id, status: reasons.length === 0 ? 'EVALUABLE' : 'NOT-EVALUABLE', reasons };
+  const entries = new Map(readFixture(fixtureText).entries.map((e) => [`${e.service}:${e.operation}:${e.sha256}`, e]));
+  const calls = readCalls(files, () => undefined);
+  const evidence = profile.evidence.map(({ task, service, operation, expect }) => {
+    const name = `${task}: ${service}:${operation}`;
+    const asked = calls.filter((c) => c.task === task && c.service === service && c.operation === operation);
+    const answers = asked.map((c) => entries.get(`${service}:${operation}:${c.sha256 ?? ''}`));
+    const states = [...new Set(answers.map((e) => e?.acquisition ?? 'unmapped'))].sort();
+    if (asked.length === 0) reasons.push(`${name} was never requested`);
+    if (expect.length === 0) reasons.push(`${name}: no state is declared`);
+    for (const state of states) if (state === 'unmapped' || !expect.includes(state)) reasons.push(`${name}: ${state}, declared ${expect.join(' and ')}`);
+    for (const state of expect) if (!states.includes(state)) reasons.push(`${name}: the declared state ${state} did not occur`);
+    return { task, service, operation, states, provenance: [...new Set(answers.map((e) => e?.provenance ?? 'none'))].sort() };
+  });
+  return { id: profile.id, status: reasons.length === 0 ? 'EVALUABLE' : 'NOT-EVALUABLE', reasons, evidence };
 }
 
 /** @param {string} directory @returns {RunFiles} */
@@ -328,7 +420,7 @@ export function loadRun(directory) {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [directory, fixture = path.join(here, 'fixture', 'replay.v0.1.jsonl'), extra] = process.argv.slice(2);
+  const [directory, fixture = FIXTURE, extra] = process.argv.slice(2);
   if (directory === undefined || extra !== undefined) {
     process.stderr.write('usage: node tools/harness/gate.mjs <run directory> [fixture]\n');
     process.exit(2);
