@@ -280,7 +280,7 @@ const CLASSIFY = ['classify', '--workspace', '@workspace', '--run', '@ingest', '
 const markup = (files) => { HOSTILE.find((c) => c.name === MARKUP)?.change(files); };
 /** @type {readonly LaterCase[]} */
 export const LATER = [
-  { name: 'report: markup and controls in an HTML report', needs: 'report', change: markup, args: ['report', ...RUN, '--format', 'html', '--output', '@new'], exit: 0, writes: true, forbidden: /<script>canary/ },
+  { name: 'report: markup and controls in an HTML report', needs: '--format json|html', change: markup, args: ['report', ...RUN, '--format', 'html', '--output', '@new'], exit: 0, writes: true, forbidden: /<script>canary/ },
   { name: 'report: markup and controls in a JSON report', needs: 'report', change: markup, args: ['report', ...RUN, '--format', 'json', '--output', '@new'], exit: 0, writes: true },
   { name: 'explain: markup and controls in the text', needs: 'explain', change: markup, args: ['explain', ...RUN], exit: 0 },
   { name: 'classify: a request with a member given twice', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t.replace('"requestId":', '"requestId":"x","requestId":')); }, args: CLASSIFY, exit: 65 },

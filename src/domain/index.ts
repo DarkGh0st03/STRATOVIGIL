@@ -37,3 +37,4 @@ export * from './conditional-statement.js';
 export * from './path-binding.js';
 export * from './analysis-run.js';
 export * from './result-view.js';
+export * from './report.js';

@@ -18,7 +18,7 @@ export type ConfineResult =
   | { readonly ok: true; readonly path: string }
   | { readonly ok: false; readonly reason: 'path-escape' | 'missing' | 'not-regular-file'; readonly message: string };
 
-function isInside(root: string, candidate: string): boolean {
+export function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }

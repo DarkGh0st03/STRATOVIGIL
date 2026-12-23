@@ -1,6 +1,6 @@
 # Module `reporting`
 
-**Status (M0):** placeholder (no code).
+**Status (M5):** implemented: `document.ts` (the content of a report as plain blocks, from a view), `words.ts` (every fixed sentence), `json.ts` (canonical JSON), `text.ts` (text with every character that acts or cannot be seen written out). The static HTML form is not implemented. See `docs/phase-08/m5/REPORT_FORMATS.md`.
 
 **Responsibility:** JSON and static HTML report rendering from results and verification records; never recomputes labels (MC8a, ST06).
 

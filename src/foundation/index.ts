@@ -27,5 +27,6 @@ export {
   type JsonValue,
 } from './bounded-json.js';
 export { MAX_CANONICAL_DEPTH, canonicalBytes, canonicalize } from './jcs.js';
+export { visibleJson } from './visible-json.js';
 export { canonicalDigest, isSha256Hex, sha256Hex } from './digest.js';
 export { MAX_PATH_SEGMENTS, MAX_RELATIVE_PATH_LENGTH, checkRelativePath } from './relative-path.js';

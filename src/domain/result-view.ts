@@ -122,7 +122,8 @@ export const ViewTransition = z.strictObject({
   outcome: z.union([z.enum(['VALIDATED', 'REJECTED', 'CONDITIONAL', 'UNKNOWN']), z.null()]),
 });
 
-const Citation = z.strictObject({ source: z.string().max(64), section: z.string().max(512) });
+/** A documentation page and the part of it that states the rule. The address is text for a reader, never fetched. */
+const Citation = z.strictObject({ source: z.string().max(64), section: z.string().max(512), url: z.url({ protocol: /^https$/u }).max(512) });
 
 export const ViewRules = z.strictObject({
   /** The statements a conclusion rests on. None are listed for a decision that depends on the context. */

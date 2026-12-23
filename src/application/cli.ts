@@ -5,7 +5,8 @@
  * validation, independent verification, MC8a exposure). IAM group evidence
  * extension: `access-review` (read-only evidence summary). M4c: `classify`
  * and `verify-classification` (one supplied request). M5: `classify --output
- * run` publishes a run and `verify` takes it as well. Every other
+ * run` publishes a run and `verify` takes it as well; `report` and `explain`
+ * show a stored run. Every other
  * analysis command still fails explicitly instead of pretending to run (no
  * placeholder semantics).
  */
@@ -15,6 +16,7 @@ import type { ClassificationInputOptions } from './classification-inputs.js';
 import { classify } from './classify.js';
 import { ingest, type IngestOptions } from './ingest.js';
 import { inspect } from './inspect.js';
+import { explain, report as writeReport } from './report.js';
 import { validate, type CommandOutcome } from './validate.js';
 import { verifyClassification } from './verify-classification.js';
 import { verifyRun } from './verify-run.js';
@@ -56,6 +58,15 @@ const USAGE = [
   '  inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]',
   '              exposed label of a validate run (MC8a); a verification record',
   '              counts only when bound to this result and this build.',
+  '  report --workspace <dir> --run <validate-run-id or classify-run-id>',
+  '           [--verification <verify-run-id>] --format json --output <new file>',
+  '              report of a stored run in one new file outside the workspace. A',
+  '              verification counts only when its record is named and bound to',
+  '              this result and this build. Evaluates and verifies nothing.',
+  '  explain --workspace <dir> --run <validate-run-id or classify-run-id>',
+  '           [--verification <verify-run-id>] [--step <n>]',
+  '              the same report as text: what was concluded, step by step why,',
+  '              what is assumed and what is missing.',
   '  access-review --fixture <dir> --config <file> [--output summary|evidence]',
   '              read-only IAM group evidence review of a synthetic group bundle:',
   '              groups, members, policy attachments, documents, gaps and',
@@ -76,7 +87,7 @@ const USAGE = [
   'refused; 70 internal failure; 74 store failure; 76 a verification completed',
   'with status FAILED. No exit code says anything about risk.',
   '',
-  'Other analysis commands (report, gate, bench, score) are not implemented yet;',
+  'Other analysis commands (gate, bench, score) are not implemented yet;',
   'see docs/README.md for the current scope.',
 ];
 
@@ -147,7 +158,7 @@ function reportVerification(outcome: CommandOutcome, io: CliIo): number {
   return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
 }
 
-const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'verify-classification'];
+const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'verify-classification', 'report', 'explain'];
 
 /** Names a known command only: arguments may hold paths, or a secret pasted by mistake. */
 function unsupported(args: readonly string[], io: CliIo): number {
@@ -228,6 +239,21 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     const flags = parseFlags(rest, ['--workspace', '--run', '--verification'], ['--workspace', '--run']);
     if (flags === null) return unsupported(args, io);
     return report(await inspect({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null }), io);
+  }
+  if (command === 'report') {
+    const flags = parseFlags(rest, ['--workspace', '--run', '--verification', '--format', '--output'], ['--workspace', '--run', '--format', '--output']);
+    const format = flags?.get('--format');
+    if (flags === null || format !== 'json') return unsupported(args, io);
+    return report(await writeReport({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null, format, output: flags.get('--output') ?? '' }), io);
+  }
+  if (command === 'explain') {
+    const flags = parseFlags(rest, ['--workspace', '--run', '--verification', '--step'], ['--workspace', '--run']);
+    const step = flags?.get('--step') ?? null;
+    if (flags === null || (step !== null && !/^[1-9][0-9]{0,2}$/u.test(step))) return unsupported(args, io);
+    const outcome = await explain({ workspace: flags.get('--workspace') ?? '', run: flags.get('--run') ?? '', verification: flags.get('--verification') ?? null, step: step === null ? null : Number(step) });
+    if (outcome.kind !== 'text') return report(outcome, io);
+    io.out(outcome.text.trimEnd());
+    return EXIT_OK;
   }
   return unsupported(args, io);
 }

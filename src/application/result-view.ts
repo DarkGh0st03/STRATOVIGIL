@@ -55,7 +55,7 @@ import {
 } from '../domain/index.js';
 import { canonicalBytes, canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore } from '../ports/index.js';
-import { CATALOG_VERSION, REGISTRY, REGISTRY_VERSION, familyById } from '../transitions/index.js';
+import { CATALOG_VERSION, DOC_SOURCES, REGISTRY, REGISTRY_VERSION, familyById, type Citation } from '../transitions/index.js';
 import { CLASSIFICATION_EVALUATION_DEADLINE_MS, readAnalysisRun } from './analysis-run.js';
 import { buildIdentity, classificationBuildIdentity } from './build-info.js';
 import { bindClassificationRecord } from './classification-record-binding.js';
@@ -173,9 +173,10 @@ function assumptionsOf(used: readonly (readonly [assumptionId: string, use: stri
   return [...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([assumptionId, uses]) => ({ assumptionId, statement: say.get(assumptionId) ?? null, usedFor: [...uses].sort(), initialPossession: assumptionId === possession }));
 }
 
+const cited = (list: readonly Citation[]): View['rules']['catalog'][number]['citations'] => list.map(({ source, section }) => ({ source, section, url: DOC_SOURCES[source] }));
 /** The registry entries of the actions, with what they cite. */
 const registryOf = (actions: readonly string[]): View['rules']['registry'] =>
-  REGISTRY.filter((e) => actions.some((a) => e.actions.some((own) => `${e.service}:${own}`.toLowerCase() === a.toLowerCase()))).map((e) => ({ entryId: e.entryId, version: REGISTRY_VERSION, citations: e.citations.map(({ source, section }) => ({ source, section })) }));
+  REGISTRY.filter((e) => actions.some((a) => e.actions.some((own) => `${e.service}:${own}`.toLowerCase() === a.toLowerCase()))).map((e) => ({ entryId: e.entryId, version: REGISTRY_VERSION, citations: cited(e.citations) }));
 
 /** The view after its contract and its size were checked. */
 function finished(view: View): View {
@@ -338,7 +339,7 @@ async function pathView(p: ResultViewRequest): Promise<View> {
     rules: {
       decisive: decisive.map((a) => ({ stepId: null, policy: a.policyName ?? a.policyClass, policyClass: a.policyClass, documentSha256: documents.get(a.policyName ?? '') ?? null, statement: a.statementIndex, sid: a.statementId })),
       registry: registryOf([request.action]),
-      catalog: family === null ? [] : [{ familyId: family.familyId, version: CATALOG_VERSION, citations: family.citations.map(({ source, section }) => ({ source, section })) }],
+      catalog: family === null ? [] : [{ familyId: family.familyId, version: CATALOG_VERSION, citations: cited(family.citations) }],
     },
     coverage: { evidence, missing, policySources: (evaluation?.resolved.coverage ?? []).map((c) => ({ stepId: null, policyClass: c.policyClass, applicability: c.applicability, completeness: c.completeness })) },
     uncertainty,

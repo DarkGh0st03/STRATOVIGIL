@@ -98,6 +98,10 @@ stratovigil ingest --fixture <dir> --config <file> --workspace <dir> [--candidat
 stratovigil validate --workspace <dir> --run <ingest-run-id> --spec <file>
 stratovigil verify --workspace <dir> --run <validate-run-id or classify-run-id>
 stratovigil inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]
+stratovigil report --workspace <dir> --run <validate-run-id or classify-run-id> [--verification <verify-run-id>]
+            --format json --output <new file>
+stratovigil explain --workspace <dir> --run <validate-run-id or classify-run-id> [--verification <verify-run-id>]
+            [--step <n>]
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]
             [--group-fixture <dir> --group-config <file>] [--output summary|claim]
