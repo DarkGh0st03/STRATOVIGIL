@@ -32,15 +32,13 @@
  * An incomplete or unsupported key is never read as a region that does not
  * exist. Nothing here evaluates a policy or decides a request.
  */
+import { DEFAULT_PARTITION_LIMITS, KEY_AUTOMATON_STATE_BUDGET, PARTITION_VERSION, type PartitionLimits } from '../domain/index.js';
 import { normalizeKey, type Atom, type AtomExtraction } from './atoms.js';
 import { EVERYTHING, FamilyMismatch, complement, contains, fragmentOf, intersect, isEmpty, pointOf, unionSets, witness, type Fragment, type IntervalFamily, type RequestValue, type ValueSet } from './fragment-algebra.js';
 import { MAX_SET_SIZE, splitSets, type SetRegion, type SetStates, type SetValue } from './multivalued.js';
 import { ARN_DOMAIN, AutomatonBudgetExceeded, globAutomaton, hasWildcard } from './string-automata.js';
 
-export const PARTITION_VERSION = '0.4.0';
-
-/** The states of all automata kept while one key is split: a bound on the work, since each automaton has its own. */
-export const KEY_AUTOMATON_STATE_BUDGET = 8192;
+export { DEFAULT_PARTITION_LIMITS, KEY_AUTOMATON_STATE_BUDGET, PARTITION_VERSION, type PartitionLimits };
 
 /** The present values of six colon-delimited components, and absence: the states ARN patterns are documented for. */
 /** Absent, or a text that is an ARN: `arn:` and at least six components, the last of which may hold colons. */
@@ -58,15 +56,6 @@ export type MultiKeyContext =
   | { readonly valued: 'multi'; readonly classification: 'U' };
 /** Only the caller can say that a key is multivalued; a key it does not say so of is single-valued. */
 export type KeyContext = SingleKeyContext | MultiKeyContext;
-
-export interface PartitionLimits {
-  /** Atoms of one key: the cells are 2^n. */
-  readonly maxAtomsPerKey: number;
-  readonly maxRegionsPerKey: number;
-  readonly maxKeys: number;
-}
-
-export const DEFAULT_PARTITION_LIMITS: PartitionLimits = Object.freeze({ maxAtomsPerKey: 12, maxRegionsPerKey: 256, maxKeys: 64 });
 
 export interface Region {
   readonly presence: 'absent' | 'present';

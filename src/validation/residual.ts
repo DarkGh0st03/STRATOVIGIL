@@ -23,7 +23,7 @@
  */
 import { canonicalDigest } from '../foundation/index.js';
 import { DEFAULT_ATOM_LIMITS, extractAtoms, normalizeKey, type AtomLimits } from './atoms.js';
-import { RESIDUAL_VERSION } from './condition-versions.js';
+import { RESIDUAL_VERSION } from '../domain/index.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import { DEFAULT_PARTITION_LIMITS, partitionRequest, type KeyClassification, type KeyContext, type KeyPartition, type PartitionLimits } from './partitions.js';
 

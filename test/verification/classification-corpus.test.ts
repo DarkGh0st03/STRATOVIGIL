@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
-import type { SuppliedRequestInput } from '../../src/application/request-classification.js';
+import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import { canonicalBytes } from '../../src/foundation/index.js';
 import { classifyHistory, classifyRequest, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';

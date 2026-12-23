@@ -11,7 +11,8 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
-import { classifySuppliedRequest, exposeClassification, type ExposedClassification, type SuppliedRequestInput } from '../../src/application/request-classification.js';
+import { classifySuppliedRequest } from '../../src/application/request-classification.js';
+import { exposeClassification, type ExposedClassification, type SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { EvaluatorObservation } from '../../src/domain/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { MEMBER, MEMBER2, type ManagedPolicySpec, type PrincipalSpec } from '../validation/world.js';
@@ -375,6 +376,7 @@ describe('group evidence that contradicts itself', () => {
   it.each([
     ['the document', (w: GroupWorld) => w.version(ADMIN, 'v2', true, w.doc('second.json', JSON.stringify(doc(deny()))), { at: LISTED })],
     ['the default version', (w: GroupWorld) => w.version(ADMIN, 'v3', true, w.doc('third.json', JSON.stringify(doc(deny()))), { at: LISTED })],
+    ['the document, one of which is refused,', (w: GroupWorld) => w.version(ADMIN, 'v2', true, w.doc('refused.json', '{"Version":"2012-10-17","Version":"2012-10-17","Statement":[]}'), { at: LISTED })],
   ] as const)('about %s of a policy the caller has too leaves the request open', async (_name, more) => {
     const known = { arn: ADMIN, doc: doc(allow()), version: 'v2' };
     const at = (c: GroupCase): GroupCase => ({ inline: { ask: doc(allow()) }, managed: doc(allow()), groups: [], opsMembers: [], devMembers: [], world: { principals: [{ arn: BOB, type: 'user', uniqueId: BOB_ID, inline: { ask: doc(allow()) }, boundary: ADMIN }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }], managedPolicies: [known] }, ...c });

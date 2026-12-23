@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
-import type { SuppliedRequestInput } from '../../src/application/request-classification.js';
+import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { EvaluatorObservation, EvaluatorRun, ExposedOutcome, RequestClassification, RequestSpec } from '../../src/domain/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { classifyRequest, evaluateRequest, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';

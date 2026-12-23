@@ -7,6 +7,7 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { currentFragmentProfileDigest } from '../../src/domain/index.js';
 import {
   DEFAULT_ATOM_LIMITS,
   DEFAULT_PARTITION_LIMITS,
@@ -84,6 +85,11 @@ describe('the semantic profile', () => {
     const tight = fragmentProfile({ ...DEFAULT_ATOM_LIMITS, maxAtoms: 3 }, { ...DEFAULT_PARTITION_LIMITS, maxKeys: 2 });
     expect([tight.limits.atoms.maxAtoms, tight.limits.partitions.maxKeys]).toEqual([3, 2]);
     expect(digestOf(tight)).not.toBe(digestOf(p));
+  });
+
+  it('has the digest it had when its constants were part of the engine, for the engine and for a verifier', () => {
+    expect(digestOf(fragmentProfile())).toBe('2a1992e770b76a02c05462af5e49995f064c923cf5dccc382e09089a870d03c5');
+    expect(currentFragmentProfileDigest()).toBe(digestOf(fragmentProfile()));
   });
 
   it('changes its digest with every budget, domain, version, scale and assumption', () => {

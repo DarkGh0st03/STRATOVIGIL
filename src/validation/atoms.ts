@@ -36,8 +36,9 @@
  * Statement order, operator order and key order are kept as written. See
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
  */
+import { ATOM_EXTRACTION_VERSION, DEFAULT_ATOM_LIMITS, type AtomLimits } from '../domain/index.js';
 
-export const ATOM_EXTRACTION_VERSION = '0.7.0';
+export { ATOM_EXTRACTION_VERSION, DEFAULT_ATOM_LIMITS, type AtomLimits };
 
 export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
@@ -115,14 +116,6 @@ export interface AtomExtraction {
   /** True when a bound stopped the extraction: the lists are then a prefix of the document's. */
   readonly truncated: boolean;
 }
-
-export interface AtomLimits {
-  readonly maxStatements: number;
-  readonly maxAtoms: number;
-  readonly maxValuesPerAtom: number;
-}
-
-export const DEFAULT_ATOM_LIMITS: AtomLimits = Object.freeze({ maxStatements: 256, maxAtoms: 1024, maxValuesPerAtom: 256 });
 
 const FAMILY: Readonly<Record<string, { readonly family: AtomFamily; readonly negated: boolean; readonly pattern?: boolean }>> = Object.freeze({
   StringEquals: { family: 'string', negated: false },

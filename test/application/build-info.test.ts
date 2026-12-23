@@ -10,7 +10,7 @@ import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CLASSIFICATION_TCB_ENTRY_MODULES, HISTORY_TCB_ENTRY_MODULES, TCB_ENTRY_MODULES, buildIdentity, classificationBuildIdentity, historyBuildIdentity, trustedModules } from '../../src/application/build-info.js';
+import { CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES, HISTORY_TCB_ENTRY_MODULES, TCB_ENTRY_MODULES, buildIdentity, classificationBuildIdentity, historyBuildIdentity, trustedModules } from '../../src/application/build-info.js';
 import { inspect } from '../../src/application/inspect.js';
 import { verify } from '../../src/application/verify.js';
 import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, HISTORY_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION } from '../../src/verification/index.js';
@@ -75,16 +75,28 @@ describe('trusted computing base of stored supplied histories', () => {
 });
 
 describe('trusted computing base of stored classifications', () => {
-  it('has the engine, both verifiers and the evaluator worker, and an identity of its own', async () => {
-    const list = (await trustedModules(ROOT, CLASSIFICATION_TCB_ENTRY_MODULES)) ?? [];
-    for (const m of [...CLASSIFICATION_TCB_ENTRY_MODULES, 'adapters/iam-evaluator/worker.js', 'validation/request-classification.js', 'verification/request-verifier.js', 'verification/history-classification-verifier.js', 'application/uncertainty.js', 'application/supplied-history.js']) expect(list).toContain(m);
-    expect(await trustedModules(ROOT, HISTORY_TCB_ENTRY_MODULES)).not.toContain('application/classification-run.js');
+  it('has both verifiers and the evaluator worker, without the engine and the producers', async () => {
+    const list = (await trustedModules(ROOT, CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES)) ?? [];
+    for (const m of [...CLASSIFICATION_VERIFY_TCB_ENTRY_MODULES, 'application/request-exposure.js', 'application/history-exposure.js', 'application/uncertainty.js', 'application/supplied-history.js', 'domain/condition-semantics.js', 'evidence/group-supply.js', 'verification/request-verifier.js', 'verification/history-classification-verifier.js']) expect(list).toContain(m);
+    expect(list.filter((m) => m.startsWith('validation/'))).toEqual([]);
+    for (const m of ['application/classification-run.js', 'application/request-classification.js', 'application/history-classification.js', 'application/cli.js']) expect(list).not.toContain(m);
+    expect(await trustedModules(ROOT, HISTORY_TCB_ENTRY_MODULES)).not.toContain('application/classification-use.js');
+  });
+
+  it.each([
+    ['domain/condition-semantics.js', true],
+    ['evidence/group-supply.js', true],
+    ['verification/request-verifier.js', true],
+    ['application/classification-use.js', true],
+    // The engine makes the claim; what is exposed is what the verifiers obtain.
+    ['validation/request-classification.js', false],
+    ['application/classification-run.js', false],
+  ])('has an identity of its own: a change of %s changes it: %s', async (rel, changes) => {
     const dir = distCopy();
-    const [history0, run0] = [await historyBuildIdentity(dir), await classificationBuildIdentity(dir)];
-    expect(run0.verifierVersion).toBe(`${REQUEST_VERIFIER_VERSION}/${HISTORY_CLASSIFICATION_VERIFIER_VERSION}`);
-    appendFileSync(path.join(dir, 'dist', 'validation', 'request-classification.js'), '\n// changed\n');
-    expect(await historyBuildIdentity(dir)).toEqual(history0);
-    expect((await classificationBuildIdentity(dir)).distributionSha256).not.toBe(run0.distributionSha256);
+    const before = await classificationBuildIdentity(dir);
+    expect(before.verifierVersion).toBe(`${REQUEST_VERIFIER_VERSION}/${HISTORY_CLASSIFICATION_VERIFIER_VERSION}`);
+    appendFileSync(path.join(dir, 'dist', ...rel.split('/')), '\n// changed\n');
+    expect((await classificationBuildIdentity(dir)).distributionSha256 !== before.distributionSha256).toBe(changes);
   });
 });
 

@@ -5,10 +5,9 @@
  * is complete unless the case says otherwise. Synthetic evidence only.
  */
 import { REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type GroupEvidence, type RequestSpec } from '../../src/domain/index.js';
-import type { SuppliedRequestInput } from '../../src/application/request-classification.js';
-import { adaptGroupEvidence } from '../../src/evidence/index.js';
+import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
+import { adaptGroupEvidence, type GroupEvidenceSupply } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
-import type { GroupEvidenceSupply } from '../../src/validation/index.js';
 import { CONFIG, G, P, U, World, gid, pid, review, uid } from '../evidence/group-world.js';
 import { world as m1World, type World as M1World } from '../evidence/m1-adapter-world.js';
 import { MemoryStore } from '../validation/memory-store.js';

@@ -1,9 +1,10 @@
 # Policies of the groups of an IAM user
 
 An IAM user has the policies of the groups it is in. This page says when a
-classification uses them. Code: `src/validation/group-sources.ts` for the
-engine, `src/verification/group-policies.ts` for the verifier. A role and a
-role session have no groups, and nothing here changes for them.
+classification uses them. Code: `src/evidence/group-supply.ts` for the check
+of the input, `src/validation/group-sources.ts` for the engine,
+`src/verification/group-policies.ts` for the verifier. A role and a role
+session have no groups, and nothing here changes for them.
 
 ## Input
 

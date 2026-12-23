@@ -2,7 +2,7 @@
 /** Synthetic AssumeRole requests for the classification tests: a calling role, a target role, and the policies of each case. */
 import { REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type RequestSpec } from '../../src/domain/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
-import type { SuppliedRequestInput } from '../../src/application/request-classification.js';
+import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import { MemoryStore } from '../validation/memory-store.js';
 import { MEMBER, MGMT, buildWorld, standardAttachments, standardOrg, standardOrgPolicies, type WorldSpec } from '../validation/world.js';
 

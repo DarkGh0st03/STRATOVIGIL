@@ -41,7 +41,7 @@ import { VariableSubject, type DomainMember, type SubjectReading, type VariableD
 import { checkEnvironmentSupport, listRequests, readSubject } from '../evidence/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import { DEFAULT_ATOM_LIMITS, extractAtoms, normalizeKey, type Atom, type AtomLimits } from './atoms.js';
-import { ENVIRONMENT_PARTITION_VERSION } from './condition-versions.js';
+import { ENVIRONMENT_PARTITION_VERSION } from '../domain/index.js';
 import { pointOf, unionSets, type Fragment, type ValueSet } from './fragment-algebra.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { OperationContext } from './operational-transition.js';

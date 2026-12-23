@@ -32,5 +32,5 @@ export { CONDITION_RESULT_BINDING_SCHEMA, bindConditionResult, checkConditionBin
 export { proveConditionRegions, type RegionProofInput, type RegionProofResult } from './region-proof.js';
 export { REQUEST_CLASSIFIER_VERSION, classifyRequest, type ClassifyRequestInput, type ClassifyRequestResult } from './request-classification.js';
 export { HISTORY_CLASSIFIER_VERSION, classifyHistory, type ClassifyHistoryInput, type ClassifyHistoryResult } from './history-classification.js';
-export { GroupSources, prepareGroupSources, type GroupEvidenceSupply, type GroupPoliciesOfUser, type GroupPolicyFound } from './group-sources.js';
+export { GroupSources, prepareGroupSources, type GroupPoliciesOfUser, type GroupPolicyFound } from './group-sources.js';
 export { projectPosition, type PositionCaller, type PositionState, type PositionStateInput } from './position-state.js';

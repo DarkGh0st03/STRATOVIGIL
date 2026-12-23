@@ -12,7 +12,7 @@ names by reference:
 | Field | Content |
 | --- | --- |
 | `inputs` | for a request the snapshot, the request and the declared domains; for a history the snapshot, the stored history, the record of its verification with the build that made it, the requests and the written documents; for both the group evidence and its adapter output, or null |
-| `profile`, `build` | the semantic profile, and the build that classified and verified |
+| `profile`, `build` | the semantic profile, and the build that verified |
 | `classification`, `verification`, `uncertainty` | the claim of the engine, the record of the verifier, and the report of what stays uncertain |
 | `outcome` | the exposed outcome |
 | `authorization` | always `not-established` |
@@ -30,7 +30,8 @@ like any other. Nothing is stored when the inputs cannot be classified.
 
 ## Using
 
-`requireClassification` is the way to use a stored classification. The
+`requireClassification` (`src/application/classification-use.ts`) is the way to
+use a stored classification. It does not reach the engine. The
 consumer names its own inputs, profile and build.
 
 1. Every object must be the referenced one, in canonical form.
@@ -62,7 +63,9 @@ Each entry names the check that has to notice it. See its README.
 ## Limits
 
 - A digest shows integrity and context. It does not show who wrote an object.
-- The build identity covers this program and the pinned evaluator, not the
-  machine it runs on.
+- The build identity covers the verification and the pinned evaluator, not the
+  machine it runs on. It does not cover the engine: a classification stays
+  usable after a change of the engine alone, because only what the verifiers
+  obtain now is exposed. The versions of the engine are in the claim.
 - The corpus is a finite list. It does not show that every corruption is
   refused. A defect in code that engine and verifier share is outside it.

@@ -16,52 +16,13 @@
  * profile, because those runs compute nothing by fragments; a condition run
  * (`application/condition-run.ts`) names it in its manifest.
  * A profile that does not parse, or whose digest is not the one expected, is
- * `invalid`; nothing is computed under it.
+ * `invalid`; nothing is computed under it. The profile of the current versions
+ * and the constants it names are data of the domain (`condition-semantics.ts`).
  */
-import { FRAGMENT_PROFILE_SCHEMA, FRAGMENT_PROFILE_SCHEMA_V1, FragmentProfileDocument, FragmentProfileDocumentV1 } from '../domain/index.js';
+import { FRAGMENT_ASSUMPTIONS, FRAGMENT_PROFILE_SCHEMA, FRAGMENT_PROFILE_SCHEMA_V1, FragmentProfileDocument, FragmentProfileDocumentV1, currentFragmentProfile as fragmentProfile, type FragmentProfile } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
-import { ATOM_EXTRACTION_VERSION, DEFAULT_ATOM_LIMITS, type AtomLimits } from './atoms.js';
-import { ENVIRONMENT_PARTITION_VERSION, RESIDUAL_VERSION } from './condition-versions.js';
-import { DOMAIN, FRAGMENT_ALGEBRA_VERSION, type IntervalFamily } from './fragment-algebra.js';
-import { MAX_ELEMENT_CELLS, MAX_SET_SIZE } from './multivalued.js';
-import { DEFAULT_PARTITION_LIMITS, KEY_AUTOMATON_STATE_BUDGET, PARTITION_VERSION, type PartitionLimits } from './partitions.js';
-import { AUTOMATON_STATE_BUDGET } from './string-automata.js';
 
-export { FRAGMENT_PROFILE_SCHEMA };
-
-/**
- * The semantic choices of the current versions, as identifiers. Each one is
- * stated in the public model; a change of any of them is a change of meaning.
- */
-export const FRAGMENT_ASSUMPTIONS: readonly string[] = Object.freeze([
-  'condition keys: ASCII letters compared without case; a key with any other letter unsupported',
-  'absent-key: false, except negated operators (true) and IfExists (true)',
-  'null: true means absent, false means present',
-  'bool: values true and false only',
-  'date: ISO 8601 only, compared in epoch milliseconds; epoch values, days not of the calendar and values finer than a millisecond unsupported',
-  'ip: CIDR v4 and v6; an address without a prefix is one host',
-  'numeric: decimals of at most 31 integer and 30 fractional digits, exact',
-  'patterns: StringLike glob, * any sequence (empty included), ? one character, no escape, case sensitive; without wildcards an exact match',
-  'arn patterns: six colon-delimited components matched separately, a wildcard never matches a colon; other component counts unsupported',
-  'automata: at most 4096 states per construction and 8192 kept while one key is split; past either the key is incomplete',
-  'set operators: ForAnyValue some value (false on absent and empty), ForAllValues every value (true on absent and empty), negated operators per value',
-  'multivalued keys: declared by the caller; absent, empty and sets of values distinct; at most 10 cells of values and 256 values of a known set',
-  'unsupported: set operators with IfExists or on a key not declared multivalued, plain operators on a multivalued key, Null where the empty set is possible',
-  'unsupported: IgnoreCase, Binary, policy variables, NotIpAddress without IfExists or set operator',
-]);
-
-export interface FragmentProfile {
-  readonly schema: typeof FRAGMENT_PROFILE_SCHEMA;
-  readonly versions: { readonly atoms: string; readonly algebra: string; readonly partitions: string; readonly residual: string; readonly environmentPartition: string };
-  /** The limits a caller sets. */
-  readonly limits: { readonly atoms: AtomLimits; readonly partitions: PartitionLimits };
-  /** The limits no caller sets. */
-  readonly budgets: { readonly automatonStates: number; readonly keyAutomatonStates: number; readonly elementCells: number; readonly setSize: number };
-  /** Closed interval of every interval family, as decimal strings of the internal points. */
-  readonly domains: Readonly<Record<IntervalFamily, readonly [string, string]>>;
-  readonly numericScale: string;
-  readonly assumptions: readonly string[];
-}
+export { FRAGMENT_ASSUMPTIONS, FRAGMENT_PROFILE_SCHEMA, fragmentProfile, type FragmentProfile };
 
 /** A stored profile of version 0.1. */
 export type FragmentProfileV1 = Omit<FragmentProfile, 'schema' | 'versions' | 'budgets'> & { readonly schema: typeof FRAGMENT_PROFILE_SCHEMA_V1; readonly versions: Pick<FragmentProfile['versions'], 'atoms' | 'algebra' | 'partitions'> };
@@ -73,20 +34,6 @@ function deepFreeze<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
-}
-
-/** The profile of the current versions under the given budgets. */
-export function fragmentProfile(atoms: AtomLimits = DEFAULT_ATOM_LIMITS, partitions: PartitionLimits = DEFAULT_PARTITION_LIMITS): FragmentProfile {
-  const domains = Object.fromEntries((Object.keys(DOMAIN) as IntervalFamily[]).sort().map((f) => [f, [DOMAIN[f][0].toString(), DOMAIN[f][1].toString()]])) as Record<IntervalFamily, [string, string]>;
-  return deepFreeze({
-    schema: FRAGMENT_PROFILE_SCHEMA,
-    versions: { atoms: ATOM_EXTRACTION_VERSION, algebra: FRAGMENT_ALGEBRA_VERSION, partitions: PARTITION_VERSION, residual: RESIDUAL_VERSION, environmentPartition: ENVIRONMENT_PARTITION_VERSION },
-    limits: { atoms: { ...atoms }, partitions: { ...partitions } },
-    budgets: { automatonStates: AUTOMATON_STATE_BUDGET, keyAutomatonStates: KEY_AUTOMATON_STATE_BUDGET, elementCells: MAX_ELEMENT_CELLS, setSize: MAX_SET_SIZE },
-    domains,
-    numericScale: (10n ** 30n).toString(),
-    assumptions: [...FRAGMENT_ASSUMPTIONS],
-  });
 }
 
 /** The digest of a profile. */

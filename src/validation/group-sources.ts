@@ -2,10 +2,8 @@
 /**
  * The policies an IAM user has from its groups, for the resolver (M4c; MC1).
  *
- * The caller supplies normalized group evidence together with the group
- * adapter output that was made from it and from the snapshot. The two are
- * checked against each other and against the snapshot before any membership
- * is read; a mismatch is an input error, never an unknown.
+ * What the caller supplies is bound to the snapshot first
+ * (`evidence/group-supply.ts`); a mismatch is an input error.
  *
  * For one user, `policiesOf` gives the policies that are known to apply and
  * says whether they are all of them. They are only when the evidence is about
@@ -14,33 +12,18 @@
  * policy has an accepted document and, when it is managed, a known default
  * version. Everything else is a reason. A policy of an incomplete set is
  * still known to apply: an explicit denial in it holds.
- *
- * Freshness was judged by the normalizer, at the analysis time of the
- * snapshot. The assessment that the views need uses the same instant and the
- * longest age the contract admits, so it adds nothing to that judgement.
  */
-import {
-  STATE_FRESHNESS_CONTRACT_VERSION,
-  STATE_FRESHNESS_POLICY_SCHEMA,
+import type {
+  DocumentSource,
   GroupEvidence,
-  type DocumentSource,
-  type GroupOverlayAdapterOutput,
-  type PolicyDocumentRef,
-  type PolicySource,
-  type ScopedIdentity,
-  type Snapshot,
-  type StateFreshnessAssessment,
+  GroupOverlayAdapterOutput,
+  PolicyDocumentRef,
+  PolicySource,
+  ScopedIdentity,
+  Snapshot,
+  StateFreshnessAssessment,
 } from '../domain/index.js';
-import { assessAdapterFreshness, assessGroupPolicyApplicability, bindGroupMembershipEvidence, validateGroupAdapterOutput, type GroupMembershipEvidence, type IncompletenessReason } from '../evidence/index.js';
-import { canonicalDigest } from '../foundation/index.js';
-
-/** Group evidence as a caller supplies it. */
-export interface GroupEvidenceSupply {
-  /** Normalized group evidence (`group-evidence/v0.2`). */
-  readonly evidence: unknown;
-  /** The group adapter output made from that evidence and from the snapshot. */
-  readonly output: unknown;
-}
+import { assessGroupPolicyApplicability, bindGroupEvidenceSupply, type GroupEvidenceSupply, type GroupMembershipEvidence, type IncompletenessReason } from '../evidence/index.js';
 
 /** One policy of one group of the user. */
 export interface GroupPolicyFound {
@@ -67,8 +50,6 @@ export interface GroupPoliciesOfUser {
 
 type Inventory = GroupEvidence['policyInventories'][number];
 type DocumentEvidence = Inventory['inline'][number]['document'];
-
-const LONGEST_AGE_SECONDS = 31_536_000;
 
 /** The marks `(conflict, …)` are read by the uncertainty report. */
 function textOf(r: IncompletenessReason): string {
@@ -107,24 +88,8 @@ export class GroupSources {
   }
 
   static prepare(supply: GroupEvidenceSupply, snapshot: Snapshot): { readonly ok: true; readonly value: GroupSources } | { readonly ok: false; readonly issues: readonly string[] } {
-    const no = (what: string, issues: readonly { readonly code: string; readonly message: string }[] = []): { readonly ok: false; readonly issues: readonly string[] } => ({ ok: false, issues: [`groups: ${what}`, ...issues.slice(0, 8).map((i) => `groups: ${i.code}: ${i.message}`)] });
-    const output = validateGroupAdapterOutput(supply.output);
-    if (!output.ok) return no('the adapter output does not follow its contract', output.issues);
-    const digest = canonicalDigest(snapshot);
-    if (!digest.ok || output.value.m1.input.snapshotDigest !== digest.value) return no('the adapter output was not made from this snapshot');
-    const bound = bindGroupMembershipEvidence(output.value, supply.evidence);
-    if (!bound.ok) return no('the adapter output was not made from this group evidence', bound.issues);
-    const assessed = assessAdapterFreshness(output.value, {
-      schema: STATE_FRESHNESS_POLICY_SCHEMA,
-      contractVersion: STATE_FRESHNESS_CONTRACT_VERSION,
-      policyVersion: 'as-normalized',
-      asOf: snapshot.analysisAsOf,
-      defaultMaxAgeSeconds: LONGEST_AGE_SECONDS,
-      perSource: [],
-      futureToleranceSeconds: 86_400,
-    });
-    if (!assessed.ok) return no('the evidence is not for the analysis time of the snapshot', assessed.issues);
-    return { ok: true, value: new GroupSources(GroupEvidence.parse(supply.evidence), output.value, bound.value, assessed.value.assessment) };
+    const b = bindGroupEvidenceSupply(supply, snapshot);
+    return b.ok ? { ok: true, value: new GroupSources(b.value.evidence, b.value.output, b.value.membership, b.value.assessment) } : b;
   }
 
   /** The group policies of a user the snapshot holds as current. */

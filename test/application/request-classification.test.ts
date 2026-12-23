@@ -9,7 +9,8 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
-import { classifySuppliedRequest, type ExposedClassification } from '../../src/application/request-classification.js';
+import { classifySuppliedRequest } from '../../src/application/request-classification.js';
+import type { ExposedClassification } from '../../src/application/request-exposure.js';
 import { MEMBER, OUTSIDE } from '../validation/world.js';
 import { SESSION, TARGET, allow, asSession, assumed, deny, doc, environment, inOrganization, supplied, trusts, type Case } from '../verification/request-world.js';
 

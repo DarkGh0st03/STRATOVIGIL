@@ -22,14 +22,12 @@
  * empty set (the pages do not say), an operator without a set operator on a
  * multivalued key, and a set operator on a key not given as multivalued.
  */
+import { MAX_ELEMENT_CELLS, MAX_SET_SIZE } from '../domain/index.js';
 import type { Atom } from './atoms.js';
 import { complementSet, elementSet, intersectSets, isEmptySet, setContains, witness, type IntervalFamily, type ValueSet } from './fragment-algebra.js';
 import { AutomatonBudgetExceeded } from './string-automata.js';
 
-/** Cells of the value space of one key: the combinations are 2^n. */
-export const MAX_ELEMENT_CELLS = 10;
-/** Values of one known set. */
-export const MAX_SET_SIZE = 256;
+export { MAX_ELEMENT_CELLS, MAX_SET_SIZE };
 
 export type SetValue = { readonly kind: 'absent' } | { readonly kind: 'set'; readonly values: readonly string[] };
 

@@ -22,12 +22,12 @@
  * (an absent key fails an ordinary operator and satisfies a negated one;
  * `IfExists` is satisfied by an absent key; `Null` tests presence).
  */
+import { FRAGMENT_ALGEBRA_VERSION, INTERVAL_DOMAIN, NUMERIC_SCALE, V6_BASE, type IntervalFamily } from '../domain/index.js';
 import { parseIpv6, parseIsoDate, type Atom } from './atoms.js';
 import { accepts, complementAutomaton, constantAutomaton, finiteAutomaton, globAutomaton, hasWildcard, isEmptyAutomaton, isUniversalAutomaton, productAutomaton, shortestAccepted, type Dfa } from './string-automata.js';
 
-export const FRAGMENT_ALGEBRA_VERSION = '0.2.0';
+export { FRAGMENT_ALGEBRA_VERSION, type IntervalFamily };
 
-export type IntervalFamily = 'numeric' | 'date' | 'bool' | 'ip';
 export type Interval = readonly [bigint, bigint];
 
 export type ValueSet =
@@ -47,19 +47,9 @@ export type RequestValue = { readonly kind: 'absent' } | { readonly kind: 'value
 
 export class FamilyMismatch extends Error {}
 
-const SCALE = 10n ** 30n;
-const NUM_MAX = 10n ** 31n * SCALE;
-/** The range of ECMAScript dates, in milliseconds. */
-const DATE_MAX = 8_640_000_000_000_000n;
-const V6_BASE = 2n ** 32n;
-
+const SCALE = NUMERIC_SCALE;
 /** The domain of an interval family. */
-export const DOMAIN: Readonly<Record<IntervalFamily, Interval>> = Object.freeze({
-  numeric: [-NUM_MAX, NUM_MAX],
-  date: [-DATE_MAX, DATE_MAX],
-  bool: [0n, 1n],
-  ip: [0n, V6_BASE + 2n ** 128n - 1n],
-});
+export const DOMAIN: Readonly<Record<IntervalFamily, Interval>> = INTERVAL_DOMAIN;
 
 const sortedUnique = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();
 const ALL: ValueSet = Object.freeze({ kind: 'all' });

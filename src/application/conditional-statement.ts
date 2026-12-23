@@ -7,7 +7,7 @@
  */
 import { CONDITIONAL_LIMITATIONS, CONDITIONAL_STATEMENT_SCHEMA, ConditionalStatement } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
-import type { ExposedClassification } from './request-classification.js';
+import type { ExposedClassification } from './request-exposure.js';
 
 /** The statement, or null when the outcome is not a verified CONDITIONAL one. */
 export function conditionalStatement(e: ExposedClassification): ConditionalStatement | null {

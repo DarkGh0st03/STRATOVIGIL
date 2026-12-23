@@ -17,9 +17,9 @@
  *
  * Characters are Unicode code points. Pure.
  */
+import { AUTOMATON_STATE_BUDGET } from '../domain/index.js';
 
-/** The largest automaton built by any operation of this version. */
-export const AUTOMATON_STATE_BUDGET = 4096;
+export { AUTOMATON_STATE_BUDGET };
 
 export class AutomatonBudgetExceeded extends Error {}
 

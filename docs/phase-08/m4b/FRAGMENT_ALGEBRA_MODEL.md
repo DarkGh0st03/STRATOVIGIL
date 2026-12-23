@@ -8,7 +8,8 @@ policy, decides a request, explores a path or uses transitions.
 
 Modules: `src/validation/atoms.ts`, `src/validation/fragment-algebra.ts`,
 `src/validation/string-automata.ts`, `src/validation/multivalued.ts`,
-`src/validation/partitions.ts`, `src/validation/fragment-profile.ts`; the
+`src/validation/partitions.ts`, `src/validation/fragment-profile.ts`, with their
+constants and the current profile in `src/domain/condition-semantics.ts`; the
 profile document contract is in `src/domain/fragment-profile.ts`.
 
 ## Readings of the condition operators

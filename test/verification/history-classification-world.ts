@@ -6,9 +6,9 @@
  * searches a history. Synthetic evidence only.
  */
 import { M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type WrittenDocument } from '../../src/domain/index.js';
-import { applyWriteSet, m1ContentValue } from '../../src/evidence/index.js';
+import { applyWriteSet, m1ContentValue, type GroupEvidenceSupply } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
-import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput, type GroupEvidenceSupply } from '../../src/validation/index.js';
+import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput } from '../../src/validation/index.js';
 import { D, after, created, fact, idOf, opening, val, type EnvWorld } from '../evidence/environment-world.js';
 import { assess } from '../evidence/freshness-world.js';
 import { adapted, world, type World as M1World } from '../evidence/m1-adapter-world.js';

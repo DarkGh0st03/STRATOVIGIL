@@ -9,8 +9,8 @@
  * their reason does not name what disagrees.
  */
 import { UNCERTAINTY_LIMITS, UNCERTAINTY_REPORT_SCHEMA, UncertaintyReport, uncertaintyClass, type ClassificationReason, type Snapshot, type Uncertainty } from '../domain/index.js';
-import type { ExposedHistoryClassification } from './history-classification.js';
-import type { ExposedClassification } from './request-classification.js';
+import type { ExposedHistoryClassification } from './history-exposure.js';
+import type { ExposedClassification } from './request-exposure.js';
 
 type Found = readonly [stepId: string | null, reason: ClassificationReason];
 /** The conflicts of the snapshot the classification is about. */
