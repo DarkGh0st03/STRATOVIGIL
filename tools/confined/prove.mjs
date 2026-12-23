@@ -80,7 +80,7 @@ async function probe(product, mode, options = {}) {
       distribution: options.distribution ?? product.distribution,
       argv: ['/in/probe.mjs', mode, ...(options.argument === undefined ? [] : [JSON.stringify(options.argument)])],
       input, workspace, user, limits,
-      withinBounds: () => product.staging.withinBounds(workspace, { files: limits.outputFiles, bytes: limits.outputBytes }),
+      withinBounds: await product.staging.watchWorkspace(workspace, { files: limits.outputFiles, bytes: limits.outputBytes }, limits.outputBytes),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } finally {
@@ -125,10 +125,35 @@ async function prove(imageFile, reportFile) {
     note(check, reasons.some((r) => r.includes(expected)) && left.length === 0, { reasons, left: left.length });
   };
 
+  /** An image made from ours inherits its label. The command takes the description of an image, never an id. */
+  const derivedImage = () => {
+    /** @param {readonly string[]} args */
+    const docker = (...args) => {
+      const { status, stdout, stderr } = spawnSync('docker', args, { encoding: 'utf8' });
+      if (status !== 0) throw new Error(`docker ${args[0] ?? ''} failed: ${stderr}`);
+      return stdout.trim();
+    };
+    const container = docker('create', '--pull', 'never', '--network', 'none', product.image);
+    let derived = '';
+    const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'stratovigil-derived-')));
+    try {
+      derived = docker('commit', container);
+      const label = docker('image', 'inspect', '--format', `{{index .Config.Labels "${product.profile.DISTRIBUTION_LABEL}"}}`, derived);
+      const fixture = path.join(FIXTURES, 'iam-group', 'review-a');
+      const { status, stdout } = spawnSync(process.execPath, [path.join(root, 'dist', 'application', 'confinement', 'main.js'), '--image', derived, '--records', path.join(scratch, 'records'), 'access-review', '--fixture', fixture, '--config', `${fixture}.config.json`], { encoding: 'utf8', cwd: root });
+      note('an image made from ours has its label and another id, and is refused', label === product.distribution && derived !== product.image && status === 65 && stdout === '', { sameLabel: label === product.distribution, status });
+    } finally {
+      docker('rm', '--force', container);
+      if (derived !== '') docker('image', 'rm', '--no-prune', derived);
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    }
+  };
+
   // --- Refusals -------------------------------------------------------------------------------------------------
   await part('refusals', async () => {
     await refused('an image that is not here is not downloaded', probe(product, 'idle', { image: `sha256:${'0'.repeat(64)}` }), 'docker image inspect failed');
     await refused('an image of another build is refused', probe(product, 'idle', { distribution: '0'.repeat(64) }), 'does not hold the build');
+    derivedImage();
     /** @param {readonly string[]} setting */
     const altered = async (setting) => {
       const other = new product.DockerRuntime();
@@ -155,6 +180,8 @@ async function prove(imageFile, reportFile) {
     let accepted = 0;
     const server = createServer((socket) => { accepted += 1; socket.end(); });
     await new Promise((resolve) => server.listen(0, () => { resolve(null); }));
+    // A failure below must not keep this program waiting.
+    server.unref();
     const address = server.address();
     if (address === null || typeof address === 'string') throw new Error('no listener');
     const { port } = address;
@@ -195,7 +222,8 @@ async function prove(imageFile, reportFile) {
       ['a loop without end', 'loop', { wallMs: 3000 }, 'timeout'],
       ['waiting without end', 'idle', { wallMs: 3000 }, 'timeout'],
       ['a loop, with nobody watching the time', 'loop', { cpuSeconds: 2, wallMs: 30_000 }, 'killed'],
-      ['a large file in the workspace', 'large-file', { outputBytes: 64 * MiB }, 'output-limit'],
+      ['large files in the workspace', 'large-files', { outputBytes: 64 * MiB }, 'output-limit'],
+      ['a deleted file that is still open and grows', 'deleted-file', { outputBytes: 64 * MiB }, 'output-limit'],
       ['many files in the workspace', 'many-files', { outputFiles: 1000 }, 'output-limit'],
       ['output without end', 'output', { streamBytes: MiB }, 'output-limit'],
     ];
@@ -203,6 +231,8 @@ async function prove(imageFile, reportFile) {
       const result = await probe(product, mode, { limits });
       note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs });
     }
+    const single = await probe(product, 'large-file', { limits: { outputBytes: 64 * MiB } });
+    note('a single file is refused at the bound', single.ending === 'exited' && single.exitCode === 0 && single.stdout.includes('"EFBIG"') && Number(parse(single.stdout)['written']) <= 64, { ending: single.ending, output: single.stdout.trim() });
     const interrupting = new globalThis.AbortController();
     void sleep(1500).then(() => { interrupting.abort(); });
     const stopped = await probe(product, 'idle', { signal: interrupting.signal });
@@ -238,7 +268,7 @@ async function prove(imageFile, reportFile) {
   /** @type {unknown} */
   let measurements = null;
   await part('product commands', () => {
-    const compared = compareNative(product.image);
+    const compared = compareNative(imageFile);
     measurements = compared.measurements;
     for (const [check, passed, observed] of compared.equal) note(check, passed, observed);
   });
@@ -265,7 +295,7 @@ function withoutUser(text) {
   return [homedir(), JSON.stringify(homedir()).slice(1, -1), ...(username.length > 2 && username !== 'root' ? [username] : [])].reduce((t, word) => t.replaceAll(word, '<user>'), text);
 }
 
-/** Runs the frozen T1 scenarios natively and confined, three times, and compares what must be equal. @param {string} image */
+/** Runs the frozen T1 scenarios natively and confined, three times, and compares what must be equal. @param {string} image its description */
 function compareNative(image) {
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'stratovigil-compare-')));
   /** @type {[string, boolean, unknown][]} */

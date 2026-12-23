@@ -50,7 +50,7 @@ describe.skipIf(process.platform === 'win32')('the docker client', () => {
   });
 
   it('returns both streams of a run, whatever its exit code', async () => {
-    expect(await docker('printf out; printf err >&2; exit 65').runtime.start(ID, quiet)).toEqual({ stdout: 'out', stderr: 'err', overflow: false });
+    expect(await docker('printf out; printf err >&2; exit 65').runtime.start(ID, quiet)).toEqual({ stdout: 'out', stderr: 'err', overflow: false, clientCode: 65 });
   });
 
   it('keeps no more than the bound of a stream and says so once', async () => {
@@ -70,7 +70,9 @@ describe('without an engine', () => {
   it('nothing runs, and no native run takes its place', async () => {
     const fixture = path.join(ROOT, 'test', 'fixtures', 'm3', 't1b');
     let text = '';
-    const code = await runConfined(['--image', `sha256:${ID}`, '--records', path.join(directory, 'records'), '--new-workspace', path.join(directory, 'new'), 'ingest', '--fixture', fixture, '--config', path.join(fixture, 'ingest-config.json')], {
+    const image = path.join(directory, 'image.json');
+    writeFileSync(image, JSON.stringify({ image: `sha256:${ID}`, distribution: 'x', contentSha256: ID }));
+    const code = await runConfined(['--image', image, '--records', path.join(directory, 'records'), '--new-workspace', path.join(directory, 'new'), 'ingest', '--fixture', fixture, '--config', path.join(fixture, 'ingest-config.json')], {
       runtime: new DockerRuntime(path.join(directory, 'no-such-client')),
       distribution: 'x',
       io: { out: (t) => { text += t; }, error: (t) => { text += t; } },

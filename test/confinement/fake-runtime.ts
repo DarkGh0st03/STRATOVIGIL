@@ -107,6 +107,8 @@ export class FakeRuntime implements ContainerRuntime {
   alterAfter: (container: Json) => void = () => undefined;
   /** The container: its exit code, or null when it only ends by being killed. */
   behaviour: (started: Started) => Promise<{ code: number; stdout?: string; stderr?: string }> = () => Promise.resolve({ code: 0 });
+  /** Exit code of the client, when it is not that of the container. */
+  clientCode: number | null | undefined;
   removable = true;
   container: Json | null = null;
   private release: () => void = () => undefined;
@@ -135,7 +137,7 @@ export class FakeRuntime implements ContainerRuntime {
     const ended: { code: number; stdout?: string; stderr?: string } = await Promise.race([this.behaviour({ mounts, argv: container['Args'] as string[], options, killed: killed.then(() => undefined) }), killed]);
     container['State'] = { Status: 'exited', Running: false, OOMKilled: false, ExitCode: ended.code, Error: '', StartedAt: '2026-01-01T00:00:00Z' };
     this.alterAfter(container);
-    return { stdout: ended.stdout ?? '', stderr: ended.stderr ?? '', overflow: false };
+    return { stdout: ended.stdout ?? '', stderr: ended.stderr ?? '', overflow: false, clientCode: this.clientCode === undefined ? ended.code : this.clientCode };
   }
   kill(): Promise<void> {
     this.steps.push('kill');

@@ -4,7 +4,7 @@
  * host: its inputs are copied into directories made for it, and what it wrote
  * is read back, checked and copied out only after its container has ended.
  */
-import { chmod, chown, copyFile, lstat, mkdir, open, opendir, realpath } from 'node:fs/promises';
+import { chmod, chown, copyFile, lstat, mkdir, open, opendir, realpath, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boundedRead, errorCode } from '../../adapters/fs-common.js';
@@ -20,7 +20,9 @@ export class StagingError extends Error {
 const MAX_INPUT_FILES = 100_000;
 const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
 /** Repositories and label material have no place in a run, whatever the command. */
-const REFUSED_NAMES = /^\.git$|\.labels\.json$|\.holdout\.|^holdout$/i;
+const REFUSED_NAMES = /^\.git$|(?:^|\.)labels\.json$|\.holdout\.|^holdout$/i;
+/** A name refused anywhere in a path is refused for all that lies below it. */
+const refusedPart = (file: string): string | undefined => path.resolve(file).split(path.sep).find((part) => REFUSED_NAMES.test(part));
 /** The only files of a workspace: objects and manifests, each named by the digest of its bytes. */
 const STORE_FILE = /^(?:objects\/(?:raw|canonical)\/sha256\/([0-9a-f]{2})\/(\1[0-9a-f]{62})|runs\/([0-9a-f]{64})\.json)$/;
 const STORE_DIRECTORIES = ['objects/raw/sha256', 'objects/canonical/sha256', 'runs', 'tmp'];
@@ -88,10 +90,29 @@ const contains = (parent: string, child: string): boolean => {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 };
 
+/** Refuses an input by where it lies, as it was named and as it is without links. */
+async function refuseByPlace(source: string): Promise<void> {
+  const part = refusedPart(source) ?? refusedPart(await realpath(source));
+  if (part !== undefined) throw new StagingError(`${source} may not be given to a run: ${part}`);
+}
+
+/** The path without links, also where its end does not exist yet. */
+async function placeOf(file: string): Promise<string> {
+  const absolute = path.resolve(file);
+  const parent = path.dirname(absolute);
+  return realpath(absolute).catch(async () => (parent === absolute ? absolute : path.join(await placeOf(parent), path.basename(absolute))));
+}
+
+/** Whether `child` is `parent` or lies below it, whatever the links on the way. */
+export async function liesIn(parent: string, child: string): Promise<boolean> {
+  return contains(await placeOf(parent), await placeOf(child));
+}
+
 /** The real path of an input directory. The computer's root, a home directory and the source tree are not inputs. */
 async function inputDirectory(directory: string): Promise<string> {
   const info = await lstat(directory);
   if (!info.isDirectory()) throw new StagingError(`${directory} is not a directory`);
+  await refuseByPlace(directory);
   const real = await realpath(directory);
   for (const wide of [os.homedir(), packageRoot()]) {
     if (contains(real, await realpath(wide).catch(() => path.resolve(wide)))) throw new StagingError(`${directory} holds more than the input of a run`);
@@ -114,7 +135,7 @@ export interface StagedInput {
 
 export async function stageFile(role: string, source: string, targetDirectory: string): Promise<{ input: StagedInput; name: string }> {
   const name = path.basename(source);
-  if (REFUSED_NAMES.test(name)) throw new StagingError(`${name} may not be given to a run`);
+  await refuseByPlace(source);
   const info = await lstat(source);
   if (!info.isFile() || info.size > MAX_STORED_OBJECT_BYTES) throw new StagingError(`${source} is not a regular file of at most ${String(MAX_STORED_OBJECT_BYTES)} bytes`);
   const target = path.join(targetDirectory, name);
@@ -199,6 +220,23 @@ export async function giveTo(user: string, directory: string): Promise<void> {
 /** Whether a workspace in use stays within `bounds`. Files that come and go while it is read are no error. */
 export async function withinBounds(directory: string, bounds: Bounds): Promise<boolean> {
   return filesBelow(directory, bounds, { moving: true }).then(() => true, () => false);
+}
+
+/** What the disk may lose during a run beyond the bound of the workspace, because other programs use it too. */
+const DISK_MARGIN_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Measures a workspace during a run: its files against `bounds`, and the free
+ * space of its disk, because a file that was deleted while open still grows
+ * and has no name.
+ */
+export async function watchWorkspace(directory: string, bounds: Bounds, addedBytes: number): Promise<() => Promise<boolean>> {
+  const free = async (): Promise<number> => {
+    const disk = await statfs(directory);
+    return disk.bavail * disk.bsize;
+  };
+  const before = await free();
+  return async () => (await withinBounds(directory, bounds)) && before - (await free()) <= addedBytes + DISK_MARGIN_BYTES;
 }
 
 export interface CollectedWorkspace {

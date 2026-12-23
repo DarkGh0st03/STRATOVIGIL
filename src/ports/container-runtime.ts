@@ -21,6 +21,8 @@ export interface AttachedOutput {
   readonly stderr: string;
   /** True when a stream passed `maxStreamBytes`; what follows was dropped. */
   readonly overflow: boolean;
+  /** Exit code of the client that carried the output, or null. Another one than that of the container means that output may be missing. */
+  readonly clientCode: number | null;
 }
 
 export interface AttachOptions {

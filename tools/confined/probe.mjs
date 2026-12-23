@@ -7,7 +7,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, openSync, readFileSync, readdirSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { lookup } from 'node:dns/promises';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -125,7 +125,20 @@ const modes = {
   memory: () => { for (const kept = []; ;) kept.push(Buffer.alloc(16 * 1024 * 1024, 1)); },
   loop: () => { for (;;); },
   idle: () => sleep(120_000),
-  'large-file': () => { for (let i = 0; ; i += 1) writeFileSync('/workspace/large', Buffer.alloc(1024 * 1024, 1), { flag: 'a' }); },
+  'large-files': () => { for (let i = 0; ; i += 1) writeFileSync(`/workspace/${String(i % 16)}`, Buffer.alloc(1024 * 1024, 1), { flag: 'a' }); },
+  'large-file': () => {
+    const block = Buffer.alloc(1024 * 1024, 1);
+    let written = 0;
+    const end = outcome(() => { for (; written < 1024; written += 1) writeFileSync('/workspace/large', block, { flag: 'a' }); });
+    return { written, end };
+  },
+  'deleted-file': () => {
+    // Several files, because the kernel bounds each single one.
+    const files = Array.from({ length: 64 }, (_, i) => { const name = `/workspace/${String(i)}`; const file = openSync(name, 'w'); unlinkSync(name); return file; });
+    const block = Buffer.alloc(1024 * 1024, 1);
+    // Ends at 4 GiB, so that a wrapper that sees nothing leaves this computer usable.
+    for (let i = 0; i < 4032; i += 1) writeSync(files[i % files.length] ?? 0, block);
+  },
   'many-files': () => { for (let i = 0; ; i += 1) writeFileSync(`/workspace/${String(i)}`, ''); },
   output: () => new Promise(() => { const more = () => { process.stdout.write('x'.repeat(65_536), more); }; more(); }),
   temporary: () => {

@@ -29,7 +29,7 @@ leaves `image/` and `report.json` in the directory.
 One command under the profile:
 
 ```sh
-node dist/application/confinement/main.js --image "$(node -p 'require("/tmp/image/image.json").image')" \
+node dist/application/confinement/main.js --image /tmp/image/image.json \
   --records /tmp/records --new-workspace /tmp/workspace-1 \
   ingest --fixture test/fixtures/m3/t1b --config test/fixtures/m3/t1b/ingest-config.json
 ```

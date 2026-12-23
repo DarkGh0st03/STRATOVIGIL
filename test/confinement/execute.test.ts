@@ -116,6 +116,10 @@ describe('the end of a run', () => {
     expect((await executeConfined(runtime, request())).ending).toBe(ending);
   });
 
+  it.each([1, null])('does not speak for the command when the client that carried its output ended with %j', async (clientCode) => {
+    expect(await executeConfined(runtimeWith({ clientCode }), request())).toMatchObject({ ending: 'output-lost', exitCode: 0 });
+  });
+
   it('says when the container could not be removed, and which ones were there before', async () => {
     expect(await executeConfined(runtimeWith({ removable: false, leftovers: ['old'] }), request())).toMatchObject({ removed: false, leftovers: ['old'] });
   });

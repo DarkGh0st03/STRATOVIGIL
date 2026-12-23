@@ -10,7 +10,7 @@
  * confined process says about itself. It is not signed: whoever can write to
  * the host can forge it.
  */
-import { mkdir, mkdtemp, realpath, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { FsArtifactStore } from '../../adapters/index.js';
@@ -20,7 +20,7 @@ import { buildIdentity } from '../build-info.js';
 import { workspaceProblem } from '../workspace.js';
 import { ConfinementRefused, executeConfined, type ConfinedRun } from './execute.js';
 import { APPLICATION_DIRECTORY, DEFAULT_LIMITS, INPUT_DIRECTORY, PROFILE_VERSION, WORKSPACE_DIRECTORY, confinedUser, digestOf, type ConfinementLimits } from './profile.js';
-import { StagingError, collectWorkspace, distributionDigest, giveTo, makeWorkspace, stageDirectory, stageFile, stageWorkspace, withinBounds, writeNew, type StagedInput } from './staging.js';
+import { StagingError, collectWorkspace, distributionDigest, giveTo, liesIn, makeWorkspace, stageDirectory, stageFile, stageWorkspace, watchWorkspace, writeNew, type StagedInput } from './staging.js';
 
 export const RECORD_SCHEMA = 'stratovigil.confinement-record/v0.1';
 export const REFUSAL_SCHEMA = 'stratovigil.confinement-refusal/v0.1';
@@ -53,14 +53,15 @@ const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
 });
 
 export const USAGE = [
-  'Usage: node dist/application/confinement/main.js --image <id> --records <dir> [--new-workspace <dir>] <command> <arguments>',
+  'Usage: node dist/application/confinement/main.js --image <file> --records <dir> [--new-workspace <dir>] <command> <arguments>',
   '',
   'Runs one command in a container without network, credentials or write access to',
   'its inputs. The container starts only if the engine reports exactly the required',
   'settings. There is no fallback to a run without confinement.',
   '',
-  '  --image          id of the local image (sha256:...), as printed by the image build',
-  '  --records        directory for the record of the run; created when missing',
+  '  --image          image.json of the image build, which read the image back',
+  '  --records        directory for the record of the run; created when missing;',
+  '                   not inside an input or the new workspace',
   '  --new-workspace  where a command that publishes leaves its workspace; must not exist',
   '',
   'Commands and arguments, as without confinement and without a workspace to write:',
@@ -130,6 +131,39 @@ function parse(args: readonly string[]): Request | null {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+interface BuiltImage {
+  readonly id: string;
+  readonly distribution: string;
+  /** Digest of the list of files the image build read back from the image. */
+  readonly contentSha256: string;
+}
+
+/**
+ * The image as its build described it. The label of an image is inherited by
+ * every image made from it, so a run takes only the id whose files were read.
+ */
+async function builtImage(file: string): Promise<BuiltImage> {
+  let value: unknown;
+  try {
+    value = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    throw new StagingError(`the description of the image cannot be read: ${messageOf(error)}`);
+  }
+  const { image, distribution, contentSha256 } = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  if (typeof image !== 'string' || typeof distribution !== 'string' || typeof contentSha256 !== 'string' || !isSha256Hex(contentSha256)) throw new StagingError(`${file} is not the description of an image`);
+  return { id: image, distribution, contentSha256 };
+}
+
+/** Refuses places for records and results that would change an input or one another. */
+async function checkPlaces(request: Request): Promise<void> {
+  const inputs = [...request.values].filter(([flag]) => ['directory', 'workspace'].includes(request.profile.flags[flag]?.kind ?? '')).map(([, value]) => value);
+  const outputs = [request.records, ...(request.newWorkspace === null ? [] : [request.newWorkspace])];
+  for (const input of inputs) {
+    for (const output of outputs) if (await liesIn(input, output)) throw new StagingError(`${output} is inside an input`);
+  }
+  if (request.newWorkspace !== null && (await liesIn(request.newWorkspace, request.records))) throw new StagingError('the records are inside the new workspace');
+}
 
 async function writeRecord(directory: string, value: unknown): Promise<string> {
   const bytes = canonicalBytes(value);
@@ -229,6 +263,8 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       if (problem !== null) throw new StagingError(problem.message);
       if (await stat(newWorkspace).then(() => true, () => false)) throw new StagingError('the new workspace exists already');
     }
+    await checkPlaces(request);
+    const image = await builtImage(request.image);
     const staged = await stage(request, input, workspace);
     const user = confinedUser();
     // Readable for the user of the run also where the caller's files are private; the mount keeps the inputs unchanged.
@@ -240,25 +276,30 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     const startedAt = new Date().toISOString();
     const profile = { version: PROFILE_VERSION, command, limits: { ...limits } };
     const distribution = dependencies.distribution ?? (await distributionDigest());
+    const common = { profile, inputs: staged.inputs };
+    const withinBounds = request.profile.publishes ? await watchWorkspace(workspace, bounds, limits.outputBytes) : () => Promise.resolve(true);
     let run: ConfinedRun;
     try {
+      if (image.distribution !== distribution) throw new ConfinementRefused(['the image was built from another build than this wrapper']);
       run = await executeConfined(runtime, {
-        image: request.image,
+        image: image.id,
         distribution,
         argv: staged.argv,
         input,
         workspace: request.profile.publishes ? workspace : null,
         user,
         limits,
-        withinBounds: () => (request.profile.publishes ? withinBounds(workspace, bounds) : Promise.resolve(true)),
+        withinBounds,
         ...(dependencies.signal === undefined ? {} : { signal: dependencies.signal }),
       });
     } catch (error) {
       if (!(error instanceof ConfinementRefused)) {
-        say({ result: 'stopped', ending: 'lost', message: messageOf(error) });
+        // The engine failed after the profile was applied: how the run ended is not known.
+        const record = await writeRecord(request.records, { schema: RECORD_SCHEMA, ...common, image, comparison: 'conforms', effective: null, outputs: null, ending: 'lost', startedAt, finishedAt: new Date().toISOString() });
+        say({ result: 'stopped', ending: 'lost', message: messageOf(error), record });
         return EXIT_STOPPED;
       }
-      const record = await writeRecord(request.records, { schema: REFUSAL_SCHEMA, profile, image: request.image, reasons: error.reasons, inputs: staged.inputs, at: startedAt });
+      const record = await writeRecord(request.records, { schema: REFUSAL_SCHEMA, ...common, image, reasons: error.reasons, at: startedAt });
       say({ result: 'not-confined', reasons: error.reasons, started: false, record });
       return EXIT_NOT_CONFINED;
     }
@@ -278,15 +319,14 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     const usable = run.ending === 'exited' && unusable === null;
     const record = await writeRecord(request.records, {
       schema: RECORD_SCHEMA,
-      profile,
+      ...common,
       profileSha256: digestOf(profile),
-      image: { id: request.image, distribution },
+      image,
       comparison: 'conforms',
       effective: run.effective,
       effectiveSha256: digestOf(run.effective),
       engine: run.engine,
       build: await buildIdentity(),
-      inputs: staged.inputs,
       outputs,
       ending: unusable === null ? run.ending : 'unusable-output',
       exitCode: run.exitCode,

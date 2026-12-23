@@ -24,7 +24,7 @@ export class DockerError extends Error {
 
 interface Finished {
   readonly code: number | null;
-  readonly output: AttachedOutput;
+  readonly output: Omit<AttachedOutput, 'clientCode'>;
 }
 
 function execute(executable: string, args: readonly string[], options: AttachOptions, timeoutMs?: number): Promise<Finished> {
@@ -110,8 +110,8 @@ export class DockerRuntime implements ContainerRuntime {
   }
 
   async start(id: string, options: AttachOptions): Promise<AttachedOutput> {
-    // The client's exit code repeats the one of the container; the caller reads it from `inspect`.
-    return (await execute(this.executable, ['start', '--attach', id], options)).output;
+    const { code, output } = await execute(this.executable, ['start', '--attach', id], options);
+    return { ...output, clientCode: code };
   }
 
   async kill(id: string): Promise<void> {

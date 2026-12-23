@@ -14,7 +14,7 @@ import { CONFINED_LABEL, createArguments, differences, digestOf, effectiveConfig
  * How a started run ended. Only `exited` lets the command speak for itself:
  * after any other ending nothing it wrote or printed may be used.
  */
-export type Ending = 'exited' | 'timeout' | 'out-of-memory' | 'output-limit' | 'interrupted' | 'killed';
+export type Ending = 'exited' | 'timeout' | 'out-of-memory' | 'output-limit' | 'interrupted' | 'killed' | 'output-lost';
 
 export interface ConfinedRequest {
   readonly image: string;
@@ -104,7 +104,7 @@ export async function executeConfined(runtime: ContainerRuntime, request: Confin
     const unchanged = digestOf(effectiveConfiguration(after, spec)) === digestOf(effective);
     const exitCode = typeof state['ExitCode'] === 'number' ? state['ExitCode'] : -1;
     const ended = state['Running'] === false && unchanged && exitCode >= 0 && exitCode < 128;
-    const ending: Ending = run.stopped ?? (state['OOMKilled'] === true ? 'out-of-memory' : !(await request.withinBounds()) ? 'output-limit' : ended ? 'exited' : 'killed');
+    const ending: Ending = run.stopped ?? (state['OOMKilled'] === true ? 'out-of-memory' : !(await request.withinBounds()) ? 'output-limit' : !ended ? 'killed' : run.clientCode === exitCode ? 'exited' : 'output-lost');
     await remove();
     return { ending, exitCode, stdout: run.stdout, stderr: run.stderr, engine, effective, wallMs: run.wallMs, removed, leftovers };
   } finally {
@@ -113,7 +113,7 @@ export async function executeConfined(runtime: ContainerRuntime, request: Confin
 }
 
 /** Starts the container and returns when it has ended or was stopped by a bound. */
-async function supervise(runtime: ContainerRuntime, id: string, request: ConfinedRequest): Promise<{ stopped: Ending | null; stdout: string; stderr: string; wallMs: number }> {
+async function supervise(runtime: ContainerRuntime, id: string, request: ConfinedRequest): Promise<{ stopped: Ending | null; stdout: string; stderr: string; clientCode: number | null; wallMs: number }> {
   const progress: { stopped: Ending | null; finished: boolean } = { stopped: null, finished: false };
   let release: () => void = () => undefined;
   const killed = new Promise<void>((resolve) => { release = resolve; });
@@ -141,7 +141,7 @@ async function supervise(runtime: ContainerRuntime, id: string, request: Confine
       killed.then(() => null),
     ]);
     progress.finished = true;
-    return { stopped: progress.stopped, stdout: output?.stdout ?? '', stderr: output?.stderr ?? '', wallMs: Math.round(performance.now() - startedAt) };
+    return { stopped: progress.stopped, stdout: output?.stdout ?? '', stderr: output?.stderr ?? '', clientCode: output?.clientCode ?? null, wallMs: Math.round(performance.now() - startedAt) };
   } finally {
     progress.finished = true;
     clearTimeout(deadline);

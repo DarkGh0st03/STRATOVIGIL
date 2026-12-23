@@ -27,7 +27,7 @@ describe('settings asked from the engine', () => {
 
   it.each([
     '--pull never', '--network none', '--read-only', '--user 10001:10001', '--cap-drop ALL', '--security-opt no-new-privileges', '--security-opt seccomp=builtin',
-    '--ipc none', '--memory 1073741824 --memory-swap 1073741824', '--cpus 2', '--pids-limit 128', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777', '--ulimit cpu=600', '--restart no', '--log-driver none',
+    '--ipc none', '--memory 1073741824 --memory-swap 1073741824', '--cpus 2', '--pids-limit 128', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777', '--ulimit cpu=600', '--ulimit fsize=536870912', '--restart no', '--log-driver none',
   ])('has %s', (setting) => {
     expect(text).toContain(setting);
   });
@@ -55,6 +55,7 @@ describe('comparison with what the engine reports', () => {
     expect(differences(container(), spec)).toEqual([]);
     expect(after((c) => { (part(c, 'HostConfig')['MaskedPaths'] as string[]).push('/proc/more'); })).toEqual([]);
     expect(after((c) => { c['AppArmorProfile'] = 'docker-default'; })).toEqual([]);
+    expect(after((c) => { Object.assign(c, { Id: 'x', Name: '/x', RestartCount: 0, ExecIDs: null }); part(c, 'NetworkSettings')['SandboxID'] = 'x'; })).toEqual([]);
   });
 
   it('refuses a change of any single setting, reported or missing', () => {
@@ -91,6 +92,9 @@ describe('comparison with what the engine reports', () => {
     ['the label of another run', (c) => { part(c, 'Config')['Labels'] = {}; }],
     ['a setting this build does not know', (c) => { part(c, 'HostConfig')['NewSetting'] = { Enabled: true }; }],
     ['the same in the container settings', (c) => { part(c, 'Config')['NewSetting'] = 1; }],
+    ['a part this build does not know', (c) => { c['NewPart'] = { Enabled: true }; }],
+    ['a network setting this build does not know', (c) => { part(c, 'NetworkSettings')['Gateway'] = '10.0.0.1'; }],
+    ['another value of the label', (c) => { part(c, 'Config')['Labels'] = { 'stratovigil.confined': 'r2' }; }],
     ['input writable', (c) => { delete ((part(c, 'HostConfig')['Mounts'] as Json[])[0] ?? {})['ReadOnly']; }],
     ['input writable in effect', (c) => { ((c['Mounts'] as Json[])[0] ?? {})['RW'] = true; }],
     ['another source', (c) => { ((c['Mounts'] as Json[])[0] ?? {})['Source'] = '/scratch'; }],

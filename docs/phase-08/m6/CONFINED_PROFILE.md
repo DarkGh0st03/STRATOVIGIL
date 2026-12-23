@@ -13,19 +13,24 @@ end. The sequence is fixed:
 
 1. Every input is copied into a directory made for the run. Links, special
    files, repositories, label files, a home directory and the source tree are
-   refused. A workspace is accepted only when each file has the content its name
-   says.
-2. The container is created with every setting written out, from a local image
-   named by its id. The image must carry the digest of the product build that
-   runs the wrapper.
+   refused. So is everything named `holdout` or `.git` and everything below a
+   directory with such a name, wherever a link to it is. A workspace is accepted
+   only when each file has the content its name says. Records and results may
+   not go into an input.
+2. The container is created with every setting written out, from the local image
+   that the image build described in `image.json` after it had read the files
+   back. It is named by its id, so an image made from it is another image. The
+   image must be of the product build that runs the wrapper.
 3. The engine is asked what it will apply. The answer is compared with the
    profile, setting by setting. Every setting the profile does not name must be
    empty. **Any difference, also in a setting this build does not know, ends the
-   run before it starts.**
+   run before it starts.** Names, times and places of the engine's own files are
+   not settings; the comparison has a closed list of them.
 4. The container runs. The wrapper stops it at the time limit, when the
    workspace or an output stream passes its bound, or when it is interrupted.
-5. The engine is asked again. The settings must be the same, and the end must be
-   an ordinary exit.
+5. The engine is asked again. The settings must be the same, the end must be an
+   ordinary exit, and the client that carried the output must have ended with
+   the exit code of the container.
 6. What the command wrote is read after the container has ended. Each file must
    belong to a workspace and have the content its name says, no given file may be
    missing, and the one published run must be complete. Only then does the new
@@ -49,7 +54,7 @@ its place.
 | CPUs, processes | 2, 128 |
 | time | 300 s, by the wrapper; 600 s of CPU time for each process, by the kernel |
 | standard output and error | 16 MB each |
-| added to the workspace | 512 MB and 50 000 files |
+| added to the workspace | 512 MB and 50 000 files, by the wrapper; 512 MB for each single file, by the kernel |
 | environment | `PATH` and `NODE_VERSION` of the image, `HOME=/tmp`, `STRATOVIGIL_PROFILE` and `STRATOVIGIL_IMAGE` with the names of the profile and the image; what a process says from them is a statement, not evidence |
 | mounts | the copied inputs at `/in`, read-only; the new workspace at `/workspace` |
 
@@ -67,10 +72,16 @@ its place.
 None of them is a verdict. A stopped run leaves no workspace and prints none of
 the output of the command, so it cannot be mistaken for a rejection. The record
 of such a run names the ending: `timeout`, `out-of-memory`, `output-limit`,
-`interrupted`, `killed` or `unusable-output`.
+`interrupted`, `killed`, `output-lost`, `unusable-output`, or `lost` when the
+engine stopped answering after the start. A `lost` run has no settings in its
+record.
+
+Characters that direct a terminal or hide text are printed as `\u` escapes. In
+JSON the value stays the same.
 
 The record (`stratovigil.confinement-record/v0.1`) holds the profile and its
-digest, the image, the settings the engine reported and their digest, the
+digest, the image with the digest of its files as the image build read them,
+the settings the engine reported and their digest, the
 engine, the digests of the inputs, the published run, the ending and the time. A
 refusal has a schema of its own and lists the differences. The file name is the
 digest of its content.
@@ -99,9 +110,9 @@ engine that starts nothing.
 
 | Part | What is shown |
 | --- | --- |
-| refusals | 34 changed settings, one at a time, a missing image and an image of another build: nothing starts |
+| refusals | 34 changed settings, one at a time, a missing image, an image of another build and an image made from ours: nothing starts |
 | isolation | no name, no outside address, no metadata service and no listener on the host is reached, while the host reaches that listener; inputs, root and application cannot be written; a label file next to the mounted directories is not found; no variable of the caller arrives |
-| bounds | memory, time, CPU time, processes, workspace size, number of files, output, `/tmp`, interruption |
+| bounds | memory, time, CPU time, processes, workspace size also through deleted files, number of files, output, `/tmp`, interruption |
 | failure of the wrapper | the container of a killed wrapper is named by the next run and not used |
 | equality | same digests and same exposed result as native runs |
 
@@ -115,7 +126,13 @@ engine that starts nothing.
 - An administrator of the host, a compromised engine and an escape through the
   kernel are outside the guarantee.
 - The bound on the workspace is measured five times a second. A process can pass
-  it for a moment, and a bind mount has no quota.
+  it for a moment, and a bind mount has no quota. A file that is deleted while
+  open has no name to be counted by, so the wrapper also watches the free space
+  of the disk: a run is stopped when the disk has lost 256 MB more than the
+  bound. Until then such a file is not noticed, and a run can be stopped because
+  another program fills the disk.
+- The wrapper trusts `image.json`. Whoever can change that file can name another
+  image with the right label.
 - When the wrapper is killed, only the CPU time stays bounded. A container that
   waits stays until someone removes it.
 - The heap bound of the evaluator worker is not exact. With one pattern of

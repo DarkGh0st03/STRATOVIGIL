@@ -34,7 +34,7 @@ export interface ConfinementLimits {
   readonly cpuSeconds: number;
   /** Bound on each of standard output and standard error. */
   readonly streamBytes: number;
-  /** Bounds on what a run adds to its workspace. */
+  /** Bounds on what a run adds to its workspace. The kernel holds each single file to `outputBytes`. */
   readonly outputBytes: number;
   readonly outputFiles: number;
 }
@@ -116,6 +116,7 @@ export function createArguments(spec: ContainerSpec): string[] {
     '--pids-limit', String(limits.processes),
     '--ulimit', 'core=0',
     '--ulimit', `cpu=${String(limits.cpuSeconds)}`,
+    '--ulimit', `fsize=${String(limits.outputBytes)}`,
     '--log-driver', 'none',
     '--restart', 'no',
     '--hostname', 'confined',
@@ -202,6 +203,7 @@ function hostChecks(spec: ContainerSpec): Record<string, Check> {
     Ulimits: isSet([
       { Name: 'core', Hard: 0, Soft: 0 },
       { Name: 'cpu', Hard: limits.cpuSeconds, Soft: limits.cpuSeconds },
+      { Name: 'fsize', Hard: limits.outputBytes, Soft: limits.outputBytes },
     ]),
     Mounts: isMounts(mountsOf(spec), 'Target', (m) => m['ReadOnly'] !== true, (m) => record(m['BindOptions'])['Propagation']),
     MaskedPaths: covers(MASKED),
@@ -248,6 +250,13 @@ export function imageProblems(image: unknown, reference: string, distribution: s
 
 export const imageEnvironment = (image: unknown): string[] => list(record(record(image)['Config'])['Env']).map(String);
 
+/** What the engine says about a container besides its settings: names, times, places of its own files. */
+const DESCRIPTIVE = new Set(['Id', 'Created', 'State', 'ResolvConfPath', 'HostnamePath', 'HostsPath', 'LogPath', 'Name', 'Driver', 'Platform', 'MountLabel', 'ProcessLabel', 'GraphDriver', 'Storage', 'ImageManifestDescriptor']);
+const COMPARED = new Set(['HostConfig', 'Config', 'Image', 'Path', 'Args', 'Mounts', 'AppArmorProfile', 'NetworkSettings']);
+const NETWORK_PARTS = new Set(['SandboxID', 'SandboxKey', 'Networks', 'Ports']);
+const unknownParts = (value: Record<string, unknown>, known: (name: string) => boolean, prefix: string): string[] =>
+  Object.keys(value).filter((name) => !known(name) && !isEmpty(value[name])).map((name) => `${prefix}${name} is not known: ${stable(value[name])}`);
+
 /** Every difference between the profile and what the engine says it will apply. */
 export function differences(container: unknown, spec: ContainerSpec): string[] {
   const value = record(container);
@@ -261,6 +270,8 @@ export function differences(container: unknown, spec: ContainerSpec): string[] {
     ...(['', 'docker-default', undefined].includes(value['AppArmorProfile'] as string | undefined) ? [] : [`AppArmorProfile is ${stable(value['AppArmorProfile'])}`]),
     ...(is(['none'])(Object.keys(record(network['Networks']))) ? [] : [`Networks is ${stable(Object.keys(record(network['Networks'])))}`]),
     ...(isEmpty(network['Ports']) ? [] : [`Ports is ${stable(network['Ports'])}`]),
+    ...unknownParts(value, (name) => DESCRIPTIVE.has(name) || COMPARED.has(name), ''),
+    ...unknownParts(network, (name) => NETWORK_PARTS.has(name), 'NetworkSettings.'),
   ];
 }
 

@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { runCli as RunCli } from '../../src/application/cli.js';
 import { runConfined } from '../../src/application/confinement/command.js';
 import { DEFAULT_LIMITS, type ConfinementLimits } from '../../src/application/confinement/profile.js';
+import { watchWorkspace } from '../../src/application/confinement/staging.js';
+import { visible } from '../../src/application/confinement/text.js';
 import { sha256Hex } from '../../src/foundation/index.js';
 import { M3_FIXTURES, ROOT, Scratch, expectedOutcomes, requireBuild } from '../application/m3-world.js';
 import { DISTRIBUTION, FakeRuntime, IMAGE, type Started } from './fake-runtime.js';
@@ -38,6 +40,13 @@ async function product({ mounts, argv }: Started): Promise<{ code: number; stdou
   return { code, ...text };
 }
 
+/** What the image build writes about an image. */
+function imageFile(changes: Json = {}): string {
+  const file = scratch.fresh('image.json');
+  writeFileSync(file, JSON.stringify({ image: IMAGE, distribution: DISTRIBUTION, contentSha256: '4'.repeat(64), ...changes }));
+  return file;
+}
+
 interface Outcome {
   readonly code: number;
   readonly out: string;
@@ -47,13 +56,13 @@ interface Outcome {
   readonly runtime: FakeRuntime;
 }
 
-async function confined(args: readonly string[], options: { behaviour?: FakeRuntime['behaviour']; runtime?: FakeRuntime; limits?: Partial<ConfinementLimits>; publishes?: boolean; workspace?: string } = {}): Promise<Outcome> {
+async function confined(args: readonly string[], options: { behaviour?: FakeRuntime['behaviour']; runtime?: FakeRuntime; limits?: Partial<ConfinementLimits>; publishes?: boolean; workspace?: string; records?: string; image?: string } = {}): Promise<Outcome> {
   const runtime = options.runtime ?? new FakeRuntime();
   runtime.behaviour = options.behaviour ?? product;
-  const recordsDirectory = scratch.fresh('records');
+  const recordsDirectory = options.records ?? scratch.fresh('records');
   const workspace = options.workspace ?? scratch.fresh('workspace');
   const text = { out: '', error: '' };
-  const code = await runConfined(['--image', IMAGE, '--records', recordsDirectory, ...(options.publishes === false ? [] : ['--new-workspace', workspace]), ...args], {
+  const code = await runConfined(['--image', options.image ?? imageFile(), '--records', recordsDirectory, ...(options.publishes === false ? [] : ['--new-workspace', workspace]), ...args], {
     runtime,
     distribution: DISTRIBUTION,
     limits: { ...DEFAULT_LIMITS, ...options.limits },
@@ -80,6 +89,7 @@ beforeAll(async () => {
   expect(os.tmpdir()).toBe(temporary);
   ({ runCli } = (await import(pathToFileURL(path.join(ROOT, 'dist', 'application', 'cli.js')).href)) as { runCli: typeof RunCli });
   ingested = await confined(INGEST);
+  expect(ingested.code, ingested.out).toBe(0);
   ingestRun = String(parse(ingested.out)['runId']);
 });
 afterAll(() => { scratch.dispose(); });
@@ -109,7 +119,7 @@ describe('a chain of confined commands', () => {
   it('records the run without a path of the host', () => {
     expect(ingested.records).toHaveLength(1);
     const [record = {}] = ingested.records;
-    expect(record).toMatchObject({ schema: 'stratovigil.confinement-record/v0.1', comparison: 'conforms', ending: 'exited', exitCode: 0, containerRemoved: true, outputs: { run: ingestRun }, image: { id: IMAGE, distribution: DISTRIBUTION }, profile: { command: 'ingest', limits: DEFAULT_LIMITS } });
+    expect(record).toMatchObject({ schema: 'stratovigil.confinement-record/v0.1', comparison: 'conforms', ending: 'exited', exitCode: 0, containerRemoved: true, outputs: { run: ingestRun }, image: { id: IMAGE, distribution: DISTRIBUTION, contentSha256: '4'.repeat(64) }, profile: { command: 'ingest', limits: DEFAULT_LIMITS } });
     expect((record['inputs'] as Json[]).map((i) => i['role'])).toEqual(['fixture', 'config', 'candidates']);
     for (const word of [scratch.dir, 'stratovigil-confined-', ROOT]) expect(JSON.stringify(record)).not.toContain(word);
   });
@@ -167,6 +177,7 @@ describe('a run that gives no result', () => {
     const outcome = await confined(INGEST, { runtime });
     expect(outcome.code).toBe(75);
     expect(outcome.report).toMatchObject({ ending: 'lost' });
+    expect(outcome.records).toEqual([expect.objectContaining({ schema: 'stratovigil.confinement-record/v0.1', ending: 'lost', effective: null, outputs: null })]);
     nothing(outcome);
   });
 
@@ -222,8 +233,16 @@ describe('inputs that are not given to a run', () => {
     change(directory);
     return ['ingest', '--fixture', directory, '--config', path.join(FIXTURE, 'ingest-config.json')];
   };
-  const refused = async (args: readonly string[]): Promise<void> => {
-    const outcome = await confined(args);
+  const CONFIG = path.join(FIXTURE, 'ingest-config.json');
+  /** A fixture at `name` below a new directory, with one more in `in`. */
+  const placed = (name: string): string => {
+    const directory = path.join(scratch.fresh('place'), name);
+    mkdirSync(path.join(directory, 'in'), { recursive: true });
+    for (const d of [directory, path.join(directory, 'in')]) writeFileSync(path.join(d, 'bundle.json'), '{}');
+    return directory;
+  };
+  const refused = async (args: readonly string[], options: Parameters<typeof confined>[1] = {}): Promise<void> => {
+    const outcome = await confined(args, options);
     expect(outcome.code).toBe(65);
     expect(outcome.runtime.steps).toEqual([]);
     expect(outcome.records).toEqual([]);
@@ -236,6 +255,14 @@ describe('inputs that are not given to a run', () => {
     ['labels', () => fixtureWith((d) => { mkdirSync(path.join(d, 'x')); writeFileSync(path.join(d, 'x', 't2.labels.json'), '{}'); })],
     ['the root of the computer', () => ['ingest', '--fixture', path.parse(ROOT).root, '--config', path.join(FIXTURE, 'ingest-config.json')]],
     ['the source tree', () => ['ingest', '--fixture', ROOT, '--config', path.join(FIXTURE, 'ingest-config.json')]],
+    ['a file named labels.json', () => fixtureWith((d) => { writeFileSync(path.join(d, 'labels.json'), '{}'); })],
+    ['a directory named holdout', () => ['ingest', '--fixture', placed('holdout'), '--config', CONFIG]],
+    ['a directory below one named Holdout', () => ['ingest', '--fixture', placed('Holdout/a/b'), '--config', CONFIG]],
+    ['a repository itself', () => ['ingest', '--fixture', placed('.git'), '--config', CONFIG]],
+    ['a link to a directory below holdout', () => { const link = scratch.fresh('link'); symlinkSync(placed('holdout/x'), link); return ['ingest', '--fixture', path.join(link, 'in'), '--config', CONFIG]; }],
+    ['a link named holdout to an ordinary directory', () => { const at = placed('plain'); const link = path.join(path.dirname(at), 'holdout'); symlinkSync(at, link); return ['ingest', '--fixture', path.join(link, 'in'), '--config', CONFIG]; }],
+    ['a file below holdout', () => ['ingest', '--fixture', FIXTURE, '--config', path.join(placed('holdout'), 'bundle.json')]],
+    ['a workspace below holdout', () => { const at = path.join(placed('holdout'), 'w'); cpSync(ingested.workspace, at, { recursive: true }); return ['verify', '--workspace', at, '--run', ingestRun]; }],
     ['a missing file', () => ['ingest', '--fixture', FIXTURE, '--config', path.join(FIXTURE, 'none.json')]],
     ['a directory in place of a file', () => ['ingest', '--fixture', FIXTURE, '--config', FIXTURE]],
     ['a directory that is not a workspace', () => ['verify', '--workspace', FIXTURE, '--run', ingestRun]],
@@ -266,6 +293,51 @@ describe('inputs that are not given to a run', () => {
     await refused(['verify', '--workspace', copy, '--run', ingestRun]);
   });
 
+  it('puts nothing into a directory it reads, and no record into the new workspace', async () => {
+    const before = tree(ingested.workspace);
+    const link = scratch.fresh('link-to-workspace');
+    symlinkSync(ingested.workspace, link);
+    const verify = ['verify', '--workspace', ingested.workspace, '--run', ingestRun];
+    for (const at of [ingested.workspace, link]) {
+      await refused(verify, { records: path.join(at, 'records') });
+      await refused(verify, { workspace: path.join(at, 'new', 'one') });
+    }
+    const workspace = scratch.fresh('both');
+    await refused(INGEST, { workspace, records: path.join(workspace, 'records') });
+    await refused(['ingest', '--fixture', FIXTURE, '--config', path.join(FIXTURE, 'ingest-config.json')], { records: path.join(FIXTURE, 'records') });
+    expect(tree(ingested.workspace)).toEqual(before);
+  });
+
+  it('takes an image only from the description its build wrote', async () => {
+    for (const image of [IMAGE, scratch.fresh('none'), imageFile({ contentSha256: undefined }), imageFile({ image: 1 }), imageFile({ contentSha256: 'x' })]) await refused(INGEST, { image });
+    const other = await confined(INGEST, { image: imageFile({ distribution: '5'.repeat(64) }) });
+    expect(other.code).toBe(69);
+    expect(other.runtime.steps).toEqual([]);
+    // An image made from the right one has its label and another id.
+    const derived = new FakeRuntime();
+    derived.image = { ...derived.image, Id: `sha256:${'6'.repeat(64)}` };
+    expect((await confined(INGEST, { runtime: derived })).code).toBe(69);
+  });
+
+  it('refuses the source tree by its place, not by what is in it', async () => {
+    const outcome = await confined(['ingest', '--fixture', ROOT, '--config', path.join(FIXTURE, 'ingest-config.json')]);
+    expect(outcome.report['message']).toContain('holds more than the input of a run');
+  });
+
+  it('refuses a temporary directory that cannot be mounted', async () => {
+    const odd = path.join(scratch.fresh('odd'), 'a,b');
+    mkdirSync(odd, { recursive: true });
+    const names = ['TMPDIR', 'TEMP', 'TMP'];
+    for (const name of names) process.env[name] = odd;
+    try {
+      const outcome = await confined(INGEST);
+      expect([outcome.code, outcome.report['message'], outcome.runtime.steps]).toEqual([65, 'the path of the temporary directory cannot be mounted', []]);
+      expect(readdirSync(odd)).toEqual([]);
+    } finally {
+      for (const name of names) process.env[name] = temporary;
+    }
+  });
+
   it('does not write over an existing directory or into the source tree', async () => {
     const existing = scratch.fresh('existing');
     mkdirSync(existing);
@@ -275,9 +347,39 @@ describe('inputs that are not given to a run', () => {
   });
 });
 
+describe('the measure of a workspace', () => {
+  const wide = { files: 10, bytes: 1000 };
+
+  it('counts what the disk lost, also when no file shows it', async () => {
+    const directory = scratch.fresh('measured');
+    mkdirSync(directory);
+    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe(true);
+    // As if the disk had lost more than the bound and the margin.
+    expect(await (await watchWorkspace(directory, wide, -1e15))()).toBe(false);
+    writeFileSync(path.join(directory, 'x'), 'x'.repeat(1001));
+    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe(false);
+  });
+
+  it('is asked during a run', async () => {
+    const outcome = await confined(INGEST, { limits: { outputBytes: 2000, wallMs: 5000 }, behaviour: async (s) => { await product(s); return new Promise(() => undefined); } });
+    expect(outcome.report).toMatchObject({ ending: 'output-limit' });
+    expect(outcome.runtime.steps).toContain('kill');
+  });
+});
+
+describe('text for a terminal', () => {
+  it('has no character that directs it, and keeps the value of JSON', () => {
+    const value = { a: 'è 漢 \u{1f600}\n\t', b: '\u001b[2J\u009b31m\u202e\u2066\u200b\ufeff\u2028\u007f\r', c: '\u{e0001}' };
+    const text = JSON.stringify(value, null, 2);
+    expect(visible(text)).toMatch(/^[\n\u0020-\u007e\u00e8\u6f22\u{1f600}]*$/u);
+    expect(JSON.parse(visible(text))).toEqual(value);
+    expect(visible('a\r\nb\u001b')).toBe('a\\u000d\nb\\u001b');
+  });
+});
+
 describe('arguments', () => {
   const run = async (args: readonly string[]): Promise<number> => runConfined(args, { runtime: new FakeRuntime(), distribution: DISTRIBUTION, io: { out: () => undefined, error: () => undefined } });
-  const own = ['--image', IMAGE, '--records', 'r'];
+  const own = ['--image', 'image.json', '--records', 'r'];
 
   it.each<[string, readonly string[]]>([
     ['nothing', []],
