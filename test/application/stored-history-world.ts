@@ -40,6 +40,8 @@ export async function storeIn(ws: string, value: unknown): Promise<CanonicalRef>
 
 export interface StoredHistoryWorld {
   readonly ws: string;
+  /** The ingest run of the evidence. */
+  readonly runId: string;
   readonly ancestry: CanonicalRef;
   readonly finalOverlay: CanonicalRef;
   readonly derivation: CanonicalRef;
@@ -65,7 +67,7 @@ export async function storedHistoryWorld(dir: string): Promise<StoredHistoryWorl
     const ref = await storeIn(ws, JSON.parse(new TextDecoder().decode(got(serializeVariableEnvironment(env)))) as unknown);
     return storeIn(ws, { schema: ENVIRONMENT_DERIVATION_SCHEMA, environment: { ref, environmentDigest: env.environmentDigest }, parent: null, overlays: { ancestry: h.value.ref, finalOverlay }, policy });
   };
-  return { ws, ancestry: h.value.ref, finalOverlay, derivation: await derive(HENV), derive };
+  return { ws, runId, ancestry: h.value.ref, finalOverlay, derivation: await derive(HENV), derive };
 }
 
 /** A supplied history in the store, and the record of its verification. */

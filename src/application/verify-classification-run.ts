@@ -24,13 +24,13 @@ import {
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION } from '../verification/index.js';
-import { CLASSIFICATION_EVALUATION_DEADLINE_MS, analysisVersions, classifyConfiguration, envelopeInputs, profileUse, publishAnalysisRun, readAnalysisRun } from './analysis-run.js';
+import { CLASSIFICATION_EVALUATION_DEADLINE_MS, classifyConfiguration, envelopeInputs, profileUse, publishAnalysisRun, readAnalysisRun } from './analysis-run.js';
 import { profileOfThisBuild } from './classification-objects.js';
 import { repeatClassification } from './classification-use.js';
 import { verifyGroupAdapterLineage } from './group-lineage.js';
 import { verifyPublishedRun } from './integrity.js';
 import { fail, readJson, storeCanonical } from './path-common.js';
+import { classificationCheckVersions } from './classification-record-binding.js';
 
 type Check = ClassificationCheck['checks'][number];
 const equal = (a: unknown, b: unknown): boolean => {
@@ -98,10 +98,7 @@ export async function verifyClassificationRun(store: ArtifactStore, runId: strin
     outcome: verificationStatus === 'VERIFIED' ? now.exposed.outcome : 'UNKNOWN',
     authorization: 'not-established',
   });
-  const versions = analysisVersions([
-    { name: 'request-verifier', value: REQUEST_VERIFIER_VERSION },
-    { name: 'history-classification-verifier', value: HISTORY_CLASSIFICATION_VERIFIER_VERSION },
-  ]);
+  const versions = classificationCheckVersions();
   const recordRef = await storeCanonical(store, record, null, 'classification-check');
   const configRef = await storeCanonical(store, { schema: VERIFY_CLASSIFICATION_CONFIG_SCHEMA, classifyRunSemantic: run.semanticDigest, build, evaluationDeadlineMs: CLASSIFICATION_EVALUATION_DEADLINE_MS, versions }, null, 'configuration');
   const published = await publishAnalysisRun(

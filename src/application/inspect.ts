@@ -13,11 +13,11 @@
  * the certificate kind); otherwise the record is not used either.
  */
 import { FsArtifactStore } from '../adapters/index.js';
-import { PathCertificate, PathResult, VerificationRecord, exposedLabelOf, type BuildIdentity, type ComponentVersions, type VerificationStatus } from '../domain/index.js';
-import { mandatoryChecksOf, statusOf } from '../verification/index.js';
+import { PathResult, VerificationRecord, exposedLabelOf, type BuildIdentity, type ComponentVersions, type VerificationStatus } from '../domain/index.js';
 import { buildIdentity } from './build-info.js';
 import { CommandFailure, componentVersions, fail, outputRef, readJson, readPathRun } from './path-common.js';
 import type { CommandOutcome } from './validate.js';
+import { pathRecordDifferences } from './path-record-binding.js';
 import { workspaceProblem } from './workspace.js';
 
 export interface InspectOptions {
@@ -27,8 +27,6 @@ export interface InspectOptions {
   readonly components?: ComponentVersions;
   readonly build?: BuildIdentity;
 }
-
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 async function run(options: InspectOptions, store: FsArtifactStore): Promise<Record<string, unknown>> {
   const { manifest } = await readPathRun(store, options.run, 'validate');
@@ -50,33 +48,9 @@ async function run(options: InspectOptions, store: FsArtifactStore): Promise<Rec
       reasons.push('verification record malformed');
     } else {
       const r = record.data;
-      const components = options.components ?? componentVersions();
-      const build = options.build ?? (await buildIdentity());
-      // The recorded status must follow from the recorded checks: VERIFIED only with every mandatory check of the
-      // certificate kind passed and none failed or inconclusive (completeness, M3 final corrections).
-      let mandatory: readonly string[] | null = null;
-      if (result.certificate !== null) {
-        const cert = PathCertificate.safeParse(await readJson(store, result.certificate, 'certificate'));
-        mandatory = cert.success ? mandatoryChecksOf(cert.data) : null;
-      }
-      const checks: [string, boolean][] = [
-        ['validate run', r.validateRunSemantic === manifest.semanticDigest],
-        ['validate run dependency', v.manifest.semantic.dependsOn.some((d) => d.role === 'validate-run' && d.semanticDigest === manifest.semanticDigest)],
-        ['path result', same(r.result, resultRef)],
-        ['certificate', same(r.certificate, result.certificate)],
-        ['engine label', r.engineLabel === result.engineLabel],
-        ['ingest run', r.bindings.ingestRunSemantic === result.bindings.ingestRunSemantic],
-        ['snapshot', same(r.bindings.snapshot, result.bindings.snapshot)],
-        ['specification', same(r.bindings.spec, result.bindings.spec)],
-        ['candidate', same(r.bindings.candidate, result.bindings.candidate)],
-        ['validate configuration', r.bindings.validateSemanticConfigDigest === manifest.semantic.semanticConfigDigest],
-        ['ingest configuration', r.bindings.ingestSemanticConfigDigest === result.bindings.ingestSemanticConfigDigest],
-        ['component versions', same(r.components, components)],
-        ['build identity', same(r.build, build)],
-        ['exposure', same(r.exposed, exposedLabelOf(r.engineLabel, r.verificationStatus))],
-        ['verification status and checks', statusOf(r.checks, mandatory).status === r.verificationStatus],
-      ];
-      for (const [name, ok] of checks) if (!ok) reasons.push(`${name} differs`);
+      const certificate = result.certificate === null ? null : await readJson(store, result.certificate, 'certificate');
+      const question = { manifest, resultRef, result, certificate, verifyManifest: v.manifest, components: options.components ?? componentVersions(), build: options.build ?? (await buildIdentity()) };
+      for (const { name } of pathRecordDifferences(question, r)) reasons.push(`${name} differs`);
       if (reasons.length === 0) status = r.verificationStatus;
     }
   }

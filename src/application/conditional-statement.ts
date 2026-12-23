@@ -10,7 +10,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { ExposedClassification } from './request-exposure.js';
 
 /** The statement, or null when the outcome is not a verified CONDITIONAL one. */
-export function conditionalStatement(e: ExposedClassification): ConditionalStatement | null {
+export function conditionalStatement(e: Pick<ExposedClassification, 'outcome' | 'dependsOn' | 'classification' | 'verification'>): ConditionalStatement | null {
   const { classification, verification, dependsOn } = e;
   if (e.outcome !== 'CONDITIONAL' || verification.verificationStatus !== 'VERIFIED' || verification.outcome !== 'CONDITIONAL') return null;
   // The record has to be the one of this claim, and about this key.

@@ -104,9 +104,21 @@ export const UNCERTAINTY_CODES: Readonly<Record<string, UncertaintyClass>> = Obj
   'request-not-classified': 'input-mismatch',
   'action-resource-mismatch': 'input-mismatch',
   'resource-invalid': 'input-mismatch',
+  // Codes of a path of one step.
+  'candidate-not-found': 'input-mismatch',
+  'candidate-input-error': 'input-mismatch',
+  'candidate-binding': 'input-mismatch',
+  'invalid-fixed-request': 'input-mismatch',
+  'request-spec-rejected': 'input-mismatch',
+  'conditions-not-declared': 'input-mismatch',
+  'candidate-state-unmodelled': 'unsupported-semantics',
+  'initial-state-not-established': 'unverifiable-state-change',
+  'goal-not-reached': 'unverifiable-state-change',
+  'deny-without-direct-basis': 'evaluator-failure',
+  'denial-attribution-ambiguous': 'evaluator-failure',
 });
 /** The class of the codes a stage passes on from outside this table. */
-const STAGE_CLASSES: Readonly<Record<string, UncertaintyClass>> = Object.freeze({ history: 'unverifiable-state-change', operational: 'evaluator-failure', evaluator: 'evaluator-failure', 'policy-validation': 'unsupported-semantics' });
+const STAGE_CLASSES: Readonly<Record<string, UncertaintyClass>> = Object.freeze({ history: 'unverifiable-state-change', operational: 'evaluator-failure', evaluator: 'evaluator-failure', 'policy-validation': 'unsupported-semantics', 'request-error': 'evaluator-failure', unsupported: 'unsupported-semantics', 'precondition-unknown': 'incomplete-evidence', 'precondition-not-satisfied': 'contradictory-observations' });
 
 export function uncertaintyClass(code: string): UncertaintyClass {
   const colon = code.indexOf(':');
