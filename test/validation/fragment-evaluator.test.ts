@@ -18,7 +18,7 @@ const TABLE: readonly (readonly [family: string, key: string, valueSets: readonl
   ['numeric', 'aws:MultiFactorAuthAge', [['1'], ['0.5', '2']], ['NumericEquals', 'NumericNotEquals', 'NumericLessThan', 'NumericLessThanEquals', 'NumericGreaterThan', 'NumericGreaterThanEquals', 'NumericLessThanIfExists']],
   ['date', 'aws:CurrentTime', [['2026-01-02T00:00:00Z']], ['DateEquals', 'DateNotEquals', 'DateLessThan', 'DateGreaterThanEquals', 'DateLessThanIfExists']],
   ['bool', 'aws:SecureTransport', [['true'], ['false']], ['Bool', 'BoolIfExists']],
-  ['ip', 'aws:SourceIp', [['10.0.0.0/30'], ['10.0.0.6']], ['IpAddress', 'IpAddressIfExists', 'NotIpAddressIfExists']],
+  ['ip', 'aws:SourceIp', [['10.0.0.0/30'], ['10.0.0.6']], ['IpAddress', 'IpAddressIfExists', 'NotIpAddress', 'NotIpAddressIfExists']],
   ['null', 'aws:PrincipalTag/team', [['true'], ['false']], ['Null']],
 ];
 const STATES: Readonly<Record<string, readonly string[]>> = {
@@ -61,7 +61,7 @@ describe('the fragment of an atom and the pinned evaluator', () => {
             if ((observed === 'Allowed') !== contains(fragment, state)) differences.push(`${operator} ${values.join()} at ${s ?? 'absent'}: evaluator ${observed}`);
           }
         }
-    expect(compared).toBe(192);
+    expect(compared).toBe(200);
     expect(differences).toEqual([]);
   }, 120_000);
 

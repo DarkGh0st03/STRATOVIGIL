@@ -302,7 +302,7 @@ function readOperator(name: string): Operator | string {
   if (rest === 'Null') return quantifier !== null || ifExists ? 'Null takes neither a set operator nor IfExists' : { ...plain, type: 'presence' };
   if (rest === 'Bool') return { ...plain, type: 'truth' };
   if (rest === 'IpAddress') return { ...plain, type: 'address' };
-  if (rest === 'NotIpAddress') return quantifier === null && !ifExists ? 'NotIpAddress on an absent key' : { ...plain, type: 'address', negated: true };
+  if (rest === 'NotIpAddress') return { ...plain, type: 'address', negated: true };
   for (const [prefix, type] of TYPES) {
     if (!rest.startsWith(prefix)) continue;
     const relation = rest.slice(prefix.length);

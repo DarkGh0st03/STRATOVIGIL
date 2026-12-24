@@ -71,9 +71,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.18.0';
+export const REQUEST_VERIFIER_VERSION = '0.19.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.10.0', resolver: '0.9.0', contextBuilder: '0.8.0', conclusionRules: '0.7.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.11.0', resolver: '0.9.0', contextBuilder: '0.8.0', conclusionRules: '0.7.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 

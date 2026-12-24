@@ -20,8 +20,6 @@
  *   version 0.2.0 (in 0.1.0 they were listed as `pattern`). An exact value
  *   that is no ARN is unsupported from version 0.7.0;
  * - policy variables (`${...}`) in a value, which depend on the request;
- * - `NotIpAddress` without `IfExists`: the pages state the absent-key rule
- *   for negated string and ARN operators only;
  * - an operator without a set operator on a key documented as multivalued
  *   (version 0.6.0): the pages require one and do not say what happens
  *   without it. Before, such a key was read as holding one value, and two
@@ -32,6 +30,10 @@
  * - dates in epoch form (the unit is not stated) and values not of the type
  *   of the operator, among them a date that names no day of the calendar or is
  *   finer than a millisecond (version 0.5.0).
+ *
+ * `NotIpAddress` is an atom from version 0.8.0: the pages say that a condition
+ * that requires the key not to match is true when the key is not there, and
+ * that this applies to every operator but `IfExists` and `Null`.
  *
  * Statement order, operator order and key order are kept as written. See
  * docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md.
@@ -94,7 +96,6 @@ export type UnsupportedReason =
   | 'pattern'
   | 'arn-components'
   | 'policy-variable'
-  | 'absent-key-undocumented'
   | 'epoch-date'
   | 'value-type'
   /** A key with a character outside ASCII. */
@@ -330,11 +331,6 @@ export function extractAtoms(policy: unknown, limits: AtomLimits = DEFAULT_ATOM_
         }
         if (lacksSetOperator(operator, key)) {
           reject('set-operator-missing', key, kp);
-          continue;
-        }
-        // With a set operator, absence is decided by the quantifier.
-        if (base === 'NotIpAddress' && !ifExists && quantifier === null) {
-          reject('absent-key-undocumented', key, kp);
           continue;
         }
         if (spec.pattern === true && base.startsWith('Arn') && texts.some((v) => (v.includes('*') || v.includes('?') ? v.split(':').length !== 6 : !v.startsWith('arn:') || v.split(':').length < 6))) {

@@ -69,12 +69,12 @@ const lying = (change: (o: Extract<EvaluatorObservation, { kind: 'evaluated' }>)
 });
 
 describe('a Deny that applies and that the evaluator does not name', () => {
-  const ELSEWHERE = { NotIpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
+  const ELSEWHERE = { StringNotEqualsIgnoreCase: { 'aws:PrincipalTag/site': 'here' } };
   const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
   const at: Case = {
     inline: { no: doc(deny()), ask: doc(allow()) },
     trust: doc(deny(ELSEWHERE, { Principal: '*', Resource: undefined }), trusts(), deny(undefined, { Principal: root, Resource: undefined })),
-    spec: { declaredContext: [environment('aws:SourceIp', 'network')] },
+    spec: { declaredContext: [environment('aws:PrincipalTag/site', 'site')] },
   };
   it('is not confirmed, and the claim that names it is not called false', async () => {
     const { input, claim } = await classify(at);
@@ -88,6 +88,16 @@ describe('a Deny that applies and that the evaluator does not name', () => {
       if (cell !== undefined) cell.decisive = [{ policy, statement }];
       expect((await verify(claim, input)).status).toBe('FAILED');
     }
+  });
+});
+
+describe('a key that only a condition that is not read names', () => {
+  it('is one of the claim, with the state or the declaration it has', async () => {
+    const said = { StringNotEqualsIgnoreCase: { 'aws:PrincipalAccount': MEMBER, 'aws:PrincipalTag/site': 'here' } };
+    const { input, claim } = await classify({ inline: { ask: doc(allow(), allow(said)), no: doc(deny()) }, trust: doc(trusts()), spec: { declaredContext: [environment('aws:PrincipalTag/site', 'site')] } });
+    expect([claim.fixed.map((x) => x.key), claim.assumptions.map((x) => x.subject)]).toEqual([['aws:principalaccount'], ['policy class vpc-endpoint', 'context key aws:PrincipalTag/site']]);
+    const v = await verify(claim, input);
+    expect([v.status, v.outcome]).toEqual(['VERIFIED', 'REJECTED']);
   });
 });
 
@@ -436,7 +446,7 @@ describe('concrete requests agree with the outcome', () => {
   const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:PrincipalTag/tls': [null, 'true', 'false'] } as const;
   type Key = keyof typeof universe;
   const condition = fc.oneof(
-    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:PrincipalTag/address'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
+    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:PrincipalTag/address'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals', 'StringLike', 'StringNotLike', 'StringEqualsIfExists'), fc.constant<Key>('aws:PrincipalTag/team'), fc.constantFrom('blue', 'blue*', 'r?d', '*')),
     fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:PrincipalTag/tls'), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constant('Null'), fc.constantFrom(...(Object.keys(universe) as Key[])), fc.constantFrom('true', 'false')),

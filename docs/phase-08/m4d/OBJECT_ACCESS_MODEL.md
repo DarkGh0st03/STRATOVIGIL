@@ -69,8 +69,5 @@ deny. So does a bucket whose policy was not observed.
 - A Deny of the bucket policy that names the account of the caller is denied
   by the evaluator without the statement that does it. The outcome is
   `UNKNOWN`, with `deny-not-robust`.
-- `NotIpAddress` without `IfExists` is not read by the verifier, because the
-  documentation does not give its result on an absent key: a bucket policy
-  that uses it leaves the outcome `UNKNOWN`.
 - The verifier rebuilds the request with code of its own. The registry and its
   sources are shared with the engine.

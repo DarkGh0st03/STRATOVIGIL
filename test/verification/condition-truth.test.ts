@@ -54,13 +54,14 @@ describe('the reading of conditions', () => {
     }
     expect(read('Bool', true)).toEqual(['aws:x', null, 'truth', 'eq', false, false, false]);
     expect(read('IpAddress', '10.0.0.0/8')).toEqual(['aws:x', null, 'address', 'eq', false, false, false]);
+    expect(read('NotIpAddress', '::1')).toEqual(['aws:x', null, 'address', 'eq', true, false, false]);
     expect(read('NotIpAddressIfExists', '::1')).toEqual(['aws:x', null, 'address', 'eq', true, true, false]);
     expect(testsOf({ Null: { k: 'true' } })[0]).toMatchObject({ type: 'presence', wantsAbsent: true });
     expect(testsOf({ Null: { k: false } })[0]).toMatchObject({ type: 'presence', wantsAbsent: false });
   });
 
   it('says what it does not read, and where', () => {
-    for (const operator of ['StringEqualsIgnoreCase', 'BinaryEquals', 'StringLessThan', 'NumericLike', 'ArnFoo', 'Nul', 'IfExists', '__proto__x', 'NullIfExists', 'ForAnyValue:Null', 'ForAnyValue:StringEqualsIfExists', 'NotIpAddress', 'DateNear']) expect(why(operator, 'true'), operator).not.toBe('read');
+    for (const operator of ['StringEqualsIgnoreCase', 'BinaryEquals', 'StringLessThan', 'NumericLike', 'ArnFoo', 'Nul', 'IfExists', '__proto__x', 'NullIfExists', 'ForAnyValue:Null', 'ForAnyValue:StringEqualsIfExists', 'DateNear']) expect(why(operator, 'true'), operator).not.toBe('read');
     for (const [operator, value] of [['StringEquals', '${aws:x}'], ['StringEquals', []], ['StringEquals', [null]], ['StringEquals', { a: 1 }], ['NumericEquals', '1e3'], ['NumericEquals', '01'], ['NumericEquals', '-007'], ['Bool', 'yes'], ['Null', ['true', 'false']], ['Null', 'maybe'], ['IpAddress', '10.0.0.0/33'], ['IpAddress', '10.0.0'], ['DateEquals', '1700000000'], ['ArnLike', 'arn:*'], ['ArnLike', 'a:b:c:d:e:f:*']] as const) expect(why(operator, value), `${operator} ${JSON.stringify(value)}`).not.toBe('read');
     expect(why('StringEquals', 'a', 'aws:to\u212Aen')).not.toBe('read');
     expect(readConditions([null, { Statement: ['x', { Effect: 'Maybe', Condition: {} }, { Effect: 'Allow', Condition: [] }, { Effect: 'Deny' }, { Effect: 'Deny', Condition: { StringEquals: {}, 'a/b~c': { 'k/1': 1 } } }] }, { Statement: { Effect: 'Allow', Condition: { Foo: { k: 1 } } } }, {}]).unread.map((u) => [u.policy, u.statement, u.pointer, u.key])).toEqual([
@@ -181,7 +182,7 @@ describe('truth vectors of all the values of a type', () => {
     const block = fc.tuple(fc.integer({ min: 0, max: 15 }), fc.integer({ min: 28, max: 32 }));
     fc.assert(
       fc.property(fc.array(fc.record({ negated: fc.boolean(), blocks: fc.array(block, { minLength: 1, maxLength: 2 }) }), { minLength: 1, maxLength: 3 }), (atoms) => {
-        const tests = testsOf(...atoms.map((a) => ({ [a.negated ? 'NotIpAddressIfExists' : 'IpAddress']: { k: a.blocks.map(([h, p]) => `10.0.0.${String(h)}/${String(p)}`) } })));
+        const tests = testsOf(...atoms.map((a) => ({ [a.negated ? 'NotIpAddress' : 'IpAddress']: { k: a.blocks.map(([h, p]) => `10.0.0.${String(h)}/${String(p)}`) } })));
         const oracle = atoms.map((a) => (s: string) => {
           const n = s.startsWith('10.0.0.') ? Number(s.slice(7)) : null;
           return a.blocks.some(([h, p]) => n !== null && Math.floor(n / 2 ** (32 - p)) === Math.floor(h / 2 ** (32 - p))) !== a.negated;

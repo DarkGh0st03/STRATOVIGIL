@@ -63,14 +63,14 @@ import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssu
 import { extractAtoms, normalizeKey, readsAnotherForm, type Atom } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
-import { CONTEXT_BUILDER_VERSION, contradiction, sayOneThing, varying } from './context.js';
+import { CONTEXT_BUILDER_VERSION, contradiction, referencedConditionKeys, sayOneThing, varying } from './context.js';
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.10.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.11.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -257,7 +257,8 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   const documents = resolved.policies.map((p) => prepared.documents.get(p.entryId));
   const extractions = documents.map((d) => extractAtoms(d));
   const entries = new Map(resolved.context.entries.map((e) => [normalizeKey(e.key), e]));
-  const referenced = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [normalizeKey(u.key)]))]));
+  // Every one, also under an operator that is not read: an extraction names the block then, and not its keys.
+  const referenced = new Set([...referencedConditionKeys(documents).values()].map(normalizeKey));
   parts.assumptions = assumptionsOf(resolved, referenced);
   // A domain says nothing of what another key about the same thing can be with each of its values. One that is certain is compared with it below.
   const user = prepared.resolution.facts?.principal.kind === 'iam-user';

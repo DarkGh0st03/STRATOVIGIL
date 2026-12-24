@@ -42,7 +42,7 @@ describe('profile versions', () => {
     const p = fragmentProfile();
     expect(p.schema).toBe(FRAGMENT_PROFILE_SCHEMA);
     expect(p.schema).toBe('stratovigil.fragment-profile/v0.2');
-    expect(p.versions).toEqual({ atoms: '0.7.0', algebra: '0.2.0', partitions: '0.4.0', residual: '0.1.0', environmentPartition: '0.3.0' });
+    expect(p.versions).toEqual({ atoms: '0.8.0', algebra: '0.2.0', partitions: '0.4.0', residual: '0.1.0', environmentPartition: '0.3.0' });
     expect(p.budgets).toEqual({ automatonStates: 4096, keyAutomatonStates: 8192, elementCells: 10, setSize: 256 });
     const base = fragmentProfileDigest(p);
     for (const k of ['automatonStates', 'keyAutomatonStates', 'elementCells', 'setSize'] as const) expect(fragmentProfileDigest({ ...p, budgets: { ...p.budgets, [k]: 1 } })).not.toBe(base);

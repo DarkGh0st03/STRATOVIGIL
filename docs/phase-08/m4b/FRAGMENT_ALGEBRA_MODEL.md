@@ -61,7 +61,7 @@ produces no atom:
 | `arn-components` | a wildcard pattern of an `Arn` operator that does not have six colon-delimited components; from extraction 0.7.0 also an exact value that is no ARN: `arn:` and at least six components |
 | `pattern` | extraction 0.1.0 only: any wildcard pattern; from 0.2.0 patterns are atoms |
 | `policy-variable` | a `${...}` value |
-| `absent-key-undocumented` | `NotIpAddress` without `IfExists` or a set operator: its result on an absent key is not documented |
+| `absent-key-undocumented` | extraction before 0.8.0 only: `NotIpAddress` without `IfExists` or a set operator. The documentation says that a condition that requires the key not to match is true when the key is absent, for every operator but `IfExists` and `Null`; from 0.8.0 it is an atom |
 | `key-form` | from extraction 0.4.0: a key with a character outside printable ASCII; keys are compared without case, and the pages do not say how other letters compare |
 | `epoch-date` | a date given as a number |
 | `value-type` | a value that is not of the family, or too many values; from extraction 0.5.0 also a date that names no day of the calendar (`2026-02-30`), the hour 24, or a value finer than a millisecond, which the platform would read as another instant |

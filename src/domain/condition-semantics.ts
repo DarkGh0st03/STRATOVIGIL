@@ -9,7 +9,7 @@
 import { canonicalDigest } from '../foundation/index.js';
 import { FRAGMENT_PROFILE_SCHEMA } from './fragment-profile.js';
 
-export const ATOM_EXTRACTION_VERSION = '0.7.0';
+export const ATOM_EXTRACTION_VERSION = '0.8.0';
 export const FRAGMENT_ALGEBRA_VERSION = '0.2.0';
 export const PARTITION_VERSION = '0.4.0';
 export const RESIDUAL_VERSION = '0.1.0';
@@ -71,7 +71,7 @@ export const FRAGMENT_ASSUMPTIONS: readonly string[] = Object.freeze([
   'set operators: ForAnyValue some value (false on absent and empty), ForAllValues every value (true on absent and empty), negated operators per value',
   'multivalued keys: declared by the caller; absent, empty and sets of values distinct; at most 10 cells of values and 256 values of a known set',
   'unsupported: set operators with IfExists or on a key not declared multivalued, plain operators on a multivalued key, Null where the empty set is possible',
-  'unsupported: IgnoreCase, Binary, policy variables, NotIpAddress without IfExists or set operator',
+  'unsupported: IgnoreCase, Binary, policy variables',
 ]);
 
 export interface FragmentProfile {

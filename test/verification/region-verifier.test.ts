@@ -55,7 +55,7 @@ describe('a proof of the engine', () => {
       fc.tuple(fc.constantFrom('StringLike', 'StringNotLike', 'StringEquals', 'StringNotEqualsIfExists'), fc.constant('k:text'), values(text)),
       fc.tuple(compare.map((c) => `Numeric${c}`), fc.constant('k:number'), values(number)),
       fc.tuple(compare.map((c) => `Date${c}`), fc.constant('k:date'), values(date)),
-      fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant('k:ip'), values(ip)),
+      fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant('k:ip'), values(ip)),
       fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant('k:bool'), values(fc.constantFrom('true', 'false'))),
       fc.tuple(fc.constant('Null'), fc.constantFrom('k:text', 'k:number', 'k:date', 'k:ip', 'k:bool'), fc.constantFrom('true', 'false').map((v) => [v])),
       fc.tuple(fc.constantFrom('ForAnyValue:StringLike', 'ForAllValues:StringEquals', 'ForAllValues:StringNotLike'), fc.constant('k:set'), values(text)),

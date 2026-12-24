@@ -85,7 +85,7 @@ const OPERATORS: Readonly<Record<Family, readonly string[]>> = {
   numeric: ['NumericEquals', 'NumericNotEquals', 'NumericLessThan', 'NumericLessThanEquals', 'NumericGreaterThan', 'NumericGreaterThanEquals'],
   date: ['DateEquals', 'DateNotEquals', 'DateLessThan', 'DateLessThanEquals', 'DateGreaterThan', 'DateGreaterThanEquals'],
   bool: ['Bool'],
-  ip: ['IpAddress', 'NotIpAddressIfExists'],
+  ip: ['IpAddress', 'NotIpAddress', 'NotIpAddressIfExists'],
 };
 const CONSTANTS: Readonly<Record<Family, readonly string[]>> = {
   ...UNIVERSE,
@@ -156,7 +156,9 @@ describe('atoms', () => {
     expect(cond({ StringLike: { k: 'a*' }, ArnEquals: { k: 'arn:aws:iam::*:role/x' }, ArnNotLike: { k: 'arn:aws:s3:::b?' } }).atoms.map((x) => x.base)).toEqual(['StringLike', 'ArnEquals', 'ArnNotLike']);
     expect(reasons({ ArnLike: { k: 'arn:aws:iam::*' }, ArnNotEquals: { k: ['arn:aws:iam::1:role/x', 'arn:aws:logs:r:1:log-group:*'] }, ArnEquals: { k: '*' } })).toEqual(['arn-components', 'arn-components', 'arn-components']);
     expect(reasons({ StringEquals: { k: '${aws:username}' } })).toEqual(['policy-variable']);
-    expect(reasons({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })).toEqual(['absent-key-undocumented']);
+    // From extraction 0.8.0 also the negated operator of addresses, which holds where the key is absent.
+    const elsewhere = cond({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } });
+    expect([elsewhere.unsupported, elsewhere.atoms.map((x) => [x.negated, x.ifExists])]).toEqual([[], [[true, false]]]);
     expect(reasons({ DateLessThan: { k: '1767225600' } })).toEqual(['epoch-date']);
     expect(reasons({ NumericEquals: { k: 'ten' }, Bool: { k: 'yes' }, IpAddress: { k: '10.0.0.0/33' }, DateEquals: { k: '2026-13-45' } })).toEqual(['value-type', 'value-type', 'value-type', 'value-type']);
     // From extraction 0.5.0: a day the month does not have, the hour 24 and a value finer than a millisecond.
