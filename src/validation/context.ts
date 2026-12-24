@@ -32,7 +32,7 @@ import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.3.0';
+export const CONTEXT_BUILDER_VERSION = '0.4.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -150,6 +150,8 @@ interface Bounds {
   /** Whether the key may be missing from the request, or hold no value. */
   readonly absent: boolean;
   readonly fits: (value: string) => boolean;
+  /** Every value fits: only that there is one is known. */
+  readonly any?: true;
   readonly rule: string;
 }
 
@@ -174,7 +176,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec):
       };
     }
     case 'aws:tokenissuetime':
-      return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, rule: 'a role acts with temporary credentials, which have an issue time' };
+      return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, any: true, rule: 'a role acts with temporary credentials, which have an issue time' };
     case 'aws:principalorgpaths':
     case 'aws:resourceorgpaths': {
       const account = key === 'aws:principalorgpaths' ? resolution.principalAccount : resolution.resourceAccount;
@@ -184,7 +186,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec):
       return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
     }
     case 'aws:sourceip':
-      return direct ? { absent: false, fits: () => true, rule: 'a request that uses no VPC endpoint has a source address' } : null;
+      return direct ? { absent: false, fits: () => true, any: true, rule: 'a request that uses no VPC endpoint has a source address' } : null;
     default:
       return direct && VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' } : null;
   }
@@ -192,15 +194,24 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec):
 
 /**
  * Why a key cannot be in this request as it is said to be, or null. A
- * declaration gives one state, which has to be possible. A domain gives
- * several, and may give more than can occur, but one of them has to be
- * possible: `none` is the key being absent or without values.
+ * declaration gives one state and a domain gives several: each has to be
+ * possible. One that is not could be the only one that is allowed, or the
+ * only one that is denied, and the outcome would seem to depend on the key.
+ * `none` is the key being absent or without values.
  */
-export function contradiction(key: string, said: { readonly by: 'declaration' | 'domain'; readonly none: boolean; readonly values: readonly string[] }, resolution: PolicyResolution, spec: RequestSpec): string | null {
+export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[] }, resolution: PolicyResolution, spec: RequestSpec): string | null {
   const bounds = boundsOf(key.toLowerCase(), resolution, spec);
-  if (bounds === null || (said.none && bounds.absent)) return null;
-  const possible = said.by === 'domain' ? said.values.some((v) => bounds.fits(v)) : !said.none && said.values.every((v) => bounds.fits(v));
-  return possible ? null : bounds.rule;
+  return bounds === null || ((!said.none || bounds.absent) && said.values.every((v) => bounds.fits(v))) ? null : bounds.rule;
+}
+
+/**
+ * What is known of a key that is said to vary, without its values: nothing,
+ * that it is always there, or more than that. In the last case some of the
+ * states it would be split over cannot occur, and it is not one that decides.
+ */
+export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec): 'open' | 'present' | 'limited' {
+  const bounds = boundsOf(key.toLowerCase(), resolution, spec);
+  return bounds === null ? 'open' : bounds.any === true ? 'present' : 'limited';
 }
 
 function sameValue(a: DeclaredContextEntry['value'], b: ContextEntry['value']): boolean {
@@ -285,7 +296,7 @@ export function buildRequestContext(input: ContextInput): BuiltContext {
     const { value } = declaration;
     const values = value.state === 'present' ? [value.value].flat() : [];
     // An environmental variable is no claim about its value.
-    const against = declaration.justification.kind === 'environment' ? null : contradiction(lower, { by: 'declaration', none: values.length === 0, values }, input.resolution, input.spec);
+    const against = declaration.justification.kind === 'environment' ? null : contradiction(lower, { none: values.length === 0, values }, input.resolution, input.spec);
     if (against !== null) {
       blockers.push({ code: 'context-inconsistent-with-evidence', message: `declared ${declaration.key} contradicts the request: ${against}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: input.resolution.principalEvidence.slice(0, 64) });
       entries.set(lower, unknownEntry(declaration.key, `declaration contradicts the request: ${against}`));

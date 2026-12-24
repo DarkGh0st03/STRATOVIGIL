@@ -322,9 +322,9 @@
     {
       "id": "mc4-j06-states-narrowed",
       "category": "wrong-context-justification",
-      "artefact": "classification/depends/j06-states-narrowed.json",
+      "artefact": "classification/allowed/j06-states-narrowed.json",
       "expectedVerdict": "FAILED",
-      "description": "the source address is said to be always present",
+      "description": "an unknown key is said to be always present",
       "check": "regions"
     },
     {

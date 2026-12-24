@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.10.0';
+export const REQUEST_VERIFIER_VERSION = '0.11.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.3.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.5.0', resolver: '0.6.0', contextBuilder: '0.4.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -198,8 +198,8 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
   if (key === 'aws:sourceip') return !none;
   if (key === 'aws:tokenissuetime') return a.user || !none;
   if (key === 'aws:userid') {
-    if (none) return false;
-    if (a.user) return values.every((v) => !v.includes(':'));
+    // The unique id of a user is known here: without it neither are its groups, and nothing gets this far.
+    if (none || a.user) return false;
     const id = observedId(a);
     const before = id === null ? /^[^:]+:/u : new RegExp(`^${id}:`, 'u');
     return values.every((v) => before.test(v) && (a.session ? v.replace(before, '') === sessionNameOf(spec) : /^[^:]+$/u.test(v.replace(before, ''))));
@@ -210,6 +210,13 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
     return !none && values.every((v) => (m.organizationId === null ? v.startsWith('o-') : v.split('/')[0] === m.organizationId && v.includes('/')));
   }
   return true;
+}
+
+/** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
+function partlyFixed(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
+  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key)) return true;
+  if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
+  return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
 }
 
 /** What the evidence says of a key: its one state, null when it says nothing, or a reason when it should and does not. */
@@ -317,13 +324,15 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: A
       all.set(key, one);
       fixed.add(key);
     } else if (domain !== undefined) {
-      // More states than can occur are harmless; none that can is not.
-      if (!((domain.absent || domain.empty) && possible(key, true, [], a, spec, ev)) && !domain.values.some((v) => possible(key, false, [v], a, spec, ev))) return no(`the domain of ${domain.key} contradicts the request`);
+      // Every state has to be one that can occur: otherwise the key may seem to decide where it does not.
+      if (((domain.absent || domain.empty) && !possible(key, true, [], a, spec, ev)) || domain.values.some((v) => !possible(key, false, [v], a, spec, ev))) return no(`the domain of ${domain.key} contradicts the request`);
       assumptions.add(listing(domain.assumptionId, `values of context key ${domain.key}`));
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {
       const multi = quantified.has(key);
-      all.set(key, { ...UNKNOWN_KEY, classification: d === undefined ? 'U' : 'V', valued: multi ? 'multi' : 'single', empty: multi });
+      const varies = d !== undefined && !partlyFixed(key, a, spec, ev);
+      const always = varies && !possible(key, true, [], a, spec, ev);
+      all.set(key, { ...UNKNOWN_KEY, classification: varies ? 'V' : 'U', valued: multi ? 'multi' : 'single', absent: !always, empty: multi && !always });
     }
   }
   return { ok: true, value: { all, fixed, assumptions } };

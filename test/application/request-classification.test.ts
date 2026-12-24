@@ -114,12 +114,12 @@ describe('a decision that depends on the context', () => {
     expect(brief(await run({ trust }))).toEqual(['depends-on-context', 'VERIFIED', 'UNKNOWN']);
     const two = await run({ trust, inline: { a: doc(allow({ StringEquals: { 'aws:PrincipalTag/team': 'blue' } })) }, spec: { declaredContext: [environment('aws:SourceIp'), environment('aws:PrincipalTag/team')] } });
     expect(brief(two)).toEqual(['depends-on-context', 'VERIFIED', 'UNKNOWN']);
-    expect([two.classification.cellCount, two.dependsOn, codes(two)]).toEqual([9, null, ['condition-not-attributable']]);
+    expect([two.classification.cellCount, two.dependsOn, codes(two)]).toEqual([6, null, ['condition-not-attributable']]);
   });
 
   it('a second key that never changes the decision does not hide the one that does', async () => {
     const e = await run({ trust, inline: { a: doc(allow({ Null: { 'aws:PrincipalTag/team': 'true' } }), allow({ Null: { 'aws:PrincipalTag/team': 'false' } })) }, spec: { declaredContext: [environment('aws:SourceIp')] } });
-    expect([...brief(e), e.dependsOn, e.classification.cellCount]).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL', 'aws:sourceip', 6]);
+    expect([...brief(e), e.dependsOn, e.classification.cellCount]).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL', 'aws:sourceip', 4]);
   });
 
   it('a declared domain narrows the states, under its assumption', async () => {
@@ -127,7 +127,9 @@ describe('a decision that depends on the context', () => {
     const inside = await run({ trust, domains: [domain(['10.1.2.3', '10.9.9.9'])] });
     expect(brief(inside)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
     expect(inside.assumptions).toContainEqual({ assumptionId: 'office', subject: 'values of context key aws:SourceIp' });
-    expect(brief(await run({ trust, domains: [domain(['11.0.0.1'], true)] }))).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+    expect(brief(await run({ trust, domains: [domain(['11.0.0.1'])] }))).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+    // A request that uses no VPC endpoint has a source address.
+    expect(brief(await run({ trust, domains: [domain(['11.0.0.1'], true)] }))).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
     expect(brief(await run({ trust, domains: [domain(['11.0.0.1', '10.0.0.1'])] }))).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL']);
   });
 });

@@ -162,7 +162,7 @@ describe('an altered classification is never VERIFIED', () => {
     'a stronger status': [(c) => (c.engineStatus = 'allowed-in-every-region'), ['status']],
     'an omitted region': [(c) => { const k = c.regions?.keys.find((x) => x.key === 'aws:sourceip'); if (k?.status === 'split') k.regions.pop(); }, ['regions']],
     'a changed witness': [(c) => { const k = c.regions?.keys.find((x) => x.key === 'aws:sourceip'); if (k?.status === 'split') for (const r of k.regions) if (r.witness.kind === 'value') r.witness = { kind: 'value', value: '192.0.2.1' }; }, ['regions']],
-    'states of a key made narrower': [(c) => { const k = c.regions?.keys.find((x) => x.key === 'aws:sourceip'); if (k !== undefined) k.states.absent = false; }, ['regions']],
+    'states of a key made narrower': [(c) => { const k = c.regions?.keys.find((x) => x.states.classification === 'U'); if (k !== undefined) k.states.absent = false; }, ['regions']],
     'an unknown key said to be environmental': [(c) => { const k = c.keys.find((x) => x.classification === 'U'); if (k !== undefined) k.classification = 'V'; }, ['keys']],
     'another value of a fixed key': [(c) => { const f = c.fixed[0]; if (f !== undefined) f.states.values = [OUTSIDE]; }, ['fixed']],
     'a fixed key left out': [(c) => c.fixed.pop(), ['fixed']],
@@ -191,7 +191,7 @@ describe('an altered classification is never VERIFIED', () => {
   it('every entry of the corpus is FAILED, by the check that is about it', async () => {
     const { input, claim } = await classify(CASE);
     expect(failing(await verify(claim, input))).toEqual(['VERIFIED', 'CONDITIONAL']);
-    expect(claim.cells.map((c) => c.decision)).toEqual(['allow', 'deny', 'deny', 'allow', 'deny', 'deny']);
+    expect(claim.cells.map((c) => c.decision)).toEqual(['allow', 'deny', 'allow', 'deny']);
     for (const [name, [change, ids]] of Object.entries(corpus)) {
       const copy = structuredClone(claim);
       change(copy);

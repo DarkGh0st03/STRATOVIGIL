@@ -44,7 +44,7 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.4.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.5.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -88,6 +88,14 @@ function declared(spec: RequestSpec, key: string): string | readonly string[] | 
 }
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
 
+/**
+ * Keys that only credentials of another origin carry: those a service or an
+ * identity provider gave to a role (IAM-KEYS, the availability of each). In
+ * a history the credentials are those it begins with, long-term, or those of
+ * an `sts:AssumeRole` that it contains.
+ */
+const OTHER_CREDENTIALS = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+
 /** What keeps a request from being the act of a step by this caller, or null. */
 function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
@@ -99,12 +107,17 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     const source = declared(spec, 'aws:sourceidentity');
     if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
   }
-  // The history says what these keys hold: a domain could only leave the true value out.
+  // The history says what these keys hold: they do not vary, and a domain could only leave the true value out.
   if (caller.session === null && (declared(spec, 'aws:tokenissuetime') ?? null) !== null) return 'an issue time is declared for long-term credentials';
-  const determined = [caller.session === null ? 'aws:tokenissuetime' : 'aws:sourceidentity', ...(step.kind === 'assume-role' ? ['sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  const other = OTHER_CREDENTIALS.find((k) => (declared(spec, k) ?? null) !== null);
+  if (other !== undefined) return `${other} is declared, which the credentials of the history do not carry`;
+  const determined = [...OTHER_CREDENTIALS, caller.session === null ? 'aws:tokenissuetime' : 'aws:sourceidentity', ...(step.kind === 'assume-role' ? ['sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
   // Malformed domains are refused where the request is classified.
-  const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find((d) => determined.includes(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/')));
+  const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/'));
+  const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find(fixed);
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
+  const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
+  if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
   if (step.kind === 'operation') return null;
   const passed = declared(spec, 'sts:sourceidentity');
   if (passed !== undefined && passed !== step.sourceIdentity) return 'the source identity is not the one the step passes';

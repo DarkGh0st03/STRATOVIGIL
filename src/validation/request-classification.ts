@@ -63,14 +63,14 @@ import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssu
 import { extractAtoms, normalizeKey } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
-import { CONTEXT_BUILDER_VERSION, contradiction } from './context.js';
+import { CONTEXT_BUILDER_VERSION, contradiction, varying } from './context.js';
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.4.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.5.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -257,7 +257,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
       continue;
     }
     if (domain !== undefined && entry?.value.state !== 'present-unknown-value') {
-      const against = contradiction(key, { by: 'domain', none: domain.absent || domain.empty, values: domain.values }, prepared.resolution, prepared.spec);
+      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values }, prepared.resolution, prepared.spec);
       if (against !== null) {
         reasons.add('domain-against-evidence', 'context', domain.key, against);
         return finish('unknown');
@@ -270,7 +270,8 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     // Read as a set only when every operator that compares it is a set operator; a set may then also be empty.
     const compared = extractions.flatMap((e) => e.atoms.filter((a) => a.keyNormalized === key && a.family !== 'null'));
     const multi = compared.length > 0 && compared.every((a) => a.quantifier !== null);
-    states.set(key, { valued: multi ? 'multi' : 'single', classification: entry?.classification === 'V' ? 'V' : 'U', absent: entry?.value.state !== 'present-unknown-value', empty: multi, values: 'any' });
+    const varies = entry?.classification === 'V' ? varying(key, prepared.resolution, prepared.spec) : null;
+    states.set(key, { valued: multi ? 'multi' : 'single', classification: varies === null || varies === 'limited' ? 'U' : 'V', absent: varies === 'open' || (varies !== 'present' && entry?.value.state !== 'present-unknown-value'), empty: multi && varies !== 'present', values: 'any' });
   }
   for (const [key, d] of declared) if (referenced.has(key)) reasons.add('domain-for-determined-key', 'context', d.key, `assumption ${d.assumptionId}`);
   if ([...declared.keys()].some((k) => referenced.has(k))) return finish('unknown');

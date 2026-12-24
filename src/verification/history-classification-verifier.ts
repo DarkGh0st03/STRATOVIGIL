@@ -40,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.4.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.4.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.5.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.5.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -91,6 +91,9 @@ interface Place {
   readonly sessionPolicy: boolean | null;
 }
 
+/** What role credentials carry when Amazon EC2, AWS Lambda, Systems Manager, CodeBuild or an OIDC provider gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
+const GIVEN_OTHERWISE = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+
 /** The positions of a consistent history; null when its steps and its conclusion do not fit. */
 function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, { outcome: 'consistent' }>): { readonly places: readonly Place[]; readonly keys: readonly SlotKey[] } | null {
   if (conclusion.steps.length !== h.steps.length) return null;
@@ -102,7 +105,7 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     const opened = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role')?.principal ?? null;
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
-    const fixes = new Map<string, string | null | ReadonlySet<string>>();
+    const fixes = new Map<string, string | null | ReadonlySet<string>>(GIVEN_OTHERWISE.map((k) => [k, null]));
     // Long-term credentials were issued at no time.
     if (opened === null) fixes.set('aws:tokenissuetime', null);
     else fixes.set('aws:sourceidentity', opened.sourceIdentity);
@@ -137,6 +140,8 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null)) return false;
   return spec.declaredContext.every((d) => {
     const tag = tagOf(d.key);
+    // Nor does it vary.
+    if (d.justification.kind === 'environment' && (tag !== null || p.fixes.has(foldKey(d.key)))) return false;
     if (tag !== null) return p.tags?.has(tag) === (d.value.state === 'present');
     const fixed = p.fixes.get(foldKey(d.key));
     if (fixed === undefined) return true;

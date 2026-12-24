@@ -37,6 +37,23 @@ it('a record that cannot be written whole leaves no file, and its name can be us
   }
   await log.write('a.started.json', bytes);
   expect(names(dir)).toEqual(['a.started.json']);
+  // A failure to close neither hides why the write failed nor undoes a record that is already on the disk.
+  let closed = 0;
+  const thenNotClosing = (fails: boolean) =>
+    function (this: { close: () => Promise<void> }): Promise<void> {
+      const close = this.close.bind(this);
+      this.close = async () => {
+        closed += 1;
+        await close();
+        throw Object.assign(new Error('input/output error'), { code: 'EIO' });
+      };
+      return fails ? Promise.reject(full) : Promise.resolve();
+    };
+  vi.spyOn(handle, 'sync').mockImplementationOnce(thenNotClosing(true)).mockImplementationOnce(thenNotClosing(false));
+  await expect(log.write('b.started.json', bytes)).rejects.toBe(full);
+  expect(names(dir)).toEqual(['a.started.json']);
+  await log.write('b.started.json', bytes);
+  expect([closed, names(dir).length]).toEqual([2, 2]);
 });
 
 it('a record is not replaced, and the refusal does not remove it', async () => {

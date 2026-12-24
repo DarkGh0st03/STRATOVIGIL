@@ -180,9 +180,14 @@ describe('a declared domain', () => {
     ['no possible value', 'role', true, domain('aws:userid', [`${OTHER_ID}:x`]), 'domain-against-evidence'],
     ['absence only', 'role', true, domain('aws:userid', [], { absent: true }), 'domain-against-evidence'],
     ['absence and an impossible value', 'session', false, domain('aws:userid', [`${ROLE_ID}:x`], { absent: true }), 'domain-against-evidence'],
-    ['a possible value beside others', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`, 'y'], { absent: true }), null],
+    ['a possible value', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`, `${ROLE_ID}:y`]), null],
+    ['a possible value beside another', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`, `${OTHER_ID}:x`]), 'domain-against-evidence'],
+    ['a possible value beside absence', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`], { absent: true }), 'domain-against-evidence'],
+    ['a source address or none', 'role', true, domain('aws:SourceIp', ['10.0.0.1'], { absent: true }), 'domain-against-evidence'],
+    ['an issue time or none', 'session', true, domain('aws:TokenIssueTime', ['2026-11-30T00:00:00Z'], { absent: true }), 'domain-against-evidence'],
+    ['paths or the empty set of them', 'role', true, domain('aws:PrincipalOrgPaths', [`${ORG}/r-ab12/`], { valued: 'multi', empty: true }), 'domain-against-evidence', member],
     ['an endpoint where there is none', 'role', true, domain('aws:SourceVpce', ['vpce-1']), 'domain-against-evidence'],
-    ['an endpoint or none', 'role', true, domain('aws:SourceVpce', ['vpce-1'], { absent: true }), null],
+    ['an endpoint or none', 'role', true, domain('aws:SourceVpce', ['vpce-1'], { absent: true }), 'domain-against-evidence'],
     ['no source address', 'role', true, domain('aws:SourceIp', [], { absent: true }), 'domain-against-evidence'],
     ['only the empty set of paths', 'role', true, domain('aws:PrincipalOrgPaths', [], { valued: 'multi', empty: true }), 'domain-against-evidence', member],
   ];
@@ -199,6 +204,46 @@ describe('a declared domain', () => {
       const v = await verifier(c, request(at));
       expect([v.status, v.outcome, v.details.join()]).toEqual(['INCONCLUSIVE', 'UNKNOWN', expect.stringMatching(code === 'domain-against-evidence' ? /the domain of .* contradicts the request/u : /a domain is declared for .* determined/u)]);
     }
+  });
+});
+
+describe('a key that is said to vary', () => {
+  type Said = Pick<Situation, 'declaredContext' | 'domains'>;
+  const outcome = async (who: Who, condition: object, said: Said, world?: Partial<WorldSpec>): Promise<unknown[]> => {
+    const r = await classifySuppliedRequest(request({ who, known: true, trust: doc(trusts(condition)), ...said, ...(world === undefined ? {} : { world }) }));
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    return [r.value.outcome, r.value.dependsOn, r.value.verification.verificationStatus];
+  };
+  const varies = (key: string): Said => ({ declaredContext: [environment(key)] });
+  const absentOr = (key: string, value: string): Said => ({ domains: [{ key, valued: 'single', absent: true, empty: false, values: [value], assumptionId: 'd' }] });
+
+  // The grant is for a state that cannot occur: the outcome does not depend on the key.
+  it.each([
+    ['aws:SourceIp', '10.0.0.1', 'role'],
+    ['aws:TokenIssueTime', '2026-11-30T00:00:00Z', 'role'],
+    ['aws:TokenIssueTime', '2026-11-30T00:00:00Z', 'session'],
+  ] as const)('%s is not taken as missing where it is always there', async (key, value, who) => {
+    const missing = { Null: { [key]: 'true' } };
+    expect((await outcome(who, missing, absentOr(key, value))).slice(0, 2)).toEqual(['UNKNOWN', null]);
+    expect(await outcome(who, missing, varies(key))).toEqual(['REJECTED', null, 'VERIFIED']);
+    expect(await outcome(who, { Null: { [key]: 'false' } }, varies(key))).toEqual(['VALIDATED', null, 'VERIFIED']);
+  });
+
+  it('a source address still decides by its value', async () => {
+    const from = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+    expect(await outcome('role', from, varies('aws:SourceIp'))).toEqual(['CONDITIONAL', 'aws:sourceip', 'VERIFIED']);
+    expect(await outcome('role', from, { domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['10.0.0.1', '192.0.2.1'], assumptionId: 'd' }] })).toEqual(['CONDITIONAL', 'aws:sourceip', 'VERIFIED']);
+  });
+
+  it('a key of which a part is known, or that is not there, does not decide', async () => {
+    const other = { StringEquals: { 'aws:userid': `${OTHER_ID}:x` } };
+    // Engine and verifier each call it unknown: the claim is verified, and it does not say that the key decides.
+    const open = ['UNKNOWN', null, 'VERIFIED'];
+    expect(await outcome('role', other, varies('aws:userid'))).toEqual(open);
+    expect(await outcome('role', { StringEquals: { 'aws:SourceVpce': 'vpce-1' } }, varies('aws:SourceVpce'))).toEqual(open);
+    for (const key of ['aws:PrincipalOrgPaths', 'aws:ResourceOrgPaths']) expect([key, ...(await outcome('role', { 'ForAnyValue:StringLike': { [key]: 'o-other/*' } }, varies(key), member))]).toEqual([key, ...open]);
+    expect((await outcome('role', other, { domains: [{ key: 'aws:userid', valued: 'single', absent: false, empty: false, values: [`${ROLE_ID}:good`, `${OTHER_ID}:x`], assumptionId: 'd' }] })).slice(0, 2)).toEqual(['UNKNOWN', null]);
+    expect((await outcome('role', { StringEquals: { 'aws:SourceVpce': 'vpce-1' } }, absentOr('aws:SourceVpce', 'vpce-1'))).slice(0, 2)).toEqual(['UNKNOWN', null]);
   });
 });
 
@@ -255,6 +300,18 @@ describe('a supplied path', () => {
       [says('aws:MultiFactorAuthPresent', 'true', 's1'), 's1', true],
       [{ domains: { s1: [domain('aws:MultiFactorAuthPresent')] } }, 's1', true],
       [says('aws:TokenIssueTime', '2026-11-30T00:00:00Z', 's2'), 's2', true],
+      // What is known does not vary.
+      [{ requests: { s1: { declaredContext: [environment('aws:TokenIssueTime')] } } }, 's1', false],
+      [{ requests: { s1: { declaredContext: [environment('sts:RoleSessionName')] } } }, 's1', false],
+      [{ requests: { s1: { declaredContext: [environment('aws:RequestTag/team')] } } }, 's1', false],
+      [{ requests: { s2: { declaredContext: [environment('aws:SourceIdentity')] } } }, 's2', false],
+      // Credentials that a service or an identity provider gave are not those of a history.
+      ...['aws:FederatedProvider', 'aws:Ec2InstanceSourceVpc', 'aws:Ec2InstanceSourcePrivateIPv4', 'ec2:SourceInstanceArn', 'lambda:SourceFunctionArn', 'ssm:SourceInstanceArn', 'codebuild:BuildArn', 'codebuild:ProjectArn'].flatMap((key): [HistoryCase, string, boolean][] => [
+        [says(key, 'x', 's1'), 's1', false],
+        [says(key, 'x', 's2'), 's2', false],
+        [says(key, null, 's2'), 's2', true],
+        [{ domains: { s2: [domain(key)] } }, 's2', false],
+      ]),
     ];
     const plain = (await classify({})).claim;
     for (const [i, [c, step, act]] of cases.entries()) {

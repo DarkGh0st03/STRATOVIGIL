@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.4.0, context
-builder 0.3.0, verifier 0.10.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.5.0, context
+builder 0.4.0, verifier 0.11.0.
 
 ## What it answers
 
@@ -33,10 +33,12 @@ is already determined is refused, and so is a declaration that contradicts the
 evidence.
 
 The evidence does not always give the value of a key, but can still exclude
-some. A declared value has to be one the request can have, and a domain has to
-hold at least one state the request can be in. If not, the request is
-`unknown`, with `context-inconsistent-with-evidence` or
-`domain-against-evidence`.
+some. A declared value has to be one the request can have, and so has every
+state of a domain. If not, the request is `unknown`, with
+`context-inconsistent-with-evidence` or `domain-against-evidence`. One
+impossible state is enough: it could be the only one that is allowed, and the
+outcome would be `CONDITIONAL` on something that cannot happen. Classifier
+0.4.0 accepted a domain with one possible state.
 
 | Key | What a request can have, from context builder 0.3.0 |
 | --- | --- |
@@ -53,8 +55,15 @@ The source is the AWS page on
 [global condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
 Any other key is taken as declared: `aws:SourceArn` or
 `aws:MultiFactorAuthPresent`, for example, is an assumption that nothing here
-compares with the evidence. An environmental variable makes no claim about its
-value, so nothing is compared for it.
+compares with the evidence. So are `aws:SourceArn` and its companions for the
+account and the organization, the time, `aws:SecureTransport` and
+`aws:RequestedRegion`.
+
+An environmental variable makes no claim about its value, and takes every
+state of its type. Where the table says that the key is always present, its
+absence is not one of them. Where the table fixes a part of the value, or says
+that the key is absent, the key counts as unknown (class U): the outcome is not
+`CONDITIONAL` on it.
 
 ## From regions to a decision
 
