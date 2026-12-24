@@ -23,7 +23,7 @@ import { DeclaredKeyDomain, RequestSpec, projectedSession, type BaselineReason, 
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { classifyRequest, normalizeKey, type GroupSources } from '../validation/index.js';
 
-export const ISOLATED_STEP_BASELINE_VERSION = '0.3.0';
+export const ISOLATED_STEP_BASELINE_VERSION = '0.4.0';
 
 type PathStep = PathSpec['steps'][number];
 
@@ -94,6 +94,7 @@ function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unkn
 }
 
 const arnOf = (e: EntityRef): string | null => (e.kind === 'principal' ? e.arn : null);
+const objectOf = (e: EntityRef): string | null => (e.kind === 'resource' ? e.arn : null);
 
 function questionOf(transition: PathSpec['candidate']['transitions'][number] | undefined, step: PathStep | undefined, request: PathSpec['requests'][number] | null, snapshot: Snapshot): IsolatedQuestion {
   if (transition === undefined || step === undefined) return no('no-step');
@@ -101,11 +102,11 @@ function questionOf(transition: PathSpec['candidate']['transitions'][number] | u
   const parsed = RequestSpec.safeParse(request.spec);
   if (!parsed.success) return no('request-malformed');
   const spec = parsed.data;
-  const [actorArn, target] = [arnOf(transition.actor), arnOf(transition.target)];
-  const [action, resource] = step.kind === 'operation' ? [step.operation, step.targetArn] : [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', step.roleArn];
+  const [actorArn, target] = [arnOf(transition.actor), step.kind === 'read-object' ? objectOf(transition.target) : arnOf(transition.target)];
+  const [action, resource] = step.kind === 'operation' ? [step.operation, step.targetArn] : step.kind === 'read-object' ? ['s3:GetObject', step.objectArn] : [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', step.roleArn];
   if (actorArn === null || spec.action !== action || spec.resourceArn !== resource || target !== resource) return no('request-mismatch');
   const actor = currentPrincipal(snapshot, actorArn);
-  if (actor === null || currentPrincipal(snapshot, resource) === null) return no('absent-in-initial-snapshot');
+  if (actor === null || (step.kind !== 'read-object' && currentPrincipal(snapshot, resource) === null)) return no('absent-in-initial-snapshot');
   if (saysOtherwise(step, spec, request.domains, actor.entityType === 'user', spec.principalArn !== actorArn)) return no('request-mismatch');
   const ask = (asked: Snapshot): IsolatedQuestion => ({ ask: true, spec, domains: request.domains, snapshot: asked, sessionAdded: asked !== snapshot });
   if (spec.principalArn === actorArn) return ask(snapshot);

@@ -33,7 +33,7 @@ function digestOf(value: unknown): string {
 }
 
 function conclusionOf(o: HistoryOutcome): HistoryConclusion {
-  const base = { historyId: o.historyId, steps: o.steps.map((s) => (s.kind === 'operation' ? { ...s, undischarged: [...s.undischarged] } : { ...s, principal: { ...s.principal, transitiveTagKeys: [...s.principal.transitiveTagKeys] } })) };
+  const base = { historyId: o.historyId, steps: o.steps.map((s) => (s.kind === 'operation' ? { ...s, undischarged: [...s.undischarged] } : s.kind === 'read-object' ? { ...s } : { ...s, principal: { ...s.principal, transitiveTagKeys: [...s.principal.transitiveTagKeys] } })) };
   switch (o.outcome) {
     case 'consistent':
       return { outcome: 'consistent', ...base, final: { principal: { ...o.final.principal, transitiveTagKeys: [...o.final.principal.transitiveTagKeys] }, overlayDigest: o.final.overlayDigest }, undischarged: [...o.undischarged], authority: 'hypothetical' };

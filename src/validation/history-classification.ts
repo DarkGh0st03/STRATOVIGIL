@@ -20,6 +20,7 @@ import {
   INITIAL_SESSION,
   LAUNCHED_SESSION_NAME,
   LaunchInstanceStep,
+  ReadObjectStep,
   OperationClaim,
   OperationStep,
   AssumeRoleStep,
@@ -55,7 +56,7 @@ import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 import { serviceTrustOpen } from './service-trust.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.11.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.12.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -85,7 +86,7 @@ export type ClassifyHistoryResult = { readonly ok: true; readonly value: History
 const L = HISTORY_CLASSIFICATION_LIMITS;
 const reason = (code: string, stage: ClassificationReason['stage'], subject: string, source: string): ClassificationReason => ({ code, stage, subject: subject.slice(0, 1024), source: source.slice(0, 1024) });
 
-type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep;
+type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep | ReadObjectStep;
 const claimOf = (s: OperationStep): OperationClaim | null => {
   const c = OperationClaim.safeParse(s.claim);
   return c.success ? c.data : null;
@@ -151,12 +152,19 @@ function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], 
   return null;
 }
 
+/** The call of a step, and the resource that its request names. */
+function actOf(step: Step, arnOf: (identityId: string) => string | null): readonly [action: string | undefined, resource: string | null] {
+  if (step.kind === 'read-object') return ['s3:GetObject', step.objectArn];
+  if (step.kind === 'operation') return [claimOf(step)?.operation, arnOf(claimOf(step)?.target.identityId ?? '')];
+  return [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', arnOf(step.target.identityId)];
+}
+
 /** What keeps a request from being the act of a step by this caller, or null. `part` is a permission it needs beside its action. */
 function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instance: Instance | null, part: Part | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
-  const target = step.kind === 'operation' ? (claimOf(step)?.target.identityId ?? '') : step.target.identityId;
-  if (spec.resourceArn !== (part?.resource ?? arnOf(target))) return 'the resource is not the target of the step';
-  if (spec.action !== (part?.action ?? (step.kind === 'operation' ? claimOf(step)?.operation : step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole'))) return 'the action is not that of the step';
+  const [action, resource] = actOf(step, arnOf);
+  if (spec.resourceArn !== (part === null ? resource : (part.resource ?? resource))) return 'the resource is not the target of the step';
+  if (spec.action !== (part?.action ?? action)) return 'the action is not that of the step';
   if (caller.session !== null) {
     if (caller.sessionPolicy ? spec.sessionPolicy.state === 'none' : spec.sessionPolicy.state === 'declared') return 'the session policy is not that of the session';
     const source = declared(spec, 'aws:sourceidentity');
@@ -192,7 +200,7 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
   const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
   if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
-  if (step.kind === 'operation') return null;
+  if (step.kind === 'operation' || step.kind === 'read-object') return null;
   if (step.kind === 'launch-instance') return unlikeLaunch(spec, step);
   const passed = declared(spec, 'sts:sourceidentity');
   // A session hands its source identity on, whether or not the step names it again.
@@ -244,7 +252,7 @@ interface Part {
  * is not documented. A launch needs one for each of its resources.
  */
 function partsOf(step: Step, caller: HistoryPrincipalRecord): Part[] {
-  if (step.kind === 'operation') return [];
+  if (step.kind === 'operation' || step.kind === 'read-object') return [];
   if (step.kind === 'launch-instance') return step.resources.map((resource, i) => ({ id: launchPartId(step.stepId, i + 1), action: 'ec2:RunInstances', resource, certain: true }));
   const passes = step.sessionTags.length + step.transitiveTagKeys.length > 0;
   const part = (name: StepPart, certain: boolean): Part => ({ id: partId(step.stepId, name), action: STEP_PARTS[name], resource: null, certain });
@@ -374,7 +382,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   const documents = WrittenDocument.array().max(L.maxDocuments).safeParse(input.documents);
   if (!requests.success) return { ok: false, issues: requests.error.issues.slice(0, 16).map((i) => `requests/${i.path.join('/')}: ${i.message}`) };
   if (!documents.success) return { ok: false, issues: documents.error.issues.slice(0, 16).map((i) => `documents/${i.path.join('/')}: ${i.message}`) };
-  const steps = input.history.steps.flatMap((raw): Step | readonly Step[] => OperationStep.safeParse(raw).data ?? AssumeRoleStep.safeParse(raw).data ?? LaunchInstanceStep.safeParse(raw).data ?? []);
+  const steps = input.history.steps.flatMap((raw): Step | readonly Step[] => OperationStep.safeParse(raw).data ?? AssumeRoleStep.safeParse(raw).data ?? LaunchInstanceStep.safeParse(raw).data ?? ReadObjectStep.safeParse(raw).data ?? []);
   const byStep = new Map(requests.data.map((r) => [r.stepId, r]));
   if (byStep.size !== requests.data.length) return { ok: false, issues: ['requests: two requests for one step'] };
   const names = steps.flatMap(namesOf);

@@ -130,7 +130,7 @@ describe('the post-state of a supplied history', () => {
 
   it('is read at the request over the overlay after the step, and bound to history and step', () => {
     const p = got(partitionEnvironment(at(2, 'o1')));
-    expect(p.binding).toMatchObject({ overlayDigest: O[1]?.overlayDigest, stateDigest: M1.state.stateDigest, environmentDigest: HENV.environmentDigest, request: req(HENV, 2), history: { stepId: 'o1', checkerVersion: '0.5.0', basis: 'structurally-checked' } });
+    expect(p.binding).toMatchObject({ overlayDigest: O[1]?.overlayDigest, stateDigest: M1.state.stateDigest, environmentDigest: HENV.environmentDigest, request: req(HENV, 2), history: { stepId: 'o1', checkerVersion: '0.6.0', basis: 'structurally-checked' } });
     expect(p.residuals[0]?.[0]).toMatchObject({ effect: 'Deny', applicability: 'applies' });
     expect(p.authority).toBe('hypothetical');
     // The value is declared at request 2 only, and an unknown one may be no ARN.

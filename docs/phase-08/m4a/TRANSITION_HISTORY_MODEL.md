@@ -5,8 +5,8 @@ variable environment, starting from one user with its long-term credentials,
 or from one role in a session that somebody holds already (checker 0.4.0).
 A step is an operation claim
 ([OPERATIONAL_TRANSITION_MODEL.md](OPERATIONAL_TRANSITION_MODEL.md)), a role
-assumption or the launch of an instance with a role (checker 0.5.0). The
-checker checks the structure of a history. It never builds, extends, orders or
+assumption, the launch of an instance with a role (checker 0.5.0) or the
+reading of an object (checker 0.6.0). The checker checks the structure of a history. It never builds, extends, orders or
 searches one, and it has no notion of a goal.
 
 ## 1. What is checked
@@ -98,6 +98,15 @@ The session of the instance has no source identity, no tags and no session
 policy, whatever the caller had. The checker does not ask whether the launch is
 allowed. How somebody comes to use the credentials of the instance is not
 modelled either.
+
+### 2.3 The reading of an object
+
+A step `read-object` is one call of `s3:GetObject`. It names the object by its
+ARN, `arn:aws:s3:::bucket/key`, without a pattern, and the assumption that no
+key of AWS KMS encrypts it. With such a key the call would also need
+`kms:Decrypt`, which no step asks for yet, so an object of that kind cannot be
+written down. Nothing changes: the same caller makes the next step, and what
+the object holds is not modelled.
 
 ## 3. Outcomes
 

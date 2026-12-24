@@ -23,7 +23,7 @@ import { requireBuild, workerFactory } from '../application/m3-world.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
 import { TARGET, allow, deny, doc, trusts } from '../verification/request-world.js';
-import { chain, principal, sessionIn, type Assumption } from './path-world.js';
+import { chain, principal, sessionIn, thenReads, type Assumption } from './path-world.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
 afterAll(() => {
@@ -32,6 +32,7 @@ afterAll(() => {
 
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
 const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED, UNSOURCED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named'), role('unsourced')];
+const BUCKET = 'arn:aws:s3:::data-1';
 const [AGENT, KNOWN] = ['aws:UserAgent', 'console'];
 const byAgent: Pick<Assumption, 'context' | 'domains'> = {
   context: [{ key: AGENT, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'agent', scope: 'per-request' } }],
@@ -51,7 +52,7 @@ beforeAll(async () => {
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
       of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, SOURCED, NAMED, UNSOURCED] }), deny(undefined, { Resource: OTHER })) }),
-      of(APP, 'AROAAPPAPPAPPAPPAPP1', { ask: doc(allow(undefined, { Resource: [LAST, STRONG] })) }),
+      of(APP, 'AROAAPPAPPAPPAPPAPP1', { ask: doc(allow(undefined, { Resource: [LAST, STRONG] }), allow(undefined, { Action: 's3:GetObject', Resource: `${BUCKET}/open` })) }),
       of(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       of(LAST, 'AROALASTLASTLASTLAS1', {}),
       of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: LAST, Condition: { StringEquals: { [AGENT]: KNOWN } } })) }, { StringEquals: { [AGENT]: KNOWN } }),
@@ -59,6 +60,7 @@ beforeAll(async () => {
       of(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:RoleSessionName': 'other-name' } }),
       of(UNSOURCED, 'AROAUNSOURCEDUNSOUR1', {}, { Null: { 'sts:SourceIdentity': 'true' } }),
     ],
+    resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: null, policy: null }],
   });
   const store = await FsArtifactStore.openReadOnly(at.workspace);
   try {
@@ -127,6 +129,24 @@ describe('the baseline next to the product', () => {
       expect(b.pathDigest).toBe(p['pathDigest']);
       expect(b.steps.every((s) => s.verificationStatus === 'VERIFIED')).toBe(true);
     }
+  });
+
+  it('asks for the reading of an object as the product does', async () => {
+    const reads = (key: string, session = sessionIn(APP, 's2')): Json => thenReads(chain(BOB, [FIRST, second(APP)]), `${BUCKET}/${key}`, { from: APP, session });
+    for (const [key, expected] of [['open', 'VALIDATED'], ['closed', 'REJECTED']] as const) {
+      const [b, p] = [await measured(reads(key)), await product(reads(key))];
+      expect([b.outcome, p['bound'], p['outcome']]).toEqual([expected, true, expected]);
+    }
+    const question = (spec: Json) => isolatedSteps(PathSpec.parse(spec), snapshot)[2]?.question;
+    const refused = { ask: false, reason: { code: 'request-mismatch', stage: 'input' } };
+    expect(question(reads('open'))).toMatchObject({ ask: true, sessionAdded: true });
+    expect(question(reads('open', sessionIn(TARGET, 's1')))).toEqual(refused);
+    const other = structuredClone(reads('open'));
+    ((other['candidate'] as { transitions: Json[] }).transitions[2] as Json)['target'] = principal(`${BUCKET}/open`);
+    expect(question(other)).toEqual(refused);
+    const asked = structuredClone(reads('open'));
+    ((asked['requests'] as { spec: Json }[])[2]?.spec as Json)['resourceArn'] = `${BUCKET}/other`;
+    expect(question(asked)).toEqual(refused);
   });
 
   it('gives a single step the outcome of the request alone', async () => {

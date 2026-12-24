@@ -22,7 +22,8 @@
  *   whose properties the caller declares (checker 0.4.0). Every step acts as
  *   the current principal and session. A role assumption makes a session of
  *   the target role current. The launch of an instance makes the session of
- *   that instance current, which carries nothing on (checker 0.5.0).
+ *   that instance current, which carries nothing on (checker 0.5.0). The
+ *   reading of an object changes nothing (checker 0.6.0).
  * - **Persistent constraints** (STS AssumeRole, IAM source identity pages):
  *   a source identity, once set, is inherited by chained sessions and a
  *   chained assumption with another value is denied; transitive session tags
@@ -45,6 +46,7 @@ import {
   AssumeRoleStep,
   INITIAL_SESSION,
   LaunchInstanceStep,
+  ReadObjectStep,
   OperationStep,
   TRANSITION_HISTORY_CONTRACT_VERSION,
   TRANSITION_HISTORY_LIMITS,
@@ -58,7 +60,7 @@ import { canonicalDigest, decodeJson, type JsonLimits } from '../foundation/inde
 import { OPERATION_CATALOG_VERSION, type OperationSource, type UndischargedPrecondition } from '../transitions/index.js';
 import { checkOperationClaim, type OperationContext, type OperationUnknownReason } from './operational-transition.js';
 
-export const TRANSITION_HISTORY_CHECKER_VERSION = '0.5.0';
+export const TRANSITION_HISTORY_CHECKER_VERSION = '0.6.0';
 
 const L = TRANSITION_HISTORY_LIMITS;
 
@@ -76,7 +78,8 @@ export interface HistoryPrincipal {
 export type HistoryStepSummary =
   | { readonly stepId: string; readonly kind: 'operation'; readonly operation: string; readonly request: string; readonly preOverlay: string; readonly postOverlay: string; readonly undischarged: readonly UndischargedPrecondition[] }
   | { readonly stepId: string; readonly kind: 'assume-role'; readonly principal: HistoryPrincipal; readonly chained: boolean }
-  | { readonly stepId: string; readonly kind: 'launch-instance'; readonly principal: HistoryPrincipal };
+  | { readonly stepId: string; readonly kind: 'launch-instance'; readonly principal: HistoryPrincipal }
+  | { readonly stepId: string; readonly kind: 'read-object' };
 
 export type HistoryUnknownReason =
   | { readonly stepId: string; readonly reason: 'operation-unknown'; readonly detail: readonly OperationUnknownReason[] }
@@ -133,8 +136,8 @@ function hasUniqueId(identityId: string): boolean {
   return i >= 0 && i < identityId.length - 1 && identityId.slice(i + 1) !== 'unknown';
 }
 
-const STEPS = { operation: OperationStep, 'assume-role': AssumeRoleStep, 'launch-instance': LaunchInstanceStep } as const;
-type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep;
+const STEPS = { operation: OperationStep, 'assume-role': AssumeRoleStep, 'launch-instance': LaunchInstanceStep, 'read-object': ReadObjectStep } as const;
+type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep | ReadObjectStep;
 
 /** Why an identity of the M1 adapter output does not establish a principal, or null when it does. Undefined when it is not a subject. */
 function principalProblem(context: OperationContext, identityId: string, type: readonly string[]): string | null | undefined {
@@ -172,7 +175,7 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
     const kind = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>)['kind'] : undefined;
     const r = typeof kind === 'string' && Object.hasOwn(STEPS, kind) ? STEPS[kind as keyof typeof STEPS].safeParse(raw) : null;
     if (r === null) {
-      problems.push(issue('malformed', `/steps/${String(i)}/kind`, 'a step is an operation, an assume-role or a launch-instance'));
+      problems.push(issue('malformed', `/steps/${String(i)}/kind`, 'a step is an operation, an assume-role, a launch-instance or a read-object'));
       continue;
     }
     if (!r.success) {
@@ -238,6 +241,13 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
       for (const u of o.undischarged) undischarged.add(u);
       summaries.push({ stepId: s.stepId, kind: 'operation', operation: o.operation, request: t.pre.request, preOverlay: overlay, postOverlay: o.post.overlayDigest, undischarged: o.undischarged });
       overlay = o.post.overlayDigest;
+      continue;
+    }
+
+    if (s.kind === 'read-object') {
+      undischarged.add('authorization');
+      undischarged.add('call-succeeds');
+      summaries.push({ stepId: s.stepId, kind: 'read-object' });
       continue;
     }
 

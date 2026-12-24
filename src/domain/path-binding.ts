@@ -28,7 +28,7 @@ export const LONG_TERM_CAPABILITY = 'long-term-credentials';
 export const SESSION_CAPABILITY = 'role-session';
 
 /** The step kind of a history, or the family of the operation it claims, as a candidate names it. A family that is not here has no step. */
-export const STEP_FAMILY = Object.freeze({ 'assume-role': 'assume-role', 'launch-instance': 'pass-role-run-instances', 'iam-policy-modification': 'modify-iam-policy', 'boundary-removal': 'remove-permissions-boundary' } as const);
+export const STEP_FAMILY = Object.freeze({ 'assume-role': 'assume-role', 'launch-instance': 'pass-role-run-instances', 'read-object': 's3-get-object', 'iam-policy-modification': 'modify-iam-policy', 'boundary-removal': 'remove-permissions-boundary' } as const);
 
 export const PATH_BINDING_ISSUE_CODES = [
   /** The history does not begin at the state of the snapshot, or the candidate declares state nothing models. */

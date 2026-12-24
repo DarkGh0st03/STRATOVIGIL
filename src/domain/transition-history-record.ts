@@ -33,6 +33,7 @@ export const HistoryStepRecord = z.discriminatedUnion('kind', [
   z.strictObject({ stepId: LocalId, kind: z.literal('operation'), operation: Text, request: LocalId, preOverlay: Sha256Hex, postOverlay: Sha256Hex, undischarged: z.array(Precondition).max(4) }),
   z.strictObject({ stepId: LocalId, kind: z.literal('assume-role'), principal: HistoryPrincipalRecord, chained: z.boolean() }),
   z.strictObject({ stepId: LocalId, kind: z.literal('launch-instance'), principal: HistoryPrincipalRecord }),
+  z.strictObject({ stepId: LocalId, kind: z.literal('read-object') }),
 ]);
 
 const Steps = z.array(HistoryStepRecord).max(R.maxSteps);

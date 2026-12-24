@@ -62,3 +62,22 @@ export function chain(start: string, moves: readonly Assumption[]): Json {
     }))),
   };
 }
+
+/** The same path, whose last caller then reads an object. The candidate says who owns it and that no KMS key encrypts it. */
+export function thenReads(spec: Json, objectArn: string, over: { readonly from: string; readonly session: string }): Json {
+  const candidate = spec['candidate'] as Json;
+  const [transitions, requests] = [candidate['transitions'] as Json[], spec['requests'] as { spec: Json }[]];
+  const object = { kind: 'resource', arn: objectArn };
+  return {
+    ...spec,
+    candidate: {
+      ...candidate,
+      goal: { kind: 'action-on-resource', action: 's3:GetObject', resource: object },
+      transitions: [...transitions, { step: transitions.length + 1, family: 's3-get-object', actor: principal(over.from), target: object, parameters: [] }],
+      assumptions: [...(candidate['assumptions'] as Json[]), { assumptionId: 'owned', statement: 'no ACLs' }, { assumptionId: 'no-kms-key', statement: 'no key of KMS' }],
+      domain: { ...(candidate['domain'] as Json), services: ['sts', 's3'] },
+    },
+    steps: [...(spec['steps'] as Json[]), { kind: 'read-object', stepId: 'r1', objectArn, encryption: { state: 'without-kms', assumptionId: 'no-kms-key' } }],
+    requests: [...requests, { stepId: 'r1', spec: { ...requests[0]?.spec, requestId: 'req-r1', principalArn: over.session, action: 's3:GetObject', resourceArn: objectArn, sessionPolicy: { state: 'none', assumptionId: 'no-session-policy' }, objectOwner: { state: 'bucket-owner-enforced', assumptionId: 'owned' } }, domains: [] }],
+  };
+}

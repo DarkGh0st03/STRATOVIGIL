@@ -12,6 +12,7 @@ import {
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
   LaunchInstanceStep,
+  ReadObjectStep,
   SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
@@ -55,7 +56,9 @@ export type BindPathResult = { readonly ok: true; readonly value: PathBinding } 
 interface Act {
   readonly family: string | null;
   readonly action: string;
-  readonly targetId: string;
+  readonly targetId: string | null;
+  /** The object a step reads, which is no identity of the evidence. */
+  readonly objectArn?: string;
   /** Text the step gives for a parameter; null: it has the parameter and this contract cannot compare it. */
   readonly parameters: ReadonlyMap<string, string | null>;
   /** What the step writes and no parameter of the claim says, by the name of its parameter: a value of the state. */
@@ -78,6 +81,8 @@ function actOf(raw: unknown): Act | null {
     const { target, instanceProfile, resources } = launch.data;
     return { family: STEP_FAMILY['launch-instance'], action: 'iam:PassRole', targetId: target.identityId, parameters: new Map([['InstanceProfileArn', instanceProfile.arn], ...resources.map((arn, i): [string, string] => [`Resource.${String(i + 1)}`, arn])]), written: null };
   }
+  const read = ReadObjectStep.safeParse(raw);
+  if (read.success) return { family: STEP_FAMILY['read-object'], action: 's3:GetObject', targetId: null, objectArn: read.data.objectArn, parameters: new Map(), written: null };
   const claim = OperationClaim.safeParse(OperationStep.safeParse(raw).data?.claim);
   if (!claim.success) return null;
   const entry = operationEntry(claim.data.operation);
@@ -92,12 +97,14 @@ function actOf(raw: unknown): Act | null {
 }
 
 const isPrincipal = (e: EntityRef, arn: string | null): boolean => e.kind === 'principal' && e.arn === arn;
+const isObject = (e: EntityRef, arn: string): boolean => e.kind === 'resource' && e.arn === arn;
 const accountOf = (arn: string | null): string => arn?.split(':')[4] ?? '';
 
 /** The assumptions a request and its declared domains rest on. */
 function assumptionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
-  const { sessionPolicy, network } = spec;
+  const { sessionPolicy, network, objectOwner } = spec;
   return [
+    ...(objectOwner === undefined ? [] : [objectOwner.assumptionId]),
     ...(sessionPolicy.state === 'unknown' ? [] : [sessionPolicy.assumptionId]),
     ...(network.state === 'unknown' ? [] : [network.assumptionId]),
     ...spec.declaredContext.flatMap((c) => (c.justification.kind === 'declared-assumption' ? [c.justification.assumptionId] : [])),
@@ -126,7 +133,7 @@ function externalIdOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]):
  * a candidate can state, so it cannot be bound.
  */
 function unlikeOperation(act: Act, spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
-  if (act.action === 'sts:AssumeRole' || act.action === 'iam:PassRole') return [];
+  if (act.action === 'sts:AssumeRole' || act.action === 'iam:PassRole' || act.action === 's3:GetObject') return [];
   const same = (c: RequestSpec['declaredContext'][number]): boolean => c.key.toLowerCase() === 'iam:policyarn' && c.value.state === 'present' && typeof c.value.value === 'string' && c.value.value === act.parameters.get('PolicyArn');
   return [...spec.declaredContext.filter((c) => !same(c)), ...domains].map((c) => c.key).filter((k) => /^iam:/iu.test(k));
 }
@@ -218,6 +225,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
     claimed.add(assumptionId);
   }
   const parts = partsOfSteps(history);
+  const isTarget = (e: EntityRef, act: Act): boolean => (act.objectArn === undefined ? isPrincipal(e, arnOf(act.targetId ?? '')) : isObject(e, act.objectArn));
   let last: Act | null = null;
   history.steps.forEach((raw, i) => {
     const t = c.transitions[i];
@@ -226,7 +234,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
     steps.push({ stepId, family: t?.family ?? null });
     last = act;
     if (act === null) { open('family', 'the step is not one a candidate can name', stepId); return; }
-    accounts.add(accountOf(arnOf(act.targetId)));
+    if (act.targetId !== null) accounts.add(accountOf(arnOf(act.targetId)));
     services.add(act.action.split(':')[0] ?? '');
     const launch = LaunchInstanceStep.safeParse(raw).data;
     if (launch !== undefined) {
@@ -239,6 +247,8 @@ export function bindPath(input: BindPathInput): BindPathResult {
       const { assumptionId } = launch.instanceProfile;
       if (!claimed.has(assumptionId)) open('assumption', assumptionId, stepId);
     }
+    const read = ReadObjectStep.safeParse(raw).data;
+    if (read !== undefined && !claimed.has(read.encryption.assumptionId)) open('assumption', read.encryption.assumptionId, stepId);
 
     const requestOf = (id: string) => {
       const own = requests.data.filter((r) => r.stepId === id);
@@ -253,11 +263,13 @@ export function bindPath(input: BindPathInput): BindPathResult {
     };
     const { spec, domains } = requestOf(stepId);
     for (const id of parts.get(stepId) ?? []) requestOf(id);
+    // The ARN of an object has no account: its request names the one of the bucket.
+    if (read !== undefined && spec.success) accounts.add(spec.data.resourceAccountId);
 
     if (t === undefined) return;
     if (act.family === null || t.family !== act.family) open('family', `${t.family} in the candidate, ${act.family ?? act.action} in the history`, stepId);
     if (!isPrincipal(t.actor, arnOf(actor.identityId))) open('actor', 'another principal acts', stepId);
-    if (!isPrincipal(t.target, arnOf(act.targetId))) open('target', 'the step is on another principal', stepId);
+    if (!isTarget(t.target, act)) open('target', 'the step is on something else', stepId);
     const said = new Map<string, string | null>(act.parameters);
     const external = act.action === 'sts:AssumeRole' && spec.success && domains.success ? externalIdOf(spec.data, domains.data) : undefined;
     if (external !== undefined) said.set('ExternalId', external);
@@ -275,7 +287,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
 
   // The goal is reached by the last step or not at all.
   const end = last as Act | null;
-  if (end === null || c.goal.action !== end.action || !isPrincipal(c.goal.resource, arnOf(end.targetId))) open('goal', `${c.goal.action} is not the act of the last step`);
+  if (end === null || c.goal.action !== end.action || !isTarget(c.goal.resource, end)) open('goal', `${c.goal.action} is not the act of the last step`);
 
   for (const a of accounts) if (!c.domain.accountIds.includes(a)) open('domain', `account ${a}`);
   for (const s of services) if (!c.domain.services.includes(s)) open('domain', `service ${s}`);

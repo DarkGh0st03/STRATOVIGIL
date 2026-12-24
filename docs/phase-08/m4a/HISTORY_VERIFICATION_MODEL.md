@@ -162,3 +162,9 @@ A step can launch an instance with a role
 verifier derives who acts after it from the step. A record that gives the
 session of the instance a source identity, a tag key or a session policy of the
 caller is FAILED. A record of checker 0.4.0 is INCONCLUSIVE.
+
+## The reading of an object (checker 0.6.0, verifier 0.7.0)
+
+A step can read an object of Amazon S3 (section 2.3 of the same page). The
+verifier finds the caller unchanged after it, and the authorization and the
+success of the call still open. A record of checker 0.5.0 is INCONCLUSIVE.

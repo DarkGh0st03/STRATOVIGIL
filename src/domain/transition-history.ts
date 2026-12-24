@@ -2,8 +2,8 @@
 /**
  * Transition histories (M4a; FR15): an ordered list of supplied steps over one
  * variable environment, starting from one principal. A step is an operation
- * claim, a role assumption, or the launch of an instance whose credentials
- * the next step uses. A history is checked for structure only: every
+ * claim, a role assumption, the launch of an instance whose credentials the
+ * next step uses, or the reading of an object. A history is checked for structure only: every
  * step bound to the one before it, the acting principal and session, and the
  * persistent constraints sessions carry. A consistent history is never a
  * statement that its steps are authorized, possible or executed. See
@@ -111,6 +111,20 @@ export const LaunchInstanceStep = z
  */
 export const LAUNCHED_SESSION_NAME = 'i-00000000000000000';
 
+/**
+ * The reading of one object of Amazon S3. Nothing changes and the same caller
+ * goes on. How the object is encrypted is an assumption: with a key of AWS
+ * KMS the call needs a permission on that key too, which is not asked for
+ * here, so such an object has no step.
+ */
+export const ReadObjectStep = z.strictObject({
+  kind: z.literal('read-object'),
+  stepId: LocalId,
+  actor: HistoryActor,
+  objectArn: z.string().max(2048).regex(/^arn:(?:aws|aws-us-gov|aws-cn):s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[^*?]+$/u, 'not one object of a bucket'),
+  encryption: z.strictObject({ state: z.literal('without-kms'), assumptionId: LocalId }),
+});
+
 /** An instance of Amazon EC2. */
 const InstanceArn = z.string().regex(/^arn:(?:aws|aws-cn|aws-us-gov):ec2:[a-z0-9-]{1,32}:[0-9]{12}:instance\/i-[0-9a-f]{8,17}$/u, 'invalid instance ARN');
 
@@ -173,6 +187,7 @@ export type HistoryActor = z.infer<typeof HistoryActor>;
 export type OperationStep = z.infer<typeof OperationStep>;
 export type AssumeRoleStep = z.infer<typeof AssumeRoleStep>;
 export type LaunchInstanceStep = z.infer<typeof LaunchInstanceStep>;
+export type ReadObjectStep = z.infer<typeof ReadObjectStep>;
 export type InitialSession = z.infer<typeof InitialSession>;
 export type TransitionHistory = z.infer<typeof TransitionHistory>;
 export type TransitionHistoryIssueCode = (typeof TRANSITION_HISTORY_ISSUE_CODES)[number];

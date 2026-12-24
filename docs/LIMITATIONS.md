@@ -40,8 +40,9 @@ documents named here have the details; each of them ends with its own limits.
 
 - **Steps:** the assumption of a role, the calls that write, attach or
   remove an inline policy, a managed policy or the boundary of one role or user
-  ([IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md)), and the
-  launch of an instance. Every other family stays `UNKNOWN`.
+  ([IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md)), the
+  launch of an instance, and the reading of an object that no KMS key encrypts.
+  Every other family stays `UNKNOWN`.
 - **Services of a single request:** these calls, `iam:PassRole`,
   `ec2:RunInstances` on one resource
   ([LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md)), and

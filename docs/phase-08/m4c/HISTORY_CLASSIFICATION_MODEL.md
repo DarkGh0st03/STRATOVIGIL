@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.11.0,
-verifier 0.11.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.12.0,
+verifier 0.12.0.
 
 ## What it answers
 
@@ -213,6 +213,16 @@ before the launch. The model writes the name of the session as
 condition on `aws:userid` or `ec2:SourceInstanceArn`, and a policy that names a
 session of the role. The rest is as for
 [a history that begins on an instance](#the-request-of-a-position).
+
+## The request of a reading
+
+A step that reads an object
+([TRANSITION_HISTORY_MODEL.md](../m4a/TRANSITION_HISTORY_MODEL.md), section 2.3)
+has one request, `s3:GetObject` on that object, made by the caller that the
+steps before it leave. It is decided as
+[every request of this kind](../m4d/OBJECT_ACCESS_MODEL.md): it declares who
+owns the object, and the policy of the bucket is the one of the evidence, which
+no step can change.
 
 ## What the positions give together
 

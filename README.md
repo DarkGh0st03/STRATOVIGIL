@@ -83,11 +83,12 @@ scope is narrow and deliberately conservative. Read it and the
   declared path of up to 16 steps, bound to a supplied history and its requests
   ([PATH_BINDING_MODEL.md](docs/phase-08/m4d/PATH_BINDING_MODEL.md)). Role
   assumption, changes of the policies or the boundary of one role or user
-  ([IDENTITY_CHANGE_MODEL.md](docs/phase-08/m4d/IDENTITY_CHANGE_MODEL.md)), and
+  ([IDENTITY_CHANGE_MODEL.md](docs/phase-08/m4d/IDENTITY_CHANGE_MODEL.md)),
   the launch of an instance
   ([LAUNCH_PERMISSIONS_MODEL.md](docs/phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md))
-  can be concluded; of Amazon S3 only a single request to read an object
-  ([OBJECT_ACCESS_MODEL.md](docs/phase-08/m4d/OBJECT_ACCESS_MODEL.md));
+  and the reading of an object of Amazon S3
+  ([OBJECT_ACCESS_MODEL.md](docs/phase-08/m4d/OBJECT_ACCESS_MODEL.md))
+  can be concluded;
   the other transition families stay `UNKNOWN`.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one

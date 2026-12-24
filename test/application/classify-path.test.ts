@@ -22,6 +22,7 @@ import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { BOUNDARY_ARN, M1_EVIDENCE, POLICY_ARN } from '../validation/operation-world.js';
+import { thenReads } from '../benchmark/path-world.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
 import { TARGET, allow, deny, doc, trusts } from '../verification/request-world.js';
@@ -118,7 +119,7 @@ beforeAll(async () => {
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), allow(undefined, { Action: ['sts:AssumeRole', SET], Resource: [MARKED, UNMARKED] }), deny(undefined, { Resource: OTHER })) }),
+      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), allow(undefined, { Action: ['sts:AssumeRole', SET], Resource: [MARKED, UNMARKED] }), deny(undefined, { Resource: OTHER }), allow(undefined, { Action: 's3:GetObject', Resource: 'arn:aws:s3:::data-1/open/*' })) }),
       role(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       role(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { StringEquals: { 'aws:UserAgent': 'console' } }),
@@ -129,6 +130,7 @@ beforeAll(async () => {
       { ...role(WORKER, 'AROAWORKERWORKERWOR1', { ask: doc(allow(undefined, { Resource: APP })) }), trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }) },
       role(CLOSED, 'AROACLOSEDCLOSEDCLO1', { ask: doc(allow(undefined, { Resource: APP })) }),
     ],
+    resources: [{ arn: 'arn:aws:s3:::data-1', type: 'bucket', account: MEMBER, region: null, policy: null }],
   });
   operationsFixture = SCRATCH.fresh('operations');
   mkdirSync(operationsFixture);
@@ -352,6 +354,26 @@ describe('one declared path of several steps', () => {
     const spec = pathSpec(MEMBER, BOB, CHAIN);
     expect(printed(await classified(at, spec, null))).toMatchObject({ bound: true, outcome: 'UNKNOWN', groupEvidence: false });
     expect(printed(await classified(at, { ...spec, requests: (spec['requests'] as unknown[]).slice(0, 1) }))).toMatchObject({ bound: false, outcome: 'UNKNOWN', differences: [{ code: 'request', stepId: 's2' }] });
+  });
+});
+
+describe('a path that ends with the reading of an object', () => {
+  const reads = (key: string): Json => thenReads(pathSpec(MEMBER, BOB, CHAIN.slice(0, 1)), `arn:aws:s3:::data-1/${key}`, { from: TARGET, session: SESSION });
+
+  it.each([['open/a.txt', 'VALIDATED'], ['closed/a.txt', 'REJECTED']])('for %s is %s, which verify obtains again', async (key, expected) => {
+    const r = printed(await classified(at, reads(key)));
+    expect([r['bound'], r['differences'], r['outcome']]).toEqual([true, [], expected]);
+    const v = await verified(at, r['runId']);
+    expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', expected]);
+    const view = await viewed(at, r['runId'], v['runId']);
+    expect(view.transitions.at(-1)?.step).toBe(2);
+    expect(JSON.stringify(view)).toContain('the account of the bucket owns the object, and the bucket has ACLs disabled');
+  });
+
+  it('takes no object with a key of KMS', async () => {
+    const spec = reads('open/a.txt');
+    const [first, last] = spec['steps'] as [Json, Json];
+    expect(await refusal(at, { ...spec, steps: [first, { ...last, encryption: { state: 'kms', assumptionId: 'no-kms-key' } }] })).toEqual(['path: malformed-path']);
   });
 });
 

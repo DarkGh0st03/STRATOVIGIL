@@ -53,7 +53,7 @@ export const WrittenDocument = z.strictObject({ state: z.literal('document'), do
 export const HistoryPosition = z
   .strictObject({
     stepId: LocalId,
-    kind: z.enum(['operation', 'assume-role', 'launch-instance', 'part']),
+    kind: z.enum(['operation', 'assume-role', 'launch-instance', 'read-object', 'part']),
     /** The classification on the projected state; null when there was nothing to classify. */
     classification: z.union([RequestClassification, z.null()]),
     /** Why there is no classification. */

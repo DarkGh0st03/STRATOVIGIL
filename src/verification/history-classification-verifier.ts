@@ -21,6 +21,7 @@ import {
   INITIAL_SESSION,
   LAUNCHED_SESSION_NAME,
   LaunchInstanceStep,
+  ReadObjectStep,
   OperationClaim,
   OperationStep,
   PositionRequest,
@@ -46,8 +47,8 @@ import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { accountOf, serviceOpensSession } from './reconstruct.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.11.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.11.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.12.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.12.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -82,7 +83,7 @@ export interface HistoryClassificationVerdict {
 /** One position as the history gives it: the step, who acts and on which overlay. */
 interface Place {
   readonly stepId: string;
-  readonly kind: 'operation' | 'assume-role' | 'launch-instance' | 'part';
+  readonly kind: 'operation' | 'assume-role' | 'launch-instance' | 'read-object' | 'part';
   readonly action: string;
   /** The identity the call names, or the ARN of a resource that is none. */
   readonly target: { readonly identity: string } | { readonly arn: string };
@@ -139,7 +140,7 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
   const places: Place[] = [];
   for (const [i, done] of conclusion.steps.entries()) {
     // Who acts is what the last role assumption before this step gave, or who was there first.
-    const before = conclusion.steps.slice(0, i).findLast((s) => s.kind !== 'operation');
+    const before = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role' || s.kind === 'launch-instance');
     const opened = before?.principal ?? first;
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
@@ -164,6 +165,10 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       if (!step.success || !claim.success || entry === null || step.data.stepId !== done.stepId || claim.data.operation !== done.operation) return null;
       keys.push(slotKeyOf(entry, claim.data.parameters));
       places.push({ ...common, kind: 'operation', action: done.operation, target: { identity: claim.data.target.identityId }, tags: null, apart: new Set(), of: null });
+    } else if (done.kind === 'read-object') {
+      const step = ReadObjectStep.safeParse(h.steps[i]).data;
+      if (step?.stepId !== done.stepId) return null;
+      places.push({ ...common, kind: 'read-object', action: 's3:GetObject', target: { arn: step.objectArn }, tags: null, apart: new Set(), of: null });
     } else if (done.kind === 'launch-instance') {
       const step = LaunchInstanceStep.safeParse(h.steps[i]).data;
       if (step?.stepId !== done.stepId) return null;

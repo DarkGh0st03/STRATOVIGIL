@@ -194,6 +194,7 @@ export async function storeDeclaredHistory({ store, runId, spec, m1: source }: D
       const i = changes.findIndex((c) => c.step === s);
       return { kind: 'operation', ...at, claim: claimOf(changes[i] as Change, i, env, support, writeSets[i] as Record<string, unknown>) };
     }
+    if (s.kind === 'read-object') return { kind: 'read-object', ...at, objectArn: s.objectArn, encryption: s.encryption };
     const target = identityOf(snapshot, s.roleArn, `the role of step ${s.stepId}`);
     actor = { identityId: target, session: s.stepId };
     if (s.kind === 'launch-instance') return { kind: 'launch-instance', ...at, target: { identityId: target }, instanceProfile: s.instanceProfile, resources: s.resources };

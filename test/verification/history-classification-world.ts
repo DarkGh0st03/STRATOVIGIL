@@ -5,7 +5,7 @@
  * Every step, request and document is written by the test; nothing builds or
  * searches a history. Synthetic evidence only.
  */
-import { INITIAL_SESSION, LAUNCHED_SESSION_NAME, M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, STEP_PARTS, partId, type DeclaredKeyDomain, type InitialSession, type LaunchInstanceStep, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type StepPart, type WrittenDocument } from '../../src/domain/index.js';
+import { INITIAL_SESSION, LAUNCHED_SESSION_NAME, M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, STEP_PARTS, partId, type DeclaredKeyDomain, type InitialSession, type LaunchInstanceStep, type OverlayLayer, type PositionRequest, type ReadObjectStep, type RequestSpec, type StateOverlay, type StepPart, type WrittenDocument } from '../../src/domain/index.js';
 import { applyWriteSet, m1ContentValue, type GroupEvidenceSupply } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput } from '../../src/validation/index.js';
@@ -47,6 +47,8 @@ export interface HistoryCase {
   readonly last?: Assume | null;
   /** `s2` launches an instance with the role `target`, in place of assuming it. */
   readonly launch?: Partial<Pick<LaunchInstanceStep, 'instanceProfile' | 'resources'>>;
+  /** After that the session of `target`, or that of `app` when it assumed nothing, reads an object (`r1`). `own` is a policy of `target`, `bucket` that of the bucket. */
+  readonly reads?: { readonly own?: object; readonly bucket?: object; readonly step?: Partial<Pick<ReadObjectStep, 'objectArn' | 'encryption'>> };
   /** After that the session of `target` assumes `app` again (`s3`). */
   readonly returns?: true;
   /** Changes of the requests, by step; null leaves the request out. That of a permission beside the step (`s2.tag-session`) is there only when it is named here. */
@@ -59,6 +61,10 @@ export interface HistoryCase {
 /** The resources of a launch that names what AWS requires. */
 export const LAUNCHED = ['instance/*', 'network-interface/*', 'volume/*', 'subnet/subnet-0a1b2c3d', 'security-group/sg-0a1b2c3d'].map((r) => `arn:aws:ec2:eu-west-1:${MEMBER}:${r}`).concat('arn:aws:ec2:eu-west-1::image/ami-0a1b2c3d');
 export const PROFILE = { arn: `arn:aws:iam::${MEMBER}:instance-profile/target`, assumptionId: 'profile-holds-target' };
+/** The object that a step reads, of the account of every role here. */
+export const BUCKET = 'arn:aws:s3:::data-1';
+export const OBJECT = `${BUCKET}/reports/a.txt`;
+export const PLAIN = { state: 'without-kms', assumptionId: 'no-kms-key' } as const;
 export type HistoryInput = Omit<ClassifyHistoryInput, 'store'> & { readonly store: MemoryStore; readonly groupEvidence?: unknown };
 
 const NO_ENDPOINT = { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' } as const;
@@ -87,8 +93,9 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
     principals: [
       { arn: BOB_ARN, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: { go: doc(allow(undefined, { Resource: CALLER })) }, boundary: null },
       { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: c.appTrust ?? roleTrust, inline: { ...(c.inline ?? { ask: doc(allow()) }), itself: doc(CHANGES_ITSELF) }, boundary: null },
-      { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })) }, boundary: null },
+      { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })), ...(c.reads?.own === undefined ? {} : { read: c.reads.own }) }, boundary: null },
     ],
+    ...(c.reads === undefined ? {} : { resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: null, policy: c.reads.bucket ?? null }] }),
     ...c.world,
   });
   const evidence = world(built.observations, built.files, built.config);
@@ -142,6 +149,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       return opStep(`o${id}`, session, claimDoc(operation, app, parameters, variable === null ? {} : { [written]: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
     }),
     ...(c.launch !== undefined ? [{ kind: 'launch-instance', stepId: 's2', actor: session, target: { identityId: target }, instanceProfile: PROFILE, resources: LAUNCHED, ...c.launch }] : c.last === null ? [] : [assumeStep('s2', session, { ...c.last, target })]),
+    ...(c.reads === undefined ? [] : [{ kind: 'read-object', stepId: 'r1', actor: c.last === null && c.launch === undefined ? session : { identityId: target, session: 's2' }, objectArn: OBJECT, encryption: PLAIN, ...c.reads.step }]),
     ...(c.returns === true ? [assumeStep('s3', { identityId: target, session: 's2' }, { target: app })] : []),
   ];
   const history = historyDoc(steps, begins === undefined ? bob : app, { ...(begins === undefined ? {} : { initial: { identityId: app, session: begins } }), pre: { environmentDigest: environment.environmentDigest, overlayDigest: m1.overlay.overlayDigest } }, environment) as unknown as ClassifyHistoryInput['history'];
@@ -153,6 +161,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
     s2: { ...base, requestId: 'req-s2', principalArn: sessionArn, action: c.launch === undefined ? 'sts:AssumeRole' : 'iam:PassRole', resourceArn: TARGET, sessionPolicy: NO_SESSION_POLICY },
     s3: { ...base, requestId: 'req-s3', principalArn: `arn:aws:sts::${MEMBER}:assumed-role/target/${c.launch === undefined ? 'session-s2' : LAUNCHED_SESSION_NAME}`, action: 'sts:AssumeRole', resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY },
   };
+  acts['r1'] = { ...(acts[c.last === null && c.launch === undefined ? 's2' : 's3'] as RequestSpec), requestId: 'req-r1', action: 's3:GetObject', resourceArn: c.reads?.step?.objectArn ?? OBJECT, objectOwner: { state: 'bucket-owner-enforced', assumptionId: 'no-acls' } };
   const launched = c.launch === undefined ? [] : (c.launch.resources ?? LAUNCHED);
   plans.forEach((p, i) => {
     acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: sessionArn, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
@@ -170,7 +179,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       const own = c.requests?.[id];
       return own === null ? [] : [{ stepId: id, spec: { ...acts['s2'], requestId: `req-${id}`, action: 'ec2:RunInstances', resourceArn, ...own }, domains: [...(c.domains?.[id] ?? [])] }];
     });
-    return [...(change === null ? [] : [{ stepId, spec: { ...acts[stepId], ...change }, domains: [...(c.domains?.[stepId] ?? [])] }]), ...beside, ...resources];
+    return [...(change === null ? [] : [{ stepId, spec: Object.fromEntries(Object.entries({ ...acts[stepId], ...change }).filter(([, v]) => v !== undefined)), domains: [...(c.domains?.[stepId] ?? [])] }]), ...beside, ...resources];
   });
   const ref = (fill: string) => ({ kind: 'canonical', sha256: fill.repeat(64), size: 1 }) as const;
   return { history, conclusion: record.conclusion, references: { suppliedHistory: ref('a'), historyVerification: ref('b') }, m1, overlays, snapshot: evidence.snapshot, requests, documents, store, evaluator, ...(groups === undefined ? {} : { groups: sources?.value, groupEvidence: groups.supply.evidence }) };

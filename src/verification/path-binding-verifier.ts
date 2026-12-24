@@ -20,6 +20,7 @@ import {
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
   LaunchInstanceStep,
+  ReadObjectStep,
   SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
@@ -41,7 +42,7 @@ import { m1ContentValue } from '../evidence/index.js';
 import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.7.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.8.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -77,6 +78,8 @@ interface Described {
   readonly complete: boolean;
   /** The ARNs a launch names beside its role, and what it assumes of its instance profile. */
   readonly launch?: { readonly arns: readonly string[]; readonly assumptionId: string };
+  /** For the reading of an object, whose ARN is the target: what it assumes of the encryption. */
+  readonly read?: { readonly assumptionId: string };
   /** The parameters whose text only a document has, and the content of the state after the step. */
   readonly documents: ReadonlyMap<string, string>;
 }
@@ -123,6 +126,8 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
         documents: new Map(),
       };
     }
+    const object = ReadObjectStep.safeParse(raw).data;
+    if (object !== undefined) return { stepId: object.stepId, family: 's3-get-object', actor, target: object.objectArn, action: 's3:GetObject', asked: [object.stepId], parameters: [], complete: true, read: { assumptionId: object.encryption.assumptionId }, documents: new Map() };
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
     const claim = OperationClaim.safeParse(operation.data?.claim);
@@ -146,6 +151,9 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
     };
   });
 }
+
+/** What the target of a step is for a candidate: the object that it reads, or a role or a user. */
+const kindOf = (d: Described): 'resource' | 'principal' => (d.read === undefined ? 'principal' : 'resource');
 
 /** One text for a list of parameters in any order. A name and its value stay apart: either may have a `=`. */
 const listed = (parameters: readonly Parameter[]): string => JSON.stringify(parameters.map((p) => JSON.stringify(p)).sort());
@@ -176,7 +184,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const fits = (d: Described): boolean => {
     const own = specs.get(d.stepId);
     const keys = [...(own?.spec.declaredContext ?? []), ...(own?.domains ?? [])].map((k) => k.key.toLowerCase()).filter((k) => k.startsWith('iam:'));
-    if (d.action === 'sts:AssumeRole' || d.launch !== undefined || keys.length === 0) return true;
+    if (d.action === 'sts:AssumeRole' || d.launch !== undefined || d.read !== undefined || keys.length === 0) return true;
     const [policy, ...more] = stated(d.stepId, 'iam:policyarn');
     return keys.length === 1 && more.length === 0 && typeof policy === 'string' && d.parameters.some(([name, value]) => name === 'PolicyArn' && value === policy);
   };
@@ -206,7 +214,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
       check(false, 'family', d.stepId);
       continue;
     }
-    check(d.launch === undefined || declared.has(d.launch.assumptionId), 'assumption', d.stepId);
+    for (const rest of [d.launch, d.read]) check(rest === undefined || declared.has(rest.assumptionId), 'assumption', d.stepId);
     for (const id of d.asked) {
       const spec = specs.get(id)?.spec;
       const own = requests.filter((r) => r.stepId === id);
@@ -224,7 +232,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     if (t === undefined) continue;
     check(t.family === d.family, 'family', d.stepId);
     check(t.actor.kind === 'principal' && t.actor.arn === d.actor, 'actor', d.stepId);
-    check(t.target.kind === 'principal' && t.target.arn === d.target, 'target', d.stepId);
+    check(t.target.kind === kindOf(d) && t.target.arn === d.target, 'target', d.stepId);
     const [texts, others] = [t.parameters.filter((x) => d.documents.has(x.name)), t.parameters.filter((x) => !d.documents.has(x.name))];
     const same = texts.length === d.documents.size && texts.every((x) => contentsOf(x.value).includes(d.documents.get(x.name) ?? ''));
     check(d.complete && fits(d) && same && listed(others.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
@@ -234,13 +242,15 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     'request',
   );
   const end = path.at(-1);
-  check(end !== undefined && c.goal.resource.kind === 'principal' && c.goal.action === end.action && c.goal.resource.arn === end.target, 'goal');
+  check(end !== undefined && c.goal.resource.kind === kindOf(end) && c.goal.action === end.action && c.goal.resource.arn === end.target, 'goal');
 
-  const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null ? [] : [d.target]))];
+  const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null || d.read !== undefined ? [] : [d.target]))];
+  // The ARN of an object names no account. The request about it does.
+  const buckets = path.flatMap((d) => (d.read === undefined ? [] : [specs.get(d.stepId)?.spec.resourceAccountId ?? []].flat()));
   // An image can be named without an account.
   const launched = path.flatMap((d) => d.launch?.arns ?? []).map((a) => a.split(':'));
   const outside = (launched.length > 0 && !c.domain.services.includes('ec2')) || launched.some(([, , , region = '', account = '']) => (region !== '' && !c.domain.regions.includes(region)) || (account !== '' && !c.domain.accountIds.includes(account)));
-  const inside = !outside && arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
+  const inside = !outside && buckets.every((a) => c.domain.accountIds.includes(a)) && arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
   // A region a request names, alone, in a list or in a domain, is one of the candidate.
   const regions = path.flatMap((d) => d.asked).flatMap((id) => {
     const own = specs.get(id);

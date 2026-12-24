@@ -31,6 +31,7 @@ import {
   AssumeRoleStep,
   INITIAL_SESSION,
   LaunchInstanceStep,
+  ReadObjectStep,
   M1_SUBJECT_KIND,
   OPERATION_CLAIM_CONTRACT_VERSION,
   OPERATION_CLAIM_LIMITS,
@@ -53,21 +54,21 @@ import { checkAbstractTransition, checkEnvironmentSupport, encodeM1SlotKey, enco
 import { canonicalBytes, canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, UNSUPPORTED_OPERATIONS, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf, undischargedPreconditions, type OperationEntry, type UndischargedPrecondition } from '../transitions/index.js';
 
-export const HISTORY_VERIFIER_VERSION = '0.6.0';
+export const HISTORY_VERIFIER_VERSION = '0.7.0';
 
 /** The versions of the engine whose conclusions this verifier reconstructs. */
-const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.5.0' })]);
+const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.6.0' })]);
 /**
  * Earlier engines. Checker 0.1.0 did not bind the evidence state of the M1
  * output and the starting overlay of a history to the environment.
  * Interpreter 0.1.0 took the prior content of a slot from evidence that was no
  * longer fresh, and a shared state reference from an earlier request. Checker
- * 0.3.0 knew no history that begins in a session, and checker 0.4.0 no
- * launch of an instance. Their
+ * 0.3.0 knew no history that begins in a session, checker 0.4.0 no
+ * launch of an instance, and checker 0.5.0 no reading of an object. Their
  * records are not reconstructed here: a version this verifier does not
  * reconstruct, not a wrong conclusion.
  */
-const EARLIER = Object.freeze([['0.1.0', '0.1.0'], ['0.1.0', '0.2.0'], ['0.1.0', '0.3.0'], ['0.2.0', '0.3.0'], ['0.2.0', '0.4.0']].map(([interpreter, checker]) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter, checker })));
+const EARLIER = Object.freeze([['0.1.0', '0.1.0'], ['0.1.0', '0.2.0'], ['0.1.0', '0.3.0'], ['0.2.0', '0.3.0'], ['0.2.0', '0.4.0'], ['0.2.0', '0.5.0']].map(([interpreter, checker]) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter, checker })));
 
 export interface HistoryVerificationContext {
   readonly environment: VariableEnvironment;
@@ -216,7 +217,7 @@ function principalState(m1: M1OverlayAdapterOutput, identityId: string, types: r
   return null;
 }
 
-type ParsedStep = { readonly kind: 'operation'; readonly s: OperationStep } | { readonly kind: 'assume-role'; readonly s: AssumeRoleStep } | { readonly kind: 'launch-instance'; readonly s: LaunchInstanceStep };
+type ParsedStep = { readonly kind: 'operation'; readonly s: OperationStep } | { readonly kind: 'assume-role'; readonly s: AssumeRoleStep } | { readonly kind: 'launch-instance'; readonly s: LaunchInstanceStep } | { readonly kind: 'read-object'; readonly s: ReadObjectStep };
 
 /** The conclusion the engine must have reached about a parsed history. */
 function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): HistoryConclusion {
@@ -248,6 +249,14 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
         if (seen.has(r.data.stepId)) codes.push('duplicate-step');
         seen.add(r.data.stepId);
         steps.push({ kind: 'launch-instance', s: r.data });
+      }
+    } else if (kind === 'read-object') {
+      const r = ReadObjectStep.safeParse(raw);
+      if (!r.success) codes.push('malformed');
+      else {
+        if (seen.has(r.data.stepId)) codes.push('duplicate-step');
+        seen.add(r.data.stepId);
+        steps.push({ kind: 'read-object', s: r.data });
       }
     } else codes.push('malformed');
   }
@@ -299,6 +308,11 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
       for (const u of c.undischarged) open.add(u);
       done.push({ stepId: step.s.stepId, kind: 'operation', operation: c.operation, request: c.request, preOverlay: overlay, postOverlay: c.postOverlay, undischarged: [...c.undischarged] });
       overlay = c.postOverlay;
+      continue;
+    }
+    if (step.kind === 'read-object') {
+      open.add('authorization').add('call-succeeds');
+      done.push({ stepId: step.s.stepId, kind: 'read-object' });
       continue;
     }
     const target = principalState(ctx.m1, step.s.target.identityId, ['role']);
