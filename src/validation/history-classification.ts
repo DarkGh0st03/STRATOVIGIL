@@ -44,7 +44,7 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.5.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.6.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -120,18 +120,22 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
   if (step.kind === 'operation') return null;
   const passed = declared(spec, 'sts:sourceidentity');
-  if (passed !== undefined && passed !== step.sourceIdentity) return 'the source identity is not the one the step passes';
+  // A session hands its source identity on, whether or not the step names it again.
+  if (passed !== undefined && passed !== (step.sourceIdentity ?? caller.sourceIdentity)) return 'the source identity is not the one the call has';
   const name = declared(spec, 'sts:rolesessionname');
   if (name !== undefined && name !== step.sessionName) return 'the session name is not that of the step';
   for (const [key, keys] of [['aws:tagkeys', step.sessionTags], ['sts:transitivetagkeys', step.transitiveTagKeys]] as const) {
     const given = declared(spec, key);
     if (given === undefined) continue;
+    if (caller.transitiveTagKeys.length > 0) return `whether ${key} holds the tags that the session hands on is not documented`;
     const list = given === null ? [] : typeof given === 'string' ? [given] : given;
     if (!sameSet(list, keys)) return `the declared ${key} are not those of the step`;
   }
   const tags = new Set(step.sessionTags.map((t) => t.toLowerCase()));
+  const inherited = new Set(caller.transitiveTagKeys.map((t) => t.toLowerCase()));
   for (const d of spec.declaredContext) {
     const key = d.key.toLowerCase();
+    if (key.startsWith('aws:requesttag/') && inherited.has(key.slice('aws:requesttag/'.length))) return `whether ${d.key} is there for a tag that the session hands on is not documented`;
     if (key.startsWith('aws:requesttag/') && tags.has(key.slice('aws:requesttag/'.length)) !== (d.value.state === 'present')) return `the declared ${d.key} is not what the step passes`;
   }
   return null;

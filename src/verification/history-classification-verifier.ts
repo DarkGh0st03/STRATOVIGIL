@@ -40,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.5.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.5.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.6.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.6.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -85,6 +85,8 @@ interface Place {
   readonly fixes: ReadonlyMap<string, string | null | ReadonlySet<string>>;
   /** The keys of the tags a role assumption passes, folded; null for another operation. */
   readonly tags: ReadonlySet<string> | null;
+  /** The keys of the tags the calling session hands on, folded. How a request shows them is not documented. */
+  readonly handedOn: ReadonlySet<string>;
   /** Whether the call carries tags or a source identity, its own or those of the session: it needs more than its action. */
   readonly more: boolean;
   /** Whether the caller's session has a session policy; null for long-term credentials. */
@@ -109,7 +111,7 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     // Long-term credentials were issued at no time.
     if (opened === null) fixes.set('aws:tokenissuetime', null);
     else fixes.set('aws:sourceidentity', opened.sourceIdentity);
-    const common = { stepId: done.stepId, caller, overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
+    const common = { stepId: done.stepId, caller, handedOn: new Set((opened?.transitiveTagKeys ?? []).map(foldKey)), overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
     if (done.kind === 'operation') {
       const step = OperationStep.safeParse(h.steps[i]);
       const claim = OperationClaim.safeParse(step.data?.claim);
@@ -122,7 +124,8 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       if (!step.success || step.data.stepId !== done.stepId) return null;
       const s = step.data;
       names.set(s.stepId, s.sessionName);
-      fixes.set('sts:sourceidentity', s.sourceIdentity).set('sts:rolesessionname', s.sessionName).set('aws:tagkeys', new Set(s.sessionTags)).set('sts:transitivetagkeys', new Set(s.transitiveTagKeys));
+      // A chained request has the source identity of its session, also when the step does not repeat it.
+      fixes.set('sts:sourceidentity', s.sourceIdentity ?? opened?.sourceIdentity ?? null).set('sts:rolesessionname', s.sessionName).set('aws:tagkeys', new Set(s.sessionTags)).set('sts:transitivetagkeys', new Set(s.transitiveTagKeys));
       const more = [s.sourceIdentity, opened?.sourceIdentity ?? null, ...s.sessionTags, ...s.transitiveTagKeys, ...(opened?.transitiveTagKeys ?? [])].some((x) => x !== null);
       places.push({ ...common, kind: 'assume-role', action: 'sts:AssumeRole', target: s.target.identityId, tags: new Set(s.sessionTags.map(foldKey)), more });
     }
@@ -140,6 +143,7 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null)) return false;
   return spec.declaredContext.every((d) => {
     const tag = tagOf(d.key);
+    if (p.tags !== null && p.handedOn.size > 0 && (['aws:tagkeys', 'sts:transitivetagkeys'].includes(foldKey(d.key)) || (tag !== null && p.handedOn.has(tag)))) return false;
     // Nor does it vary.
     if (d.justification.kind === 'environment' && (tag !== null || p.fixes.has(foldKey(d.key)))) return false;
     if (tag !== null) return p.tags?.has(tag) === (d.value.state === 'present');

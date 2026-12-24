@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.5.0,
-verifier 0.5.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.6.0,
+verifier 0.6.0.
 
 ## What it answers
 
@@ -68,6 +68,14 @@ there only for role credentials given by a service or an identity provider:
 `aws:Ec2InstanceSourcePrivateIPv4`, `ec2:SourceInstanceArn`,
 `lambda:SourceFunctionArn`, `ssm:SourceInstanceArn`, `codebuild:BuildArn` and
 `codebuild:ProjectArn`.
+
+A session hands its source identity on. A request to assume another role from
+it has `sts:SourceIdentity` with that value, also when the step does not repeat
+it ([IAM guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_monitor.html)),
+so it cannot be declared absent. Transitive tags are handed on too, but AWS
+does not document how such a request shows them. Whatever it declares of
+`aws:TagKeys`, `sts:TransitiveTagKeys` and `aws:RequestTag/` for a tag that is
+handed on leaves the position unknown.
 
 A step that passes tags or a source identity, or whose caller has a source
 identity from an earlier step, needs a permission beside its action

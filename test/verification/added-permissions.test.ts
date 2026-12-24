@@ -13,7 +13,7 @@ import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
 import { classifySuppliedRequest } from '../../src/application/request-classification.js';
-import { uncertaintyClass, type DeclaredKeyDomain, type HistoryClassification, type RequestClassification } from '../../src/domain/index.js';
+import { uncertaintyClass, type DeclaredKeyDomain, type HistoryClassification, type RequestSpec, type RequestClassification } from '../../src/domain/index.js';
 import { MULTIVALUED_KEYS, classifyHistory, classifyRequest, evaluateRequest, extractAtoms, fragmentProfile, fragmentProfileDigest, notPrincipalOpen } from '../../src/validation/index.js';
 import { holdsList, needsMore, readConditions, verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
@@ -391,6 +391,40 @@ describe('a step of a history that carries tags or a source identity', () => {
   it('a change of policies by a session with a source identity needs nothing more', async () => {
     const { claim } = await classify({ first: { sourceIdentity: 'alice' }, changes: [{ op: 'delete', name: 'ask' }], last: null });
     expect(at(claim, 'o1')?.reasons.map((r) => r.code)).not.toContain('additional-permission-not-modelled');
+  });
+
+  it('hands its source identity on, and a request that leaves it out is not its act', async () => {
+    const unnamed = { inline: { a: doc(allow(), deny({ Null: { 'sts:SourceIdentity': 'true' } })) } };
+    const says = (...declaredContext: RequestSpec['declaredContext']): Pick<HistoryCase, 'requests'> => ({ requests: { s2: { declaredContext } } });
+    const chained = { ...unnamed, first: { sourceIdentity: 'alice' } };
+    const cases: readonly [string, HistoryCase, string | null, string][] = [
+      ['left out', { ...chained, ...says(assumed('sts:SourceIdentity', null)) }, 'request-mismatch', 'UNKNOWN'],
+      ['another', { ...chained, ...says(assumed('sts:SourceIdentity', 'carol')) }, 'request-mismatch', 'UNKNOWN'],
+      ['its own', { ...chained, ...says(assumed('sts:SourceIdentity', 'alice')) }, null, 'UNKNOWN'],
+      ['its own, denied', { ...chained, inline: { a: doc(allow(), deny({ StringEquals: { 'sts:SourceIdentity': 'alice' } })) }, ...says(assumed('sts:SourceIdentity', 'alice')) }, null, 'REJECTED'],
+      ['none to hand on', { ...unnamed, ...says(assumed('sts:SourceIdentity', null)) }, null, 'REJECTED'],
+      ['the tag keys of the step alone', { ...unnamed, first: { sessionTags: ['team'], transitiveTagKeys: ['team'] }, ...says(assumed('aws:TagKeys', [])) }, 'request-mismatch', 'UNKNOWN'],
+      ['no transitive tag keys', { ...unnamed, first: { sessionTags: ['team'], transitiveTagKeys: ['team'] }, ...says(assumed('sts:TransitiveTagKeys', null)) }, 'request-mismatch', 'UNKNOWN'],
+      ['no tag that is handed on', { ...unnamed, first: { sessionTags: ['Team'], transitiveTagKeys: ['Team'] }, ...says(assumed('aws:RequestTag/team', null)) }, 'request-mismatch', 'UNKNOWN'],
+      ['no other tag', { inline: { a: doc(deny()) }, first: { sessionTags: ['team'], transitiveTagKeys: ['team'] }, ...says(assumed('aws:RequestTag/other', null)) }, null, 'REJECTED'],
+      ['no tag that is not handed on', { inline: { a: doc(deny()) }, first: { sessionTags: ['team'] }, ...says(assumed('aws:TagKeys', []), assumed('aws:RequestTag/team', null)) }, null, 'REJECTED'],
+    ];
+    for (const [name, c, code, outcome] of cases) {
+      const { input, claim } = await classify(c);
+      expect([name, at(claim, 's2')?.reasons.map((r) => r.code).includes('request-mismatch')]).toEqual([name, code !== null]);
+      const v = await verify(claim, input);
+      expect([name, v.status, v.outcome]).toEqual([name, 'VERIFIED', outcome]);
+      if (code === null) continue;
+      // What the engine would say of the same request if it took it for the act.
+      const denied = await classify({ ...c, first: {} });
+      const other = at(denied.claim, 's2')?.classification ?? null;
+      const altered = structuredClone(claim);
+      const p = at(altered, 's2');
+      if (p === undefined) throw new Error('no position');
+      Object.assign(p, { classification: other ?? (await classify({ inline: { a: doc(deny()) } })).claim.positions.at(-1)?.classification, reasons: [] });
+      altered.cells = altered.positions.reduce((n, x) => n + (x.classification?.cells.length ?? 0), 0);
+      expect([name, (await verify(altered, input)).positions.at(-1)?.detail]).toEqual([name, 'the request is not the act of the step']);
+    }
   });
 
   it('a request that says something else of a tag than its step, or gives a domain to what the step fixes, is not its act', async () => {
