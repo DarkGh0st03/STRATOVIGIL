@@ -32,7 +32,7 @@ import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.4.0';
+export const CONTEXT_BUILDER_VERSION = '0.4.1';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -157,9 +157,50 @@ interface Bounds {
 
 const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths']);
 
-function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec): Bounds | null {
+/** The keys that say one thing of a request with this one, itself included. */
+function aboutOneThing(key: string, spec: RequestSpec): readonly string[] {
+  for (const names of [TIME, VIA]) if (names.includes(key)) return names;
+  const [, tag] = /^(?:aws|iam):resourcetag\/(.+)$/su.exec(key) ?? [];
+  // Two names for one tag of a role or a user.
+  return tag !== undefined && spec.resourceArn.split(':')[2] === 'iam' ? [`aws:resourcetag/${tag}`, `iam:resourcetag/${tag}`] : [key];
+}
+const TIME: readonly string[] = ['aws:currenttime', 'aws:epochtime'];
+const VIA: readonly string[] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
+
+/** Whether two keys say one thing of a request, so that they cannot vary each on its own. */
+export const sayOneThing = (a: string, b: string, spec: RequestSpec): boolean => a !== b && aboutOneThing(a, spec).includes(b);
+
+/** The second that a value of a key of the time names, or null. */
+function secondOf(value: string): number | null {
+  const at = /^[0-9]+$/u.test(value) ? Number(value) : Math.floor(Date.parse(value) / 1000);
+  return Number.isNaN(at) ? null : at;
+}
+
+/** What the request says for certain of a key by the others that say the same thing. `domain`: the values are those of a domain. */
+function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds | null {
+  const names = aboutOneThing(key, spec);
+  const said = new Map(spec.declaredContext.filter((d) => d.key.toLowerCase() !== key && names.includes(d.key.toLowerCase()) && d.justification.kind !== 'environment').map((d) => [d.key.toLowerCase(), d.value.state === 'present' ? [d.value.value].flat() : []]));
+  const [other] = said;
+  if (other === undefined) return null;
+  const rule = `${other[0]} is declared, and says the same thing`;
+  const none = [...said.values()].some((v) => v.length === 0);
+  if (names === VIA) {
+    const list = said.get('aws:calledvia');
+    // Each value of a domain of the list stands for a list, whose first and last are not compared.
+    if (key === 'aws:calledvia' && domain) return { absent: false, fits: () => false, rule };
+    return { absent: none, fits: (v) => !none && (list === undefined || v === list.at(key === 'aws:calledviafirst' ? 0 : -1)), rule };
+  }
+  const [, [value]] = other;
+  if (value === undefined) return { absent: true, fits: () => false, rule };
+  // One of the two keys of the time counts whole seconds.
+  return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
+}
+
+function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): Bounds | null {
   const p = resolution.facts?.principal;
   if (p === undefined) return null;
+  const beside = boundsBeside(key, spec, domain);
+  if (beside !== null) return beside;
   const direct = spec.network.state === 'not-via-vpc-endpoint';
   switch (key) {
     case 'aws:userid': {
@@ -199,8 +240,8 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec):
  * only one that is denied, and the outcome would seem to depend on the key.
  * `none` is the key being absent or without values.
  */
-export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[] }, resolution: PolicyResolution, spec: RequestSpec): string | null {
-  const bounds = boundsOf(key.toLowerCase(), resolution, spec);
+export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[]; readonly domain?: true }, resolution: PolicyResolution, spec: RequestSpec): string | null {
+  const bounds = boundsOf(key.toLowerCase(), resolution, spec, said.domain);
   return bounds === null || ((!said.none || bounds.absent) && said.values.every((v) => bounds.fits(v))) ? null : bounds.rule;
 }
 

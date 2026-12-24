@@ -63,14 +63,14 @@ import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssu
 import { extractAtoms, normalizeKey, readsAnotherForm } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
-import { CONTEXT_BUILDER_VERSION, contradiction, varying } from './context.js';
+import { CONTEXT_BUILDER_VERSION, contradiction, sayOneThing, varying } from './context.js';
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.6.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.6.1';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -245,6 +245,14 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   const entries = new Map(resolved.context.entries.map((e) => [normalizeKey(e.key), e]));
   const referenced = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [normalizeKey(u.key)]))]));
   parts.assumptions = assumptionsOf(resolved, referenced);
+  // A domain says nothing of what another name of the same thing can be with each of its values. One that is certain is compared with it below.
+  const open = [...referenced].filter((key) => declared.has(key) || entries.get(key)?.classification === 'V');
+  for (const [key, d] of declared) {
+    const other = open.includes(key) ? open.find((k) => sayOneThing(key, k, prepared.spec)) : undefined;
+    if (other === undefined) continue;
+    reasons.add('domain-against-evidence', 'context', d.key, `${other} is about the same thing, and varies too`);
+    return finish('unknown');
+  }
   const states = new Map<string, PossibleStates>();
   const fixed = new Map<string, PossibleStates>();
   for (const key of [...referenced].sort()) {
@@ -257,7 +265,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
       continue;
     }
     if (domain !== undefined && entry?.value.state !== 'present-unknown-value') {
-      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values }, prepared.resolution, prepared.spec);
+      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values, domain: true }, prepared.resolution, prepared.spec);
       if (against !== null) {
         reasons.add('domain-against-evidence', 'context', domain.key, against);
         return finish('unknown');

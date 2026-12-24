@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.6.0, context
-builder 0.4.0, verifier 0.12.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.6.1, context
+builder 0.4.1, verifier 0.12.1.
 
 ## What it answers
 
@@ -51,12 +51,27 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint |
 | `aws:SourceIp` | present when the request is declared to use no VPC endpoint |
 
+Some keys are about one thing, and a request cannot say it in two ways (from
+classifier 0.6.1):
+
+- `aws:CurrentTime` and `aws:EpochTime` are the same second.
+- `aws:CalledViaFirst` and `aws:CalledViaLast` are the first and the last value
+  of `aws:CalledVia`. The three are there together or not at all.
+- `iam:ResourceTag/<key>` and `aws:ResourceTag/<key>` of a role or a user are
+  one tag.
+
+Where the request declares one of them, the other has to agree, and does not
+vary. Where a condition reads both, and one has a domain while the other has one
+too or varies, the request is `unknown` with `domain-against-evidence`: the
+pairs of their values would hold some that no request has. So it is for a domain
+of `aws:CalledVia` beside a declared first or last value.
+
 The source is the AWS page on
 [global condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
 Any other key is taken as declared: `aws:SourceArn` or
 `aws:MultiFactorAuthPresent`, for example, is an assumption that nothing here
 compares with the evidence. So are `aws:SourceArn` and its companions for the
-account and the organization, the time, `aws:SecureTransport` and
+account and the organization, the time as such, `aws:SecureTransport` and
 `aws:RequestedRegion`.
 
 An environmental variable makes no claim about its value, and takes every

@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.12.0';
+export const REQUEST_VERIFIER_VERSION = '0.12.1';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.6.0', resolver: '0.6.0', contextBuilder: '0.4.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.6.1', resolver: '0.6.0', contextBuilder: '0.4.1', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -188,6 +188,56 @@ const sessionNameOf = (spec: RequestSpec): string => spec.principalArn.split('/'
 /** What is present only in a request that goes through a VPC endpoint; every request of the fragment does not. */
 const THROUGH_ENDPOINT = /^aws:(?:sourcevpc(?:e|arn)?|vpcsourceip|vpce(?:account|orgid|orgpaths))$/u;
 
+const CALLED_VIA = /^aws:calledvia(?:first|last)?$/u;
+
+/** A tag of a role or a user has a name of AWS and one of IAM: what the request says under the other one; undefined when nothing, null when it is absent. */
+function otherName(key: string, spec: RequestSpec): string | null | undefined {
+  const tag = key.split('/').slice(1).join('/');
+  const other = key.startsWith('aws:resourcetag/') ? `iam:resourcetag/${tag}` : key.startsWith('iam:resourcetag/') ? `aws:resourcetag/${tag}` : null;
+  if (other === null || spec.resourceArn.split(':')[2] !== 'iam') return undefined;
+  const d = spec.declaredContext.find((x) => foldKey(x.key) === other);
+  if (d === undefined || d.justification.kind === 'environment') return undefined;
+  // A list is no value of a tag, and nothing agrees with it.
+  return d.value.state === 'known-absent' ? null : typeof d.value.value === 'string' ? d.value.value : '\u0000';
+}
+
+/** What the request says for certain of a key, without values when it is absent; undefined when nothing. */
+function saidFor(key: string, spec: RequestSpec): readonly string[] | undefined {
+  const d = spec.declaredContext.find((x) => foldKey(x.key) === key);
+  if (d === undefined || d.justification.kind === 'environment') return undefined;
+  return d.value.state === 'known-absent' ? [] : typeof d.value.value === 'string' ? [d.value.value] : d.value.value;
+}
+
+const TIMES = ['aws:currenttime', 'aws:epochtime'];
+/** The second that a text about the time names; NaN when none. */
+const secondOf = (text: string): number => (/^\d+$/u.test(text) ? Number(text) : Math.floor(new Date(text).getTime() / 1000));
+
+/**
+ * What the other keys about the same thing leave to a key of the time or of
+ * the services that call: null when they say nothing, or whether it can have
+ * these values.
+ */
+function agrees(key: string, values: readonly string[], spec: RequestSpec): boolean | null {
+  if (TIMES.includes(key)) {
+    const other = TIMES.map((k) => (k === key ? undefined : saidFor(k, spec))).find((v) => v !== undefined);
+    // Without a date in either of them nothing says that they are one time.
+    return other === undefined ? null : other.length === values.length && other.every((v, i) => secondOf(v) === secondOf(values[i] ?? ''));
+  }
+  if (!CALLED_VIA.test(key)) return null;
+  const [all, first, last] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'].map((k) => (k === key ? undefined : saidFor(k, spec)));
+  if (all === undefined && first === undefined && last === undefined) return null;
+  if ([all, first, last].some((v) => v !== undefined && (v.length === 0) !== (values.length === 0))) return false;
+  return all === undefined || values.every((v) => v === (key.endsWith('first') ? all[0] : all[all.length - 1]));
+}
+
+/** The keys that are about one thing with this one, under one text; a key of its own has its name. */
+function subjectOf(key: string, spec: RequestSpec): string {
+  if (TIMES.includes(key)) return 'the time';
+  if (CALLED_VIA.test(key)) return 'the services that call';
+  const tag = /^(?:aws|iam):resourcetag\/(.*)$/su.exec(key)?.[1];
+  return tag !== undefined && spec.resourceArn.split(':')[2] === 'iam' ? `the tag ${tag}` : key;
+}
+
 /**
  * Whether a key that the evidence leaves open can be as it is said to be:
  * absent or without values when `none`, and with each of the values. The
@@ -195,6 +245,10 @@ const THROUGH_ENDPOINT = /^aws:(?:sourcevpc(?:e|arn)?|vpcsourceip|vpce(?:account
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  const beside = agrees(key, none ? [] : values, spec);
+  if (beside !== null) return beside;
+  const same = otherName(key, spec);
+  if (same !== undefined) return same === null ? none : !none && values.every((v) => v === same);
   if (key === 'aws:sourceip') return !none;
   if (key === 'aws:tokenissuetime') return a.user || !none;
   if (key === 'aws:userid') {
@@ -214,7 +268,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
-  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key)) return true;
+  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
   return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
 }
@@ -334,6 +388,13 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, stra
       const always = varies && !possible(key, true, [], a, spec, ev);
       all.set(key, { ...UNKNOWN_KEY, classification: varies ? 'V' : 'U', valued: multi ? 'multi' : 'single', absent: !always, empty: multi && !always });
     }
+  }
+  // Two keys about one thing cannot each go through their own values: some pairs of them occur in no request.
+  const open = [...all].filter(([key, s]) => given.has(key) || s.classification === 'V').map(([key]) => key);
+  for (const key of open.filter((k) => given.has(k))) {
+    // Each value of a domain of the list stands for a list, whose first and last are not read.
+    if (key === 'aws:calledvia' && agrees(key, [], spec) !== null) return no('the domain of aws:calledvia contradicts the request');
+    if (open.some((k) => k !== key && subjectOf(k, spec) === subjectOf(key, spec))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
   }
   return { ok: true, value: { all, fixed, assumptions } };
 }
