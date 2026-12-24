@@ -28,7 +28,7 @@ const facts = (service: string, action: string, type: string): Parameters<typeof
 
 describe('AC/DC registry seed (MC1)', () => {
   it('is versioned and every entry and class cites documentation that exists in the source list', () => {
-    expect(REGISTRY_VERSION).toBe('0.5.0');
+    expect(REGISTRY_VERSION).toBe('0.6.0');
     for (const entry of REGISTRY) {
       expect(entry.citations.length, entry.entryId).toBeGreaterThan(0);
       for (const c of [...entry.citations, ...entry.classes.flatMap((k) => k.citations), ...entry.unmodelled.flatMap((u) => u.citations), ...entry.limitations.flatMap((l) => l.citations)]) {
@@ -106,7 +106,7 @@ describe('AC/DC registry seed (MC1)', () => {
 
 describe('transition catalog seed (FR37)', () => {
   it('declares the six FR37 families, AssumeRole first, with no implemented effect', () => {
-    expect(CATALOG_VERSION).toBe('0.5.0');
+    expect(CATALOG_VERSION).toBe('0.6.0');
     expect(CATALOG.map((f) => f.familyId)).toEqual([
       'assume-role',
       'pass-role-run-instances',
@@ -140,7 +140,7 @@ describe('transition catalog seed (FR37)', () => {
 
 describe('M2b-R2: condition-key applicability rules', () => {
   it('is versioned and cited', () => {
-    expect(KEY_APPLICABILITY_VERSION).toBe('0.3.0');
+    expect(KEY_APPLICABILITY_VERSION).toBe('0.4.0');
     for (const r of SERVICE_KEY_RULES) for (const c of r.citations) expect(Object.keys(DOC_SOURCES)).toContain(c.source);
   });
 

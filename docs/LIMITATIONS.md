@@ -38,14 +38,16 @@ documents named here have the details; each of them ends with its own limits.
 
 ## What can be concluded
 
-- **Steps:** the assumption of a role, and the calls that write, attach or
+- **Steps:** the assumption of a role, the calls that write, attach or
   remove an inline policy, a managed policy or the boundary of one role or user
-  ([IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md)). Every
-  other family stays `UNKNOWN`.
-- **Services of a single request:** these calls, `iam:PassRole`, and
+  ([IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md)), and the
+  launch of an instance. Every other family stays `UNKNOWN`.
+- **Services of a single request:** these calls, `iam:PassRole`,
   `ec2:RunInstances` on one resource
-  ([LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md)). The engine also reads the
-  policies of SQS, KMS and S3
+  ([LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md)), and
+  `s3:GetObject` in one account, where the request declares who owns the object
+  ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md)). The engine
+  also reads the policies of SQS and KMS
   ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)), but the verifier does
   not rebuild those requests, so their outcome is `UNKNOWN`.
 - **Principals:** IAM users, roles and role sessions. No federated principal, no

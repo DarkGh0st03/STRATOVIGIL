@@ -4,8 +4,10 @@
  * (M4c, M4d; MC4, MC8a). Fragment: `sts:AssumeRole` on a role, and the twelve
  * calls that write, attach or remove a policy or the boundary of one role or
  * user of the account of the caller, asked by a role, a role session or an IAM
- * user; every other request is INCONCLUSIVE. The trust policy and the RCPs
- * take part in a role assumption and not in the other calls. For a
+ * user; `iam:PassRole` and `ec2:RunInstances`; and `s3:GetObject` on an object
+ * of a bucket of that account. Every other request is INCONCLUSIVE. The RCPs
+ * take part in a role assumption with the trust policy, in the reading of an
+ * object with the bucket policy, and not in the other calls. For a
  * user the policies of its groups take part: they are rebuilt from the group
  * evidence (`group-policies.ts`), and without it, or with an incomplete one,
  * the request is INCONCLUSIVE. Managed policies attached to the caller and its
@@ -69,9 +71,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.17.0';
+export const REQUEST_VERIFIER_VERSION = '0.18.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.9.0', resolver: '0.8.0', contextBuilder: '0.7.0', conclusionRules: '0.6.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.10.0', resolver: '0.9.0', contextBuilder: '0.8.0', conclusionRules: '0.7.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -132,7 +134,7 @@ interface Actors {
   readonly callerArn: string;
   readonly session: boolean;
   readonly user: boolean;
-  /** The role or the user the call names; null for a resource of Amazon EC2. */
+  /** The role or the user the call names, or the bucket of its object; null for a resource of Amazon EC2. */
   readonly target: ScopedIdentity | null;
 }
 
@@ -144,8 +146,8 @@ const SESSION_ARN = /^arn:[a-z-]+:sts::[0-9]{12}:assumed-role\/([A-Za-z0-9+=,.@_
 interface Act {
   readonly entry: string;
   readonly target: RegExp;
-  /** Assuming a role needs its trust policy and may meet RCPs. No other call here has either. */
-  readonly assumes: boolean;
+  /** The policy that the target has of its own and that takes part, with the RCPs: the trust policy of a role that is assumed, or the policy of the bucket of an object. */
+  readonly side: 'trust' | 'resource' | null;
   /** The call changes its target, which a service may keep for itself. */
   readonly changes: boolean;
 }
@@ -156,18 +158,22 @@ interface Launched {
   readonly type: string;
   readonly id: string;
 }
-const ASSUME: Act = { entry: 'sts-assume-role', target: ROLE_ARN, assumes: true, changes: false };
-const [CHANGE_ROLE, CHANGE_USER]: readonly [Act, Act] = [{ entry: 'iam-role-write', target: ROLE_ARN, assumes: false, changes: true }, { entry: 'iam-user-write', target: USER_ARN, assumes: false, changes: true }];
+const ASSUME: Act = { entry: 'sts-assume-role', target: ROLE_ARN, side: 'trust', changes: false };
+const [CHANGE_ROLE, CHANGE_USER]: readonly [Act, Act] = [{ entry: 'iam-role-write', target: ROLE_ARN, side: null, changes: true }, { entry: 'iam-user-write', target: USER_ARN, side: null, changes: true }];
 /** The permissions a role assumption needs when it passes something. AWS lists the keys of each, and the other keys of the call are not among them. */
-const PASSING: Act = { entry: 'sts-set-source-identity', target: ROLE_ARN, assumes: true, changes: false };
-const TAGGING: Act = { entry: 'sts-tag-session', target: ROLE_ARN, assumes: true, changes: false };
-const PASS: Act = { entry: 'iam-pass-role', target: ROLE_ARN, assumes: false, changes: false };
+const PASSING: Act = { entry: 'sts-set-source-identity', target: ROLE_ARN, side: 'trust', changes: false };
+const TAGGING: Act = { entry: 'sts-tag-session', target: ROLE_ARN, side: 'trust', changes: false };
+const PASS: Act = { entry: 'iam-pass-role', target: ROLE_ARN, side: null, changes: false };
+const S3_OBJECT = /^(arn:[a-z-]+:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^*?]+$/u;
+/** The bucket policy takes part, and the account of the bucket decides only for the objects that it owns. */
+const READ_OBJECT: Act = { entry: 's3', target: S3_OBJECT, side: 'resource', changes: false };
 /** The calls that change one role or one user, by their names in the IAM API. */
 const ACTS: ReadonlyMap<string, Act> = new Map([
   ['sts:AssumeRole', ASSUME],
   ['sts:SetSourceIdentity', PASSING],
   ['sts:TagSession', TAGGING],
   ['iam:PassRole', PASS],
+  ['s3:GetObject', READ_OBJECT],
   ...['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_ROLE] as const),
   ...['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_USER] as const),
 ]);
@@ -193,7 +199,7 @@ function launchedOf(spec: RequestSpec): Launched | null {
 /** The act of a request, or null when the fragment does not know it. */
 function actOf(spec: RequestSpec): Act | null {
   const launched = launchedOf(spec);
-  if (launched !== null) return { entry: `ec2-launch-${launched.type}`, target: EC2_ARN, assumes: false, changes: false };
+  if (launched !== null) return { entry: `ec2-launch-${launched.type}`, target: EC2_ARN, side: null, changes: false };
   const act = ACTS.get(spec.action);
   return act?.target.test(spec.resourceArn) === true ? act : null;
 }
@@ -212,11 +218,13 @@ const SERVICE_OWNED = /:role\/aws-(?:service-role|reserved)\//u;
 
 function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   const act = actOf(spec);
-  if (act === null) return no('only sts:AssumeRole and iam:PassRole on a role, the changes of one role or user, and ec2:RunInstances on one resource are in the fragment');
-  if (!act.assumes && accountOf(spec.principalArn) !== spec.resourceAccountId) return no('a call that acts on the account of its caller only');
+  if (act === null) return no('only sts:AssumeRole and iam:PassRole on a role, the changes of one role or user, ec2:RunInstances on one resource and s3:GetObject on one object are in the fragment');
+  // For an object, Block Public Access can deny a caller of another account, and nothing here says how it is set.
+  if (act.side !== 'trust' && accountOf(spec.principalArn) !== spec.resourceAccountId) return no('the resource is of another account than the caller');
+  if (act !== READ_OBJECT && spec.objectOwner !== undefined) return no('an owner is declared for what is not an object');
   if (act.changes && SERVICE_OWNED.test(spec.resourceArn)) return no('the account does not change a role of a service');
   const launched = launchedOf(spec);
-  if (launched?.owned !== false && accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not that of the resource');
+  if (act !== READ_OBJECT && launched?.owned !== false && accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not that of the resource');
   let callerArn = spec.principalArn;
   const session = SESSION_ARN.exec(spec.principalArn);
   if (session !== null) {
@@ -234,8 +242,10 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   const partition = ev.snapshot.scope.partition;
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
   const caller = ev.current('principal', callerArn);
-  const target = launched === null ? ev.current('principal', spec.resourceArn) : null;
+  const target = launched !== null ? null : act === READ_OBJECT ? ev.current('resource', S3_OBJECT.exec(spec.resourceArn)?.[1] ?? '') : ev.current('principal', spec.resourceArn);
   if (caller === null || (target === null && launched === null)) return no('the caller or the target is not current');
+  // The ARN of an object has no account: the evidence about its bucket does.
+  if (act === READ_OBJECT && target?.accountId !== spec.resourceAccountId) return no('the bucket is not evidenced in the account of the request');
   return { ok: true, value: { act, caller, callerArn, session: session !== null, user, target } };
 }
 
@@ -413,6 +423,8 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
       return membership(ev, spec.resourceAccountId).role === 'standalone' ? single('D', null) : null;
     case 'aws:resourceaccount':
       return single('D', spec.resourceAccountId);
+    case 's3:resourceaccount':
+      return a.act === READ_OBJECT ? single('D', spec.resourceAccountId) : null;
     case 'aws:principalorgid':
       return org(accountOf(a.callerArn));
     case 'aws:resourceorgid':
@@ -549,7 +561,7 @@ const STAND_IN = '!';
 function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], held: ReadonlySet<string>): EvaluatorCall {
   const of = (policyClass: VPolicy['policyClass'], level: number | null = null): { name: string; document: unknown }[] =>
     order.flatMap((p, i) => (p.policyClass === policyClass && (level === null || p.level?.index === level) ? [{ name: `p${String(i)}`, document: reduced(p.document, i, held) }] : []));
-  const trust = of('trust')[0];
+  const [own] = [...of('trust'), ...of('resource')];
   return {
     schema: EVALUATOR_CALL_SCHEMA,
     mode: 'Strict',
@@ -557,7 +569,7 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
     policies: {
       // The evaluator knows no group policies: they grant and deny as the user's own do.
       identity: [...of('identity'), ...of('identity-group')],
-      resource: trust === undefined ? null : { policyClass: 'trust', policy: trust },
+      resource: own === undefined ? null : { policyClass: order.some((p) => p.policyClass === 'trust') ? 'trust' : 'resource', policy: own },
       permissionsBoundary: of('permissions-boundary'),
       session: null,
       scp: set.scpLevels.map((l) => ({ level: l.target, policies: of('scp', l.index) })),
@@ -585,8 +597,8 @@ type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: Classifica
  * endpoint policy does, or the verification stopped before.
  */
 function sourcesOf(set: PolicySet, user: boolean, act: Act): RequestClassification['coverage'] {
-  const applies = new Set<string>(['identity', ...(act.assumes ? ['trust'] : []), ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
-  return (['identity', 'identity-group', 'trust', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).filter((policyClass) => policyClass !== 'trust' || act.assumes).map((policyClass) =>
+  const applies = new Set<string>(['identity', ...(act.side === null ? [] : [act.side]), ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
+  return (['identity', 'identity-group', 'trust', 'resource', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).filter((policyClass) => (policyClass !== 'trust' && policyClass !== 'resource') || act.side === policyClass).map((policyClass) =>
     applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
   );
 }
@@ -601,10 +613,12 @@ function missingGrant(denials: readonly string[], scene: Scene): ClassificationC
     if (complete.has(policyClass)) by.add(policyClass);
   }
   if (by.has('scp') || by.has('rcp')) return 'complete-filter';
-  return by.has('trust') ? 'required-resource-grant' : 'complete-grant-sources';
+  if (by.has('trust')) return 'required-resource-grant';
+  // An ACL can grant what no policy does, unless the bucket has none.
+  return scene.act === READ_OBJECT && scene.spec.objectOwner?.state !== 'bucket-owner-enforced' ? null : 'complete-grant-sources';
 }
 
-/** Whether a statement of a trust policy names the caller itself: the user, the session, or everyone. A role ARN names the role, not its session. */
+/** Whether a statement of a trust policy or of a bucket policy names the caller itself: the user, the session, or everyone. A role ARN names the role, not its session. */
 function namesCaller(statement: unknown, scene: Scene): boolean {
   const principal = rec(statement)?.['Principal'];
   const aws = rec(principal)?.['AWS'];
@@ -614,13 +628,13 @@ function namesCaller(statement: unknown, scene: Scene): boolean {
 
 /**
  * Whether an Allow that rests on `by` passes the boundary: the boundary
- * allows too, or, in one account, the trust policy grants to the caller
+ * allows too, or, in one account, the policy of the resource grants to the caller
  * itself, which an implicit denial of the boundary does not limit (IAM-BND).
  */
 function withinBoundary(by: ReadonlySet<string>, scene: Scene): boolean {
   if (!scene.order.some((p) => p.policyClass === 'permissions-boundary')) return true;
   return scene.order.some((p, i) =>
-    statementsOf(p.document).some((s, n) => by.has(nameOf(i, n)) && (p.policyClass === 'permissions-boundary' || (p.policyClass === 'trust' && scene.sameAccount && namesCaller(s, scene)))),
+    statementsOf(p.document).some((s, n) => by.has(nameOf(i, n)) && (p.policyClass === 'permissions-boundary' || ((p.policyClass === 'trust' || p.policyClass === 'resource') && scene.sameAccount && namesCaller(s, scene)))),
   );
 }
 
@@ -647,8 +661,9 @@ function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Reb
   if (scene.unread.size > 0) return unknown('a statement was not read');
   if (obs.decision === 'ImplicitlyDenied') {
     const basis = missingGrant(obs.implicitDenials, scene);
-    return basis === null ? unknown('the evaluator names a missing policy that is there') : { decision: 'deny', basis, named: new Set() };
+    return basis === null ? unknown('the evaluator names a missing policy that is there, or an ACL may grant') : { decision: 'deny', basis, named: new Set() };
   }
+  if (scene.act === READ_OBJECT && scene.spec.objectOwner === undefined) return unknown('nobody says who owns the object');
   const by = named(obs.grants.filter((g) => !(g.policyClass === 'rcp' && g.policyName === EVALUATOR_MANAGED_RCP && scene.set.rcpLevels.some((l) => l.target === g.level))), 'Allow');
   if (by !== null && !withinBoundary(by, scene)) return unknown('nothing the evaluator names allows within the boundary of the caller');
   return by === null ? unknown('the evaluator names an Allow that does not apply') : { decision: 'allow', basis: null, named: by };
@@ -717,7 +732,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     checks.add('fragment', 'inconclusive', actors.reason);
     return verdict();
   }
-  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.assumes, rcp: actors.value.act.assumes, unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.side === 'trust', bucket: actors.value.act.side === 'resource', rcp: actors.value.act.side !== null, unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
   if (!set.ok) {
     checks.add('policies', 'inconclusive', set.reason);
     return verdict();
@@ -884,6 +899,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const required = new Set(assumptions);
   if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(listing(spec.data.sessionPolicy.assumptionId, 'policy class session'));
   if (launchedOf(spec.data)?.id === '*') required.add(listing('model-created-resource-name', 'a resource that the call creates is authorized under the ARN of its type that ends in /*'));
+  const { objectOwner } = spec.data;
+  if (objectOwner !== undefined) required.add(listing(objectOwner.assumptionId, `the account of the bucket owns the object${objectOwner.state === 'bucket-owner-enforced' ? ', and the bucket has ACLs disabled' : ''}`));
   if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
   for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));
   if (whole && decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);

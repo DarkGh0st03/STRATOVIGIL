@@ -203,6 +203,12 @@ export const RequestSpec = z.strictObject({
     z.strictObject({ state: z.literal('not-via-vpc-endpoint'), assumptionId: LocalId }),
   ]),
   declaredContext: z.array(DeclaredContextEntry).max(EVALUATION_LIMITS.maxContextEntries),
+  /**
+   * For an object of Amazon S3: that the account that owns the bucket owns the
+   * object, or also that the bucket has ACLs disabled (Object Ownership
+   * "bucket owner enforced"). No evidence says it. Left out, it is unknown.
+   */
+  objectOwner: z.strictObject({ state: z.enum(['bucket-owner', 'bucket-owner-enforced']), assumptionId: LocalId }).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -223,7 +229,14 @@ export const RequestFacts = z.strictObject({
     /** Role path `/aws-service-role/` (service-linked role), from the ARN. */
     serviceLinked: z.boolean(),
   }),
-  resource: z.strictObject({ arn: Arn, accountId: AccountId, service: z.string().min(1).max(64), type: z.string().max(128) }),
+  resource: z.strictObject({
+    arn: Arn,
+    accountId: AccountId,
+    service: z.string().min(1).max(64),
+    type: z.string().max(128),
+    /** What the request declares of the owner of an object. */
+    objectOwner: RequestSpec.shape.objectOwner,
+  }),
   sameAccount: z.boolean(),
 });
 

@@ -80,7 +80,7 @@ const INCONSISTENT = 'evaluator-attribution-inconsistent';
 
 describe('R-1: conclusion rules version', () => {
   it('is 0.6.0', () => {
-    expect(CONCLUSION_RULES_VERSION).toBe('0.6.0');
+    expect(CONCLUSION_RULES_VERSION).toBe('0.7.0');
   });
 });
 

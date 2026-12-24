@@ -62,7 +62,7 @@ import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, launchedResource, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.8.0';
+export const RESOLVER_VERSION = '0.9.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -451,7 +451,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     service,
     action: spec.action,
     principal: { kind: principal.kind, arn: principal.arn, accountId: principal.accountId, roleArn, serviceLinked },
-    resource: { arn: spec.resourceArn, accountId: spec.resourceAccountId, service: resourceArn.service, type: resourceType },
+    resource: { arn: spec.resourceArn, accountId: spec.resourceAccountId, service: resourceArn.service, type: resourceType, ...(spec.objectOwner === undefined ? {} : { objectOwner: spec.objectOwner }) },
     sameAccount: principal.accountId === spec.resourceAccountId,
   };
 
@@ -468,6 +468,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     return { ...empty(), facts, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence };
   }
 
+  if (entry.ownerDeclared !== true && spec.objectOwner !== undefined) inputErrors.push(blocker('object-owner-not-applicable', 'an owner is declared for a resource that is not an object of Amazon S3', [spec.resourceArn]));
   if (entry.sameAccountOnly === true) {
     if (!facts.sameAccount) blockers.push(blocker('target-in-another-account', `${spec.action} acts on the account of the caller only`, [spec.resourceArn]));
   }

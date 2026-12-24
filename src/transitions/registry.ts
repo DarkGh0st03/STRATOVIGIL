@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.5.0';
+export const REGISTRY_VERSION = '0.6.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -65,6 +65,8 @@ export interface ClassRule {
 export interface UnmodelledSource {
   readonly name: string;
   readonly capability: { readonly grant: boolean; readonly deny: boolean };
+  /** When it takes no part: the caller is of the account of the resource, or the bucket of the object is declared to have ACLs disabled. */
+  readonly without: 'nothing' | 'one-account' | 'acls-disabled';
   readonly reason: string;
   readonly citations: readonly Citation[];
 }
@@ -90,6 +92,8 @@ export interface RegistryEntry {
   readonly exact?: true;
   /** The entry is about a resource of the account of the caller: a request that names another has no decision. */
   readonly sameAccountOnly?: true;
+  /** The resource is an object of Amazon S3. The policies of the account of its bucket grant access to it only when that account owns it, which the request has to declare. */
+  readonly ownerDeclared?: true;
   /** The resource is an IAM identity that has to be current in the evidence. */
   readonly targetInEvidence?: true;
   /** The call changes the resource, which an AWS service may keep for itself. */
@@ -307,6 +311,7 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
       {
         name: 'kms-grants',
         capability: { grant: true, deny: false },
+        without: 'nothing',
         reason: 'KMS grants can allow use of a key; grants are not in the M1 evidence model, so grant sources are never complete',
         citations: [C('KMS-KP', 'Key policies, IAM policies and grants')],
       },
@@ -320,30 +325,33 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
   },
   {
     entryId: 's3',
-    description: 's3:GetObject on an object; ACLs and Block Public Access are not modelled',
+    description: 's3:GetObject on an object; what ACLs grant and what Block Public Access denies to other accounts are not modelled',
     service: 's3',
     actions: ['GetObject'],
     resourceTypes: ['object'],
+    ownerDeclared: true,
     resourceGrantRequired: 'cross-account',
     classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('IAM-EL', 'Resource-based policies')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
     unmodelled: [
       {
         name: 's3-acl',
         capability: { grant: true, deny: false },
-        reason: 'bucket and object ACLs can grant access; not modelled, so S3 grant sources are never complete',
-        citations: [C('S3-ACL', 'Access control list (ACL) overview')],
+        without: 'acls-disabled',
+        reason: 'bucket and object ACLs can grant access; not modelled, so S3 grant sources are complete only when ACLs are declared disabled',
+        citations: [C('S3-ACL', 'Access control list (ACL) overview'), C('S3-OBJECT-AUTH', 'Object context: with the bucket owner enforced setting, ACLs are no longer considered')],
       },
       {
         name: 's3-block-public-access',
         capability: { grant: false, deny: true },
-        reason: 'Block Public Access settings can deny access; not modelled, so S3 deny-capable sources are never complete',
-        citations: [C('S3-BPA', 'Blocking public access to your Amazon S3 storage')],
+        without: 'one-account',
+        reason: 'Block Public Access settings can deny access to a caller of another account; not modelled, so S3 deny-capable sources are complete only in one account',
+        citations: [C('S3-BPA', 'RestrictPublicBuckets: only AWS service principals and authorized users within the bucket owner\'s account')],
       },
     ],
     limitations: [
       AUTHORIZATION_ONLY,
       { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key; not evaluated here', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
-      { text: 'object existence, versions and object ownership are not evaluated', citations: [C('S3-ACL', 'Access control list (ACL) overview')] },
+      { text: 'object existence and versions are not evaluated, and who owns the object is what the request declares', citations: [C('S3-OBJECT-AUTH', 'Object context: the requester must have permissions from the object owner')] },
     ],
     citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon S3 (s3) supports RCPs')],
   },
@@ -416,6 +424,12 @@ export function unreliableKey(entry: RegistryEntry | null, key: string): boolean
   const k = key.toLowerCase();
   return entry?.unreliableKeys?.some((u) => (u.endsWith('/') ? k.startsWith(u) : k === u)) ?? false;
 }
+
+/** What a declaration about the owner of an object is about. */
+export const OBJECT_OWNER_SUBJECT = Object.freeze({
+  'bucket-owner': 'the account of the bucket owns the object',
+  'bucket-owner-enforced': 'the account of the bucket owns the object, and the bucket has ACLs disabled',
+} as const);
 
 /** The assumption of every request about a resource that the call makes. AWS gives it an id only afterwards. */
 export const CREATED_NAME_ASSUMPTION = 'model-created-resource-name';

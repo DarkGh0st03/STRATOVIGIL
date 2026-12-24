@@ -103,7 +103,7 @@ export function requestSpecOf(spec: ValidationSpec, sessionName: string): Reques
 // ---------------------------------------------------------------------------
 // Policy set
 
-export type PolicyClassV = 'identity' | 'identity-group' | 'permissions-boundary' | 'trust' | 'scp' | 'rcp';
+export type PolicyClassV = 'identity' | 'identity-group' | 'permissions-boundary' | 'trust' | 'resource' | 'scp' | 'rcp';
 
 export interface VPolicy {
   readonly policyClass: PolicyClassV;
@@ -313,19 +313,44 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
   return { ok: true, policies: out, levels };
 }
 
-export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean; readonly unnamed?: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean; readonly bucket?: boolean; readonly unnamed?: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
   const identity = await identityPolicies(ev, read, caller, attached);
   if (!identity.ok) return no(identity.reason);
   const pb = await boundary(ev, read, caller, attached);
   if (!pb.ok) return no(pb.reason);
-  if (takesPart.trust && target === null) return no('the role has no identity in the evidence');
-  const t = takesPart.trust && target !== null ? await trust(ev, read, target, caller, takesPart.unnamed === true) : { ok: true as const, policies: [] };
+  if ((takesPart.trust || takesPart.bucket === true) && target === null) return no('the role or the bucket has no identity in the evidence');
+  const of = takesPart.trust ? trust : takesPart.bucket === true ? bucketPolicy : null;
+  const t = of !== null && target !== null ? await of(ev, read, target, caller, takesPart.unnamed === true) : { ok: true as const, policies: [] };
   if (!t.ok) return no(t.reason);
   const scp = await orgPolicies(ev, read, callerAccount, 'scp');
   if (!scp.ok) return no(scp.reason);
   const rcp = takesPart.rcp ? await orgPolicies(ev, read, targetAccount, 'rcp') : { ok: true as const, policies: [], levels: [] };
   if (!rcp.ok) return no(rcp.reason);
   return { ok: true, value: { policies: [...identity.policies, ...pb.policies, ...t.policies, ...scp.policies, ...rcp.policies], scpLevels: scp.levels, rcpLevels: rcp.levels } };
+}
+
+/**
+ * The policy of a bucket. A bucket can have none. A statement that names its
+ * principal by exclusion, or by something other than an AWS principal or a
+ * service, is not read: who it is about is not established here.
+ */
+async function bucketPolicy(ev: EvidenceView, read: Reader, bucket: ScopedIdentity, caller: ScopedIdentity, unnamed: boolean): Promise<Collected> {
+  const [slot, ...others] = ev.slots(bucket.identityId, 'resource-policy');
+  if (slot === undefined || others.length > 0) return { ok: false, reason: 'the policy of the bucket is not evidenced' };
+  const status = ev.slotStatus(slot);
+  if (status === 'known-absent') return { ok: true, policies: [] };
+  if (status !== 'present' || slot.content.state !== 'document' || slot.content.document.state !== 'accepted') return { ok: false, reason: 'the policy of the bucket is not established' };
+  const { canonical } = slot.content.document;
+  const document = await load(read, canonical);
+  const body = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['Statement'] : undefined;
+  for (const s of (Array.isArray(body) ? body : [body]) as unknown[]) {
+    const principal: unknown = typeof s === 'object' && s !== null ? (s as Record<string, unknown>)['Principal'] : undefined;
+    if (principal === '*') continue;
+    if (typeof principal !== 'object' || principal === null || Object.keys(principal).some((k) => k !== 'AWS' && k !== 'Service')) return { ok: false, reason: 'a statement of the policy of the bucket names nobody that is read' };
+    const why = [(principal as Record<string, unknown>)['AWS'] ?? []].flat().map((e) => mistaken(e, caller, unnamed)).find((w) => w !== null);
+    if (why != null) return { ok: false, reason: `the policy of the bucket ${why}` };
+  }
+  return { ok: true, policies: [{ policyClass: 'resource', level: null, name: 'v:resource', entry: 'resource', document, sha256: canonical.sha256 }] };
 }
 
 /** Whether a text of a policy that names an action can mean `sts:AssumeRole`. */

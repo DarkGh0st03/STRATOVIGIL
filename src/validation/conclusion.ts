@@ -80,14 +80,14 @@ import {
   type ObligationRecord,
   type ResolvedRequest,
 } from '../domain/index.js';
-import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry } from '../transitions/index.js';
+import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, OBJECT_OWNER_SUBJECT, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry, type UnmodelledSource } from '../transitions/index.js';
 import { addedPermissions } from './added-permissions.js';
 import { lacksSetOperator } from './atoms.js';
 import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.6.0';
+export const CONCLUSION_RULES_VERSION = '0.7.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -165,6 +165,12 @@ interface Input {
   readonly preEvaluationError?: { readonly code: string; readonly message: string };
 }
 
+/** The sources of an entry that are not modelled and can take part in this request. */
+function openSources(entry: RegistryEntry | null, resolved: ResolvedRequest): readonly UnmodelledSource[] {
+  const { facts } = resolved;
+  return (entry?.unmodelled ?? []).filter((u) => !((u.without === 'one-account' && facts?.sameAccount === true) || (u.without === 'acls-disabled' && facts?.resource.objectOwner?.state === 'bucket-owner-enforced')));
+}
+
 /** Assumptions and attacker choices the conclusion relies on (M2b-R3). */
 function conditionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string>): RequestConclusion['conditions'] {
   const assumptions = new Map<string, { assumptionId: string; subject: string }>();
@@ -175,6 +181,8 @@ function conditionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string>
       assumptions.set(`${assumptionId}\u0000${c.policyClass}`, { assumptionId, subject: `policy class ${c.policyClass}` });
     }
   }
+  const owner = resolved.facts?.resource.objectOwner;
+  if (owner !== undefined) assumptions.set(`${owner.assumptionId}\u0000object-owner`, { assumptionId: owner.assumptionId, subject: OBJECT_OWNER_SUBJECT[owner.state] });
   const attackerChoices: RequestConclusion['conditions']['attackerChoices'] = [];
   for (const e of resolved.context.entries) {
     if (!referenced.has(e.key.toLowerCase())) continue;
@@ -345,8 +353,9 @@ export function concludeRequest(input: Input): RequestConclusion {
     const dc = incomplete((c) => c.capability.deny || c.capability.filter);
     if (dc.length > 0) blockers.push({ code: 'deny-sources-incomplete', message: `deny-capable or filtering classes not complete: ${dc.join(', ')}`, evidence: [] });
     if (dc.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-deny-possible', message: 'a policy inherited from an IAM group of the user may deny; its groups and their policies are not completely known', evidence: [] });
-    const unmodelledDeny = (entry?.unmodelled ?? []).filter((u) => u.capability.deny);
+    const unmodelledDeny = openSources(entry, resolved).filter((u) => u.capability.deny);
     if (unmodelledDeny.length > 0) blockers.push({ code: 'unmodelled-deny-source', message: `deny sources not modelled: ${unmodelledDeny.map((u) => u.name).join(', ')}`, evidence: [] });
+    if (entry?.ownerDeclared === true && resolved.facts?.resource.objectOwner === undefined) blockers.push({ code: 'object-owner-not-declared', message: 'the account of the bucket can grant access to an object only when it owns the object, and the request does not declare it', evidence: [resolved.facts?.resource.arn ?? ''] });
     // The AWS managed RCP added by the evaluator is a filter pass, accepted only when the resolver verified it (P4: complete RCP coverage at its level).
     const rcpCoverage = resolved.coverage.find((c) => c.policyClass === 'rcp');
     const managedRcpPass = (g: Attribution): boolean =>
@@ -397,7 +406,7 @@ export function concludeRequest(input: Input): RequestConclusion {
   if (completeFilters.length > 0 && blockers.length === 0) {
     return finish({ kind: 'conclusion', conclusion: 'DENY', denyBasis: 'implicit-deny-complete-filter', decisive: [] }, []);
   }
-  const resourceGrantRequired = entry !== null && resolved.facts !== null && (entry.resourceGrantRequired === 'always' || !resolved.facts.sameAccount) && !entry.unmodelled.some((u) => u.capability.grant);
+  const resourceGrantRequired = entry !== null && resolved.facts !== null && (entry.resourceGrantRequired === 'always' || !resolved.facts.sameAccount) && !openSources(entry, resolved).some((u) => u.capability.grant);
   const missingRequiredGrant = resolved.coverage.filter((c) => (c.policyClass === 'resource' || c.policyClass === 'trust') && reporting.includes(c.policyClass) && c.applicability === 'applicable' && c.completeness === 'complete');
   if (resourceGrantRequired && missingRequiredGrant.length > 0 && blockers.length === 0) {
     return finish({ kind: 'conclusion', conclusion: 'DENY', denyBasis: 'implicit-deny-required-resource-grant', decisive: [] }, []);
@@ -405,7 +414,7 @@ export function concludeRequest(input: Input): RequestConclusion {
   const ac = incomplete((c) => c.capability.grant);
   if (ac.length > 0) blockers.push({ code: 'grant-sources-incomplete', message: `allow-capable classes not complete: ${ac.join(', ')}`, evidence: [] });
   if (ac.some((c) => c.startsWith('identity-group '))) blockers.push({ code: 'inherited-grant-possible', message: 'a policy inherited from an IAM group of the user may grant; its groups and their policies are not completely known', evidence: [] });
-  const unmodelledGrant = (entry?.unmodelled ?? []).filter((u) => u.capability.grant);
+  const unmodelledGrant = openSources(entry, resolved).filter((u) => u.capability.grant);
   if (unmodelledGrant.length > 0) blockers.push({ code: 'unmodelled-grant-source', message: `grant sources not modelled: ${unmodelledGrant.map((u) => u.name).join(', ')}`, evidence: [] });
   const reportingIncomplete = incomplete((c) => reporting.includes(c.policyClass) || uncertain.includes(c.policyClass));
   if (reportingIncomplete.length > 0) blockers.push({ code: 'denying-class-incomplete', message: `classes reporting the implicit denial are not complete: ${reportingIncomplete.join(', ')}`, evidence: [] });

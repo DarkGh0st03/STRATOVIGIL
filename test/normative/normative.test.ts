@@ -171,6 +171,9 @@ const KNOWN_DEVIATIONS: Record<string, string> = {
   // Prediction error in the erratum: the evaluator evaluates the declared cross-service key instead of ignoring it, so the conclusion is the
   // documented ALLOW, bound to the declared assumption creds-from-function (sound; see the R2-03 regression test in evaluate.test.ts).
   'v0.3/R2-03': 'mismatch: expected UNKNOWN, got ALLOW',
+  // The conclusion is the declared UNKNOWN, for another reason: in one account Block Public Access denies nothing that an identity policy
+  // grants, so it no longer blocks, and what stays open is who owns the object, which the vector does not say.
+  'v0.1/XACCT-08': 'mismatch: none of the declared blockers unmodelled-deny-source in [object-owner-not-declared]',
 };
 
 describe('summary', () => {

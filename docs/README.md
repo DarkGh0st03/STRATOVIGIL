@@ -178,6 +178,9 @@ these. `validate`, for one candidate of one step, does not use them.
 - [LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md):
   the requests of a launch: `iam:PassRole` and `ec2:RunInstances` on one
   resource.
+- [OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md):
+  who decides a request to read an object of Amazon S3, and what the request
+  has to declare about its owner.
 
 ## Reports (M5)
 

@@ -32,7 +32,7 @@
 import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const KEY_APPLICABILITY_VERSION = '0.3.0';
+export const KEY_APPLICABILITY_VERSION = '0.4.0';
 
 export type KeyApplicability =
   | { readonly kind: 'global' }
@@ -138,6 +138,14 @@ export const SERVICE_KEY_RULES: readonly ServiceKeyRule[] = Object.freeze([
     prefix: 'iam',
     keys: ['iam:associatedresourcearn', 'iam:passedtoservice'],
     citations: [C('SAR-IAM', 'PassRole: ActionConditionKeys')],
+  },
+  {
+    registryEntry: 's3',
+    action: 'getobject',
+    kind: 'listed',
+    prefix: 's3',
+    keys: ['s3:accessgrantsinstancearn', 's3:authtype', 's3:buckettag/', 's3:existingobjecttag/', 's3:resourceaccount', 's3:signatureage', 's3:signatureversion', 's3:tlsversion', 's3:x-amz-content-sha256'],
+    citations: [C('SAR-S3', 'GetObject: ActionConditionKeys, and ConditionKeys of the object resource type')],
   },
   ...LAUNCH_RESOURCES.map(launchKeys),
 ] satisfies readonly ServiceKeyRule[]);

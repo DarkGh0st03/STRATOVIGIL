@@ -222,6 +222,7 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'target-in-another-account',
   'target-not-modifiable',
   'launch-resource-name',
+  'object-owner-not-declared',
   'additional-permission-not-modelled',
   'permission-not-documented',
   'permission-in-one-policy',

@@ -60,7 +60,7 @@ describe('the evidence a path may need', () => {
     const entry = REGISTRY.find((e) => e.entryId === 'sts-assume-role');
     if (entry === undefined) throw new Error('no entry');
     expect(relevantEvidence({ transitions }, { catalog: CATALOG, registry: [] })).toEqual(all);
-    expect(relevantEvidence({ transitions }, { catalog: CATALOG, registry: [{ ...entry, unmodelled: [{ name: 'x', capability: { grant: true, deny: false }, reason: 'x', citations: [] }] }] })).toEqual(all);
+    expect(relevantEvidence({ transitions }, { catalog: CATALOG, registry: [{ ...entry, unmodelled: [{ name: 'x', capability: { grant: true, deny: false }, without: 'nothing', reason: 'x', citations: [] }] }] })).toEqual(all);
     expect(relevantEvidence({ transitions }, { catalog: [], registry: REGISTRY })).toEqual(all);
     expect(relevantEvidence({ transitions }, { catalog: CATALOG.map((f) => ({ ...f, requestContexts: [] })), registry: REGISTRY })).toEqual(all);
     expect(relevantEvidence({ transitions }, { catalog: CATALOG.map((f) => ({ ...f, status: 'unsupported' as const })), registry: REGISTRY })).toEqual(all);

@@ -14,7 +14,7 @@ the normative vectors in `test/normative/vectors/`.
 | `sts-assume-role` | `sts:AssumeRole` | IAM role | identity, trust | none | exact (STS-01..04, STS2-01..04) |
 | `sqs-queue` | any SQS action | queue | identity, resource | none | exact (CORE, RES, XACCT-01..05, PB, SESS, SCP, RCP, OP, UNK, ORG) |
 | `kms-key` | any KMS action | key | identity, key policy | KMS grants (grant) | ALLOW and explicit DENY exact; implicit DENY fallback (KMS-01, KMS-03); RCP on a member-account key needs `KeyManager` evidence, else fallback (ORG-20) |
-| `s3` | any S3 action | bucket, object | identity, bucket policy | S3 ACLs (grant), Block Public Access (deny) | explicit DENY exact; ALLOW and implicit DENY fallback (XACCT-06..08) |
+| `s3` | `s3:GetObject` | object | identity, bucket policy | S3 ACLs (grant), Block Public Access (deny, another account only) | explicit DENY exact; in one account ALLOW exact when the owner of the object is declared, implicit DENY exact when ACLs are declared disabled; otherwise fallback (XACCT-06..08); see [OBJECT_ACCESS_MODEL.md](../m4d/OBJECT_ACCESS_MODEL.md) |
 | `iam-role-write`, `iam-user-write` | the twelve calls of [IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md) | IAM role, IAM user | identity | none | exact in one account; another account, a missing target or a role of a service: UNKNOWN |
 | `iam-pass-role` | `iam:PassRole` | IAM role | identity | none | exact in one account; conditions on a tag of the role: UNKNOWN |
 | `ec2-launch-...` | `ec2:RunInstances` | one resource of a launch, twelve types | identity | none | exact for the one resource; see [LAUNCH_PERMISSIONS_MODEL.md](../m4d/LAUNCH_PERMISSIONS_MODEL.md) |

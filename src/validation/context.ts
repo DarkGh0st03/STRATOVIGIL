@@ -33,7 +33,7 @@ import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource,
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.7.0';
+export const CONTEXT_BUILDER_VERSION = '0.8.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -143,6 +143,7 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   // The ARN of an image or a snapshot does not say who owns it.
   if (launched?.owned === false) return out;
   put({ key: 'aws:ResourceAccount', value: { state: 'present', value: facts.resource.accountId }, classification: 'D', justification: { kind: 'evidence', refs: evidenceRefs(resolution.resourceAccount?.evidence ?? [], `request:resource:${facts.resource.arn}`), rule: 'account of the resource' } });
+  if (resolution.registryEntry?.entryId === 's3') put({ key: 's3:ResourceAccount', value: { state: 'present', value: facts.resource.accountId }, classification: 'D', justification: { kind: 'evidence', refs: evidenceRefs(resolution.resourceAccount?.evidence ?? [], `request:resource:${facts.resource.arn}`), rule: 'account of the bucket' } });
   put(orgKey('aws:ResourceOrgID', resolution.resourceAccount));
   for (const [key, account] of [['aws:PrincipalOrgPaths', resolution.principalAccount], ['aws:ResourceOrgPaths', resolution.resourceAccount]] as const) {
     if (account?.role === 'standalone') put(orgKey(key, account));

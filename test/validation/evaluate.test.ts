@@ -138,7 +138,7 @@ describe('raw evaluator decisions are not conclusions', () => {
       { action: 's3:GetObject', resourceArn: `${bucket}/k` },
     );
     expect(summary(s3)).toBe('UNKNOWN');
-    expect(codes(s3)).toContain('unmodelled-deny-source');
+    expect(codes(s3)).toEqual(['object-owner-not-declared']);
   });
 });
 

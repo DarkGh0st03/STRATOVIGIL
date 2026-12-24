@@ -22,6 +22,7 @@ export const DOC_SOURCES = Object.freeze({
   'ORG-RCPSYN': 'https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps_syntax.html',
   VPCE: 'https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html',
   'KMS-KP': 'https://docs.aws.amazon.com/kms/latest/developerguide/key-policies.html',
+  'S3-OBJECT-AUTH': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-auth-workflow-object-operation.html',
   'S3-ACL': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html',
   'S3-BPA': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html',
   /** M2b-R1..R4 corrections, read 2026-12-08. */
