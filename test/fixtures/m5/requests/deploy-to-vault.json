@@ -1,0 +1,16 @@
+{
+  "schema": "stratovigil.request-spec/v0.1",
+  "requestId": "deploy-to-vault",
+  "principalArn": "arn:aws:iam::111111111111:role/deploy",
+  "action": "sts:AssumeRole",
+  "resourceArn": "arn:aws:iam::111111111111:role/vault",
+  "resourceAccountId": "111111111111",
+  "sessionPolicy": {
+    "state": "unknown"
+  },
+  "network": {
+    "state": "not-via-vpc-endpoint",
+    "assumptionId": "no-vpc-endpoint"
+  },
+  "declaredContext": []
+}

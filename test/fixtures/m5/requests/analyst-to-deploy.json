@@ -1,0 +1,16 @@
+{
+  "schema": "stratovigil.request-spec/v0.1",
+  "requestId": "analyst-to-deploy",
+  "principalArn": "arn:aws:iam::111111111111:user/analyst",
+  "action": "sts:AssumeRole",
+  "resourceArn": "arn:aws:iam::111111111111:role/deploy",
+  "resourceAccountId": "111111111111",
+  "sessionPolicy": {
+    "state": "unknown"
+  },
+  "network": {
+    "state": "not-via-vpc-endpoint",
+    "assumptionId": "no-vpc-endpoint"
+  },
+  "declaredContext": []
+}

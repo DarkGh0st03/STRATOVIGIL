@@ -9,8 +9,8 @@ It is a defensive analysis tool: it reads evidence, it never executes the
 actions it models, and it never contacts AWS.
 
 **Status: pre-release (version 0.0.0), under construction.** The current
-scope is narrow and deliberately conservative; read it before relying on any
-output.
+scope is narrow and deliberately conservative. Read it and the
+[known limitations](docs/LIMITATIONS.md) before relying on any output.
 
 ## Current scope
 
@@ -76,12 +76,13 @@ output.
   pinned) behind a project-owned adapter, run in an isolated worker with
   limits, checked by versioned conformance and normative vectors
   ([SUPPORT_MATRIX.md](docs/phase-08/m2b/SUPPORT_MATRIX.md)).
-- **Path validation:** single-step `sts:AssumeRole` candidates only, with an
-  independent verifier ([VERIFIER_SUPPORT_MATRIX.md](docs/phase-08/m3/VERIFIER_SUPPORT_MATRIX.md)).
-  The commands report multi-step paths and the other transition families as
-  `UNKNOWN`. As a library, a declared path of several steps can be bound to a
-  supplied history and its requests
-  ([PATH_BINDING_MODEL.md](docs/phase-08/m4d/PATH_BINDING_MODEL.md)).
+- **Path validation:** `validate` takes single-step `sts:AssumeRole`
+  candidates, with an independent verifier
+  ([VERIFIER_SUPPORT_MATRIX.md](docs/phase-08/m3/VERIFIER_SUPPORT_MATRIX.md)),
+  and reports every other candidate as `UNKNOWN`. `classify-path` takes one
+  declared path of up to 16 steps, bound to a supplied history and its requests
+  ([PATH_BINDING_MODEL.md](docs/phase-08/m4d/PATH_BINDING_MODEL.md)). Only role
+  assumption can be concluded; the other transition families stay `UNKNOWN`.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
   context key. A result counts only with its verification status; missing,
@@ -125,8 +126,9 @@ characters that change the reading direction and unusual spaces are written as
 JSON escapes, so an imported name can neither move nor hide text.
 
 After `npm run build`, run them as `node dist/application/main.js <command>`.
-Two demonstrations use the bundled fixtures: `npm run demo:ingest` and
-`npm run demo:m3`.
+`npm run demo:report` goes from bundled synthetic evidence to seven reports and
+shows every outcome; [GETTING_STARTED.md](docs/GETTING_STARTED.md) walks through
+it. `npm run demo:ingest` and `npm run demo:m3` show single parts.
 
 ## Build and check
 
@@ -144,6 +146,10 @@ npm audit --audit-level=high
 
 ## Documentation
 
+- [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): from the installation to a
+  report, with synthetic data.
+- [docs/LIMITATIONS.md](docs/LIMITATIONS.md): what it does not do, and what an
+  outcome does not say.
 - [docs/README.md](docs/README.md): index of the technical documents.
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): public requirements, the
   traceability matrix and what its evidence does and does not establish.

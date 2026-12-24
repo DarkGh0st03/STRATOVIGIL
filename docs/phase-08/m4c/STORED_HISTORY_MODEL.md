@@ -76,4 +76,5 @@ Manifest 64 KiB, verification record 256 KiB, history 8 MiB, engine record 4 MiB
 - Only overlay histories with an M1 adapter seed are supported; the history checker needs that output.
 - The shared trusted code is that of the history verifier: a defect there affects both sides.
 - Earlier artifacts (history records, derivation and ancestry manifests, run manifests) keep their schemas and bytes.
-- No command uses this module.
+- No command takes a history alone. `classify-path` builds one from the declared
+  path and stores it, and `verify` checks it again.

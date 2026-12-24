@@ -74,4 +74,6 @@ Writing the second reading found a defect of the first: `2026-02-30` was read as
 - `Null` on a key that may be the empty set, set operators on single-valued keys and plain operators on multivalued ones are not decided.
 - A plain operator on a key known to hold a list is unread, also when the states of the key are given as single values. Each side has its own list of those keys; a key in neither is a single value unless its states say otherwise.
 - The bounds of the verifier are its own: a key the engine can split may be `INCONCLUSIVE` here.
-- Nothing consumes the proof yet: no result about a request rests on it.
+- The proof covers the states of the keys, not the decision. What a request
+  gives in each region is in
+  [REQUEST_CLASSIFICATION_MODEL.md](REQUEST_CLASSIFICATION_MODEL.md).

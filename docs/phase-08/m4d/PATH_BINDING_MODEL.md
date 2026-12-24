@@ -1,9 +1,9 @@
 # Binding a candidate path to a supplied history
 
-**Status:** implemented as a library (`src/domain/path-binding.ts`,
+**Status:** implemented (`src/domain/path-binding.ts`,
 `src/validation/path-binding.ts`, `src/verification/path-binding-verifier.ts`,
-`src/application/path-exposure.ts`). No command reads a multi-step candidate
-yet.
+`src/application/path-exposure.ts`). `classify-path` is the command that uses
+it ([PATH_COMMAND.md](../m5/PATH_COMMAND.md)).
 
 ## What it is for
 

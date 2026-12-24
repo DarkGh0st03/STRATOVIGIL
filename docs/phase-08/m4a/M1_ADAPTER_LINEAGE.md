@@ -228,7 +228,7 @@ or in memory. No dependency is added.
 
 **Build identity.** The distribution digest (`distributionSha256`) covers the
 compiled modules reachable from the `verify` and `inspect` commands and from
-the build identity itself. No command imports this module, so the
-distribution digest does not bind it: adding or changing it leaves that
-digest unchanged. The implementation is identified by its source commit and
-by the public evidence of that commit.
+the build identity itself. Those commands do not import this module for one
+candidate path, so that digest does not bind it. The build identity of stored
+classifications has a scope of its own, and this module is in it
+([STORED_CLASSIFICATION_MODEL.md](../m4c/STORED_CLASSIFICATION_MODEL.md)).

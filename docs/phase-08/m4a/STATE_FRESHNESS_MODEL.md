@@ -255,5 +255,5 @@ untimed view. They are bounded by the records of the state.
 - It does not verify a source, an observation time or the original bytes.
 - It resolves no conflict and prefers no source.
 - It derives no permission, transition effect or attack path.
-- It is not used by the engine, the evaluator, the independent verifier or any
-  command.
+- `validate`, the evaluator and the path verifier do not use it. `classify`,
+  `classify-path` and the verification of their runs do.

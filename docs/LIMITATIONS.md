@@ -1,0 +1,69 @@
+# Known limitations
+
+What this pre-release does not do, and what an outcome does not say. The
+documents named here have the details; each of them ends with its own limits.
+
+## Maturity
+
+- The version is 0.0.0. File formats and commands can change, and a result of
+  one build is not accepted by another: verify it again.
+- The data and expected outcomes of the tests were written by the developers.
+  No independent benchmark was run, so nothing is known about how often a
+  conclusion agrees with AWS. The public requirements are `NOT_RUN`
+  ([TRACEABILITY.md](TRACEABILITY.md)).
+- Engine and verifier are separate code, and share the evaluator, the parsers
+  and the normalised evidence. An error in what they share can pass both
+  ([VERIFIER_SUPPORT_MATRIX.md](phase-08/m3/VERIFIER_SUPPORT_MATRIX.md)).
+
+## What an outcome does not say
+
+- `VALIDATED` does not say that a call would succeed in an account.
+  `REJECTED` refutes one candidate, not every way to the same goal.
+- An outcome is as good as the evidence. A bundle that is false or that calls
+  itself complete when it is not gives a false outcome.
+- Digests show that nothing changed. Nothing is signed, so they do not show who
+  wrote it.
+
+## Input
+
+- Synthetic bundles in the format of the project. No collection from AWS and no
+  import from another tool ([INFORMATION_MODEL.md](phase-08/m1/INFORMATION_MODEL.md)).
+- One request, or one declared path without branches. Nothing is searched for,
+  completed or proposed.
+- Bounds on every size, with a refusal above them
+  ([INPUT_BOUNDS.md](phase-08/m1/INPUT_BOUNDS.md)).
+
+## What can be concluded
+
+- **Steps:** only the assumption of a role. Every other family stays `UNKNOWN`,
+  changes of IAM policies included: their effect on later steps is computed, and
+  whether they are allowed is not ([PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md)).
+- **Services of a single request:** STS role assumption, SQS and KMS as the
+  matrix says, S3 only for an explicit denial
+  ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)).
+- **Principals:** IAM users, roles and role sessions. No federated principal, no
+  root user, no anonymous request. A request by a user needs evidence about its
+  groups.
+- **Conditions:** policy variables, operators that ignore case and
+  `BinaryEquals` are not read
+  ([EVALUATOR_CONDITION_LIMITS.md](phase-08/m2b/EVALUATOR_CONDITION_LIMITS.md)).
+  `CONDITIONAL` names one key; more than one gives `UNKNOWN`.
+- **Declared context values** are compared with the evidence only for the keys in
+  [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context).
+  Any other is an assumption, and an outcome is as good as that assumption.
+- **VPC endpoint policies** are not in the evidence. A request has to declare
+  that it does not pass through one.
+
+What is outside these lines gives `UNKNOWN` or a refusal. It is not guessed.
+
+## Running it
+
+- The evaluator runs in a worker with bounds on time and memory. The worker is
+  no sandbox. For input that you do not trust use the confined profile, which
+  needs Docker and has limits of its own
+  ([CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md)).
+- A report names accounts, ARNs and policies, and a workspace holds the policy
+  documents. Treat both as confidential when the data is
+  ([READING_REPORTS.md](phase-08/m5/READING_REPORTS.md)).
+- The checks run on Linux. Windows and macOS are not tested in the public
+  checks.

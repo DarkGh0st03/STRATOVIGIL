@@ -262,5 +262,5 @@ of one subject.
 - It does not verify a declaration, a rule, a correspondence or an assumption.
 - It derives no permission, transition effect, action sequence or path.
 - It replays no write set and verifies no overlay ancestry.
-- It is not used by the engine, the evaluator, the independent verifier or any
-  command.
+- `validate`, the evaluator and the path verifier do not use it. `classify-path`
+  and the verification of its runs do.

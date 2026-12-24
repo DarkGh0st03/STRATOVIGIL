@@ -1,0 +1,17 @@
+{
+  "schema": "stratovigil.group-evidence-config/v0.1",
+  "analysisAsOf": "2026-12-01T00:00:00Z",
+  "scope": {
+    "partition": "aws",
+    "accountIds": [
+      "111111111111"
+    ]
+  },
+  "freshness": {
+    "policyVersion": "demo-1",
+    "defaultMaxAgeSeconds": 86400,
+    "perClass": []
+  },
+  "consistencyWindowSeconds": 300,
+  "inputBoundsProfile": "m1-default"
+}

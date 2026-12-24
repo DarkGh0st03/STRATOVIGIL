@@ -6,6 +6,9 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 
 ## Repository-wide
 
+- [GETTING_STARTED.md](GETTING_STARTED.md): installation, a demonstration of
+  every outcome and the exit codes.
+- [LIMITATIONS.md](LIMITATIONS.md): the known limitations of this pre-release.
 - [TRACEABILITY.md](TRACEABILITY.md): public requirements, traceability matrix,
   evidence contracts and what they establish.
 - [PROVENANCE.md](PROVENANCE.md): relation to the development history, labels
@@ -54,26 +57,27 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 
 ## Evidence state foundation and state overlays (M4a increments)
 
+`classify`, `classify-path` and the library functions for histories rest on
+these. `validate`, for one candidate of one step, does not use them.
+
 - [EVIDENCE_STATE_MODEL.md](phase-08/m4a/EVIDENCE_STATE_MODEL.md): versioned
-  evidence-state contracts. Not wired into path validation yet.
+  evidence-state contracts.
 - [STATE_OVERLAY_MODEL.md](phase-08/m4a/STATE_OVERLAY_MODEL.md): immutable
   hypothetical overlays over an evidence state: generic slots, write sets,
-  singleton positions and bounded listings. Not wired into path validation
-  yet.
+  singleton positions and bounded listings.
 - [M1_OVERLAY_ADAPTER_MODEL.md](phase-08/m4a/M1_OVERLAY_ADAPTER_MODEL.md):
   evidence-bound translation of M1 policy slots and listings into an evidence
-  state and a seed overlay, with verifiable correspondence tables. Not wired
-  into path validation yet.
+  state and a seed overlay, with verifiable correspondence tables.
 - [M1_ADAPTER_LINEAGE.md](phase-08/m4a/M1_ADAPTER_LINEAGE.md): lineage of an
   adapter output to the published ingest run it translates: configuration
   digest derived from the raw configuration, documents reproduced from their
-  bytes, output reproduced byte for byte. Not wired into path validation yet.
+  bytes, output reproduced byte for byte.
 - [M1_GROUP_ADAPTER_MODEL.md](phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md): adapter
   contract v0.2 for informational IAM group evidence (memberships in both
   directions, group policy slots, listing completeness), with the recorded
   document selection; the group-evidence manifest linked to a verified ingest
   run; and the lineage of a v0.2 output to that manifest. No permission or
-  authorization effect is derived. Not wired into path validation yet.
+  authorization effect is derived.
 - [GROUP_APPLICABILITY_MODEL.md](phase-08/m4a/GROUP_APPLICABILITY_MODEL.md):
   group policy applicability for one user: membership, applicability and
   authorization kept apart; incomplete, contradictory, stale or unidentified
@@ -81,19 +85,17 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [OVERLAY_ANCESTRY_MODEL.md](phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md): ancestry
   of a state overlay: a manifest that binds an ordered history of write sets to
   a verified seed, and the replay that reproduces the final overlay. A history
-  of hypothetical changes, not of executed ones. Not wired into path validation
-  yet.
+  of hypothetical changes, not of executed ones.
 - [STATE_FRESHNESS_MODEL.md](phase-08/m4a/STATE_FRESHNESS_MODEL.md): freshness
   of an evidence state at an explicit analysis time: a versioned policy, a
   recomputable assessment, and key, slot and listing views in which only fresh
   records support a proposition. The state and its conflicts are not changed.
-  Not wired into path validation yet.
 - [VARIABLE_ENVIRONMENT_MODEL.md](phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md):
   abstract variable environments: a log of which facts of each modelled request
   are determined, chosen, environmental or unknown, with persistent choices,
   explicit scopes, entity domains whose coverage is checked against the
   overlay, and validation by replay. Nothing is declared true and no effect is
-  assigned to any operation. Not wired into path validation yet.
+  assigned to any operation.
 - [ENVIRONMENT_DERIVATION_MODEL.md](phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md):
   derivation of a variable environment: a manifest that ties a stored
   environment to a verified overlay history, a named freshness policy and its

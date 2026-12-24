@@ -2,8 +2,8 @@
 
 **Status:** implemented (`src/domain/result-view.ts`,
 `src/application/result-view.ts`, `src/application/path-record-binding.ts`,
-`src/application/classification-record-binding.ts`). Library only. The forms
-in which a reader gets it, and the commands, are built on it.
+`src/application/classification-record-binding.ts`). `report` and
+`explain` give it to a reader ([REPORT_FORMATS.md](REPORT_FORMATS.md)).
 
 `result-view/v0.1` is one bounded document about one stored run: a validate
 run, or a classify run of a supplied request or history. Every form of a

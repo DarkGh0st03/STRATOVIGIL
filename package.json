@@ -25,6 +25,7 @@
     "sbom": "npm sbom --package-lock-only --sbom-format cyclonedx --sbom-type application",
     "demo:ingest": "npm run build && node dist/application/main.js ingest --fixture test/fixtures/m1/basic --config test/fixtures/m1/basic/ingest-config.json --candidates test/fixtures/m1/basic/candidates.json --workspace .stratovigil/demo",
     "demo:m3": "npm run build && node tools/demo/m3-demo.mjs",
+    "demo:report": "npm run build && node tools/demo/m5-demo.mjs",
     "measure:m1": "node tools/evidence/m1-resources.mjs",
     "verify": "npm run check:toolchain && npm run lint && npm run typecheck && npm run build && npm run test && npm run check:boundaries && npm run check:licences"
   },

@@ -63,8 +63,8 @@ code says anything about the outcome.
 - They write nothing, except with `--output run`. The workspace is opened for
   reading, is not created when it is missing, and no run is published.
 - They contact no AWS account.
-- They classify no history: that is available as a library only
-  ([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md)).
+- They classify one request. A declared path of several steps is for
+  `classify-path` ([PATH_COMMAND.md](../m5/PATH_COMMAND.md)).
 
 ## Limits
 

@@ -1,0 +1,154 @@
+{
+  "schema": "stratovigil.path-spec/v0.1",
+  "historyId": "analyst-to-reader-history",
+  "candidate": {
+    "candidateId": "analyst-to-reader",
+    "initialState": {
+      "foothold": {
+        "kind": "principal",
+        "arn": "arn:aws:iam::111111111111:user/analyst"
+      },
+      "capabilities": [
+        "long-term-credentials"
+      ],
+      "abstractState": []
+    },
+    "goal": {
+      "kind": "action-on-resource",
+      "action": "sts:AssumeRole",
+      "resource": {
+        "kind": "principal",
+        "arn": "arn:aws:iam::111111111111:role/reader"
+      }
+    },
+    "transitions": [
+      {
+        "step": 1,
+        "family": "assume-role",
+        "actor": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:user/analyst"
+        },
+        "target": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:role/deploy"
+        },
+        "parameters": [
+          {
+            "name": "RoleSessionName",
+            "value": "session-s1"
+          }
+        ]
+      },
+      {
+        "step": 2,
+        "family": "assume-role",
+        "actor": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:role/deploy"
+        },
+        "target": {
+          "kind": "principal",
+          "arn": "arn:aws:iam::111111111111:role/reader"
+        },
+        "parameters": [
+          {
+            "name": "RoleSessionName",
+            "value": "session-s2"
+          }
+        ]
+      }
+    ],
+    "controlledParameters": [],
+    "assumptions": [
+      {
+        "assumptionId": "no-vpc-endpoint",
+        "statement": "the calls do not go through a VPC endpoint"
+      },
+      {
+        "assumptionId": "no-session-policy",
+        "statement": "the first call passes no session policy"
+      }
+    ],
+    "domain": {
+      "accountIds": [
+        "111111111111"
+      ],
+      "regions": [],
+      "services": [
+        "sts"
+      ]
+    },
+    "bounds": {
+      "maxSteps": 4,
+      "maxBranches": 1,
+      "maxEvaluations": 8
+    }
+  },
+  "start": "arn:aws:iam::111111111111:user/analyst",
+  "steps": [
+    {
+      "kind": "assume-role",
+      "stepId": "s1",
+      "roleArn": "arn:aws:iam::111111111111:role/deploy",
+      "sessionName": "session-s1",
+      "sourceIdentity": null,
+      "sessionTags": [],
+      "transitiveTagKeys": [],
+      "sessionPolicy": false
+    },
+    {
+      "kind": "assume-role",
+      "stepId": "s2",
+      "roleArn": "arn:aws:iam::111111111111:role/reader",
+      "sessionName": "session-s2",
+      "sourceIdentity": null,
+      "sessionTags": [],
+      "transitiveTagKeys": [],
+      "sessionPolicy": false
+    }
+  ],
+  "requests": [
+    {
+      "stepId": "s1",
+      "spec": {
+        "schema": "stratovigil.request-spec/v0.1",
+        "requestId": "request-s1",
+        "principalArn": "arn:aws:iam::111111111111:user/analyst",
+        "action": "sts:AssumeRole",
+        "resourceArn": "arn:aws:iam::111111111111:role/deploy",
+        "resourceAccountId": "111111111111",
+        "sessionPolicy": {
+          "state": "unknown"
+        },
+        "network": {
+          "state": "not-via-vpc-endpoint",
+          "assumptionId": "no-vpc-endpoint"
+        },
+        "declaredContext": []
+      },
+      "domains": []
+    },
+    {
+      "stepId": "s2",
+      "spec": {
+        "schema": "stratovigil.request-spec/v0.1",
+        "requestId": "request-s2",
+        "principalArn": "arn:aws:sts::111111111111:assumed-role/deploy/session-s1",
+        "action": "sts:AssumeRole",
+        "resourceArn": "arn:aws:iam::111111111111:role/reader",
+        "resourceAccountId": "111111111111",
+        "sessionPolicy": {
+          "state": "none",
+          "assumptionId": "no-session-policy"
+        },
+        "network": {
+          "state": "not-via-vpc-endpoint",
+          "assumptionId": "no-vpc-endpoint"
+        },
+        "declaredContext": []
+      },
+      "domains": []
+    }
+  ]
+}

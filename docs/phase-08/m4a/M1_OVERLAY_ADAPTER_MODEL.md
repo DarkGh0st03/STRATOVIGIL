@@ -16,7 +16,8 @@ What it does **not** do:
 - write any modelled content (the overlay is a seed, generation 0);
 - touch group evidence (a later increment).
 
-No engine, verifier, resolver or CLI reads the output yet.
+`validate` and the path verifier do not read the output. `classify` with group
+evidence, `classify-path` and the verification of their runs do.
 
 | Artefact | Schema id | Defined in |
 | --- | --- | --- |

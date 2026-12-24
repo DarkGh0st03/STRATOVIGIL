@@ -1,0 +1,240 @@
+{
+  "schema": "stratovigil.group-evidence-bundle/v0.1",
+  "bundleId": "group-test",
+  "origin": "synthetic",
+  "description": "synthetic IAM group evidence (tests)",
+  "sources": [
+    {
+      "sourceId": "syn",
+      "sourceKind": "synthetic-api",
+      "tool": "group-world",
+      "toolVersion": "1",
+      "knownGaps": []
+    }
+  ],
+  "observations": [
+    {
+      "observationId": "o001",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group",
+        "arn": "arn:aws:iam::111111111111:group/operators"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:30:00Z",
+      "collectedAt": "2026-11-30T00:30:00Z",
+      "content": {
+        "groupId": "AGPA00000000000000001",
+        "name": "operators",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "o002",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user",
+        "arn": "arn:aws:iam::111111111111:user/analyst"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:30:00Z",
+      "collectedAt": "2026-11-30T00:30:00Z",
+      "content": {
+        "userId": "AIDA00000000000000007",
+        "name": "analyst",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "o003",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupsForUser",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "user-groups",
+        "user": {
+          "arn": "arn:aws:iam::111111111111:user/analyst",
+          "userId": "AIDA00000000000000007"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:group/operators",
+            "groupId": "AGPA00000000000000001"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "o004",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroup",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-members",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/operators",
+          "groupId": "AGPA00000000000000001"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "items": [
+          {
+            "arn": "arn:aws:iam::111111111111:user/analyst",
+            "userId": "AIDA00000000000000007"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "o005",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListGroupPolicies",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-policy-listing",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/operators",
+          "groupId": "AGPA00000000000000001"
+        },
+        "policyClass": "group-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "pathPrefix": null,
+        "items": [
+          {
+            "by": "name",
+            "name": "assume-deploy"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "o006",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "GetGroupPolicy",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-inline-policy",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/operators",
+          "groupId": "AGPA00000000000000001"
+        },
+        "policyName": "assume-deploy"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "documentFile": "operators-assume-deploy.json"
+      }
+    },
+    {
+      "observationId": "o007",
+      "sourceId": "syn",
+      "request": {
+        "service": "iam",
+        "operation": "ListAttachedGroupPolicies",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "group-policy-listing",
+        "group": {
+          "arn": "arn:aws:iam::111111111111:group/operators",
+          "groupId": "AGPA00000000000000001"
+        },
+        "policyClass": "group-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T12:00:00Z",
+      "collectedAt": "2026-11-30T12:00:00Z",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "pathPrefix": "/",
+        "items": []
+      }
+    }
+  ]
+}

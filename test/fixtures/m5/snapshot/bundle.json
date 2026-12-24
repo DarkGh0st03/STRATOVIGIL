@@ -1,0 +1,910 @@
+{
+  "schema": "stratovigil.fixture-bundle/v0.1",
+  "bundleId": "test-bundle",
+  "origin": "synthetic",
+  "description": "test",
+  "sources": [
+    {
+      "sourceId": "api",
+      "sourceKind": "synthetic-api",
+      "tool": "fixture",
+      "toolVersion": "1",
+      "knownGaps": []
+    },
+    {
+      "sourceId": "api2",
+      "sourceKind": "synthetic-api",
+      "tool": "fixture",
+      "toolVersion": "1",
+      "knownGaps": []
+    },
+    {
+      "sourceId": "emu",
+      "sourceKind": "emulator",
+      "tool": "emulator",
+      "toolVersion": "1",
+      "knownGaps": [
+        {
+          "service": "iam",
+          "operation": "ListRolePolicies"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "observationId": "obs-1",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "account",
+        "accountId": "111111111111"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "displayName": null
+      }
+    },
+    {
+      "observationId": "obs-2",
+      "sourceId": "api",
+      "request": {
+        "service": "organizations",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "account-membership",
+        "accountId": "111111111111"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "state": "not-member"
+      }
+    },
+    {
+      "observationId": "obs-3",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "user",
+        "arn": "arn:aws:iam::111111111111:user/analyst"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AIDA00000000000000007",
+        "name": "analyst",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "obs-4",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "user",
+          "arn": "arn:aws:iam::111111111111:user/analyst",
+          "uniqueId": "AIDA00000000000000007"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-5",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "user",
+          "arn": "arn:aws:iam::111111111111:user/analyst",
+          "uniqueId": "AIDA00000000000000007"
+        },
+        "slotClass": "identity-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-6",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "user",
+          "arn": "arn:aws:iam::111111111111:user/analyst",
+          "uniqueId": "AIDA00000000000000007"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "obs-7",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::111111111111:role/deploy"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROADEPLOYDEPLOYDEP1",
+        "name": "deploy",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "obs-8",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/deploy",
+          "uniqueId": "AROADEPLOYDEPLOYDEP1"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": [
+          {
+            "by": "name",
+            "name": "assume-team-roles"
+          }
+        ]
+      }
+    },
+    {
+      "observationId": "obs-9",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/deploy",
+          "uniqueId": "AROADEPLOYDEPLOYDEP1"
+        },
+        "slotClass": "identity-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-10",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/deploy",
+          "uniqueId": "AROADEPLOYDEPLOYDEP1"
+        },
+        "slotClass": "identity-inline",
+        "slotKey": {
+          "by": "name",
+          "name": "assume-team-roles"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "deploy-permissions.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "obs-11",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/deploy",
+          "uniqueId": "AROADEPLOYDEPLOYDEP1"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "obs-12",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/deploy",
+          "uniqueId": "AROADEPLOYDEPLOYDEP1"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "deploy-trust.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "obs-13",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::111111111111:role/reader"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROAREADERREADERREA1",
+        "name": "reader",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "obs-14",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/reader",
+          "uniqueId": "AROAREADERREADERREA1"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-15",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/reader",
+          "uniqueId": "AROAREADERREADERREA1"
+        },
+        "slotClass": "identity-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-16",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/reader",
+          "uniqueId": "AROAREADERREADERREA1"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "obs-17",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/reader",
+          "uniqueId": "AROAREADERREADERREA1"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "reader-trust.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "obs-18",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::111111111111:role/vault"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROAVAULTVAULTVAULT1",
+        "name": "vault",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "obs-19",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/vault",
+          "uniqueId": "AROAVAULTVAULTVAULT1"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-20",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/vault",
+          "uniqueId": "AROAVAULTVAULTVAULT1"
+        },
+        "slotClass": "identity-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-21",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/vault",
+          "uniqueId": "AROAVAULTVAULTVAULT1"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "obs-22",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/vault",
+          "uniqueId": "AROAVAULTVAULTVAULT1"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "vault-trust.json",
+        "attachedPolicy": null
+      }
+    },
+    {
+      "observationId": "obs-23",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "principal",
+        "principalType": "role",
+        "arn": "arn:aws:iam::111111111111:role/office"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "uniqueId": "AROAOFFICEOFFICEOFF1",
+        "name": "office",
+        "path": "/"
+      }
+    },
+    {
+      "observationId": "obs-24",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/office",
+          "uniqueId": "AROAOFFICEOFFICEOFF1"
+        },
+        "slotClass": "identity-inline"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-25",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "slot-listing",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/office",
+          "uniqueId": "AROAOFFICEOFFICEOFF1"
+        },
+        "slotClass": "identity-managed-attachment"
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "pagination": {
+          "pagesFetched": 1,
+          "truncated": false
+        },
+        "filters": [],
+        "partialResults": false,
+        "items": []
+      }
+    },
+    {
+      "observationId": "obs-26",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/office",
+          "uniqueId": "AROAOFFICEOFFICEOFF1"
+        },
+        "slotClass": "permissions-boundary",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "not-found",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": null
+    },
+    {
+      "observationId": "obs-27",
+      "sourceId": "api",
+      "request": {
+        "service": "iam",
+        "operation": "Get",
+        "partition": "aws",
+        "accountId": "111111111111",
+        "region": null
+      },
+      "subject": {
+        "kind": "policy-slot",
+        "owner": {
+          "kind": "principal",
+          "principalType": "role",
+          "arn": "arn:aws:iam::111111111111:role/office",
+          "uniqueId": "AROAOFFICEOFFICEOFF1"
+        },
+        "slotClass": "trust-policy",
+        "slotKey": {
+          "by": "singleton"
+        }
+      },
+      "transport": {
+        "outcome": "success",
+        "code": null
+      },
+      "observedAt": "2026-11-30T00:00:00Z",
+      "collectedAt": "unknown",
+      "content": {
+        "documentFile": "office-trust.json",
+        "attachedPolicy": null
+      }
+    }
+  ]
+}

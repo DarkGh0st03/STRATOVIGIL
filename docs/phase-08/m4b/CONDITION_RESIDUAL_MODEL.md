@@ -14,7 +14,10 @@ Modules: `src/validation/residual.ts`,
 
 **Nothing here decides a request.** Action, resource, principal, the other
 statements and the other policies are not read, and every residual says so in
-`notEvaluated`. No command of the tool uses these modules yet.
+`notEvaluated`. The classification of a request
+([REQUEST_CLASSIFICATION_MODEL.md](../m4c/REQUEST_CLASSIFICATION_MODEL.md))
+uses the partitions and the profile of this stage, not the residuals, and asks
+the evaluator for the decision.
 
 ## 1. Residuals
 

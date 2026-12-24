@@ -2,7 +2,8 @@
 
 A classification of a supplied request or of the requests of a supplied
 history can be stored with everything it rests on, and used later only after
-it was verified again. No command uses it yet.
+it was verified again. `classify --output run` and `classify-path`
+store one, and `verify` checks it.
 
 ## The manifest
 

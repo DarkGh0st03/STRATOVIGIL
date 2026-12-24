@@ -11,8 +11,9 @@ about authorization.
 A validated group adapter output, the group evidence bound to it
 (`bindGroupMembershipEvidence`), a freshness assessment of its state, and the
 identity id or `unresolved:` key of a user. Observed evidence only:
-hypothetical writes are not an input. No command uses it, and the access
-review is unchanged.
+hypothetical writes are not an input. `classify` and `classify-path` use it for a
+request by a user ([GROUP_POLICIES_MODEL.md](../m4c/GROUP_POLICIES_MODEL.md));
+the access review does not.
 
 From version 0.2.0 the binding of the group evidence is checked before
 anything is read. Before, it was checked only while a candidate group was

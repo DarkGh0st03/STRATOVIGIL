@@ -1,0 +1,28 @@
+{
+  "schema": "stratovigil.request-spec/v0.1",
+  "requestId": "deploy-to-office",
+  "principalArn": "arn:aws:iam::111111111111:role/deploy",
+  "action": "sts:AssumeRole",
+  "resourceArn": "arn:aws:iam::111111111111:role/office",
+  "resourceAccountId": "111111111111",
+  "sessionPolicy": {
+    "state": "unknown"
+  },
+  "network": {
+    "state": "not-via-vpc-endpoint",
+    "assumptionId": "no-vpc-endpoint"
+  },
+  "declaredContext": [
+    {
+      "key": "aws:SourceIp",
+      "value": {
+        "state": "known-absent"
+      },
+      "justification": {
+        "kind": "environment",
+        "variable": "network",
+        "scope": "per-request"
+      }
+    }
+  ]
+}
