@@ -5,7 +5,7 @@ import { contradictedIdentities } from '../../src/benchmark/index.js';
 import { LAUNCHED_SESSION_NAME, PathSpec } from '../../src/domain/index.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB } from '../verification/group-request-world.js';
-import { chain, sessionIn, type Assumption } from './path-world.js';
+import { chain, launches, sessionIn, type Assumption } from './path-world.js';
 
 const [ONE, TWO, THREE] = ['team/one', 'two', 'three'].map((n) => `arn:aws:iam::${MEMBER}:role/${n}`) as [string, string, string];
 const says = (key: string, value: string | readonly string[] | null): Partial<Assumption> => ({ context: [{ key, value: value === null ? { state: 'known-absent' } : { state: 'present', value }, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }] });
@@ -58,7 +58,36 @@ describe('a declared source identity', () => {
       return contradictedIdentities(PathSpec.parse({ ...spec, startSession: { origin, sessionName, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false } })).map((n) => n.key);
     };
     const [onInstance, assumed] = [start({ kind: 'ec2-instance', instanceArn: `arn:aws:ec2:eu-west-1:${MEMBER}:instance/${id}` }, id), start({ kind: 'assume-role' }, 'session-s0')];
-    expect([federated, delivery, instance].map((key) => [onInstance(key), assumed(key)])).toEqual([[[federated], [federated]], [[], [delivery]], [[], [instance]]]);
+    // The instance is another one than the one the path says.
+    expect([federated, delivery, instance].map((key) => [onInstance(key), assumed(key)])).toEqual([[[federated], [federated]], [[], [delivery]], [[instance], [instance]]]);
+  });
+
+  it('comes with what the credentials of an instance cannot have, where the path says the instance and where a step launches it', () => {
+    const [delivery, vpc, instance, factor, age] = ['ec2:RoleDelivery', 'aws:Ec2InstanceSourceVpc', 'ec2:SourceInstanceARN', 'aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
+    const id = 'i-0123456789abcdef0';
+    const arn = `arn:aws:ec2:eu-west-1:${MEMBER}:instance/${id}`;
+    const environment = (key: string): Partial<Assumption> => ({ context: [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'v', scope: 'per-request' } }] });
+    const domain = (key: string, values: readonly string[], absent = false): Partial<Assumption> => ({ domains: [{ key, valued: 'single', absent, empty: false, values, assumptionId: 'no-endpoint' }] });
+    const begins = (over: Partial<Assumption>): string[] => {
+      const spec = chain(ONE, [{ id: 's1', from: ONE, to: TWO, session: sessionIn(ONE, 's1').replace('session-s1', id), ...over }]);
+      return contradictedIdentities(PathSpec.parse({ ...spec, startSession: { origin: { kind: 'ec2-instance', instanceArn: arn }, sessionName: id, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false } })).map((n) => n.key);
+    };
+    const launched = (over: Partial<Assumption>): string[] => {
+      const spec = launches(ONE, TWO, THREE);
+      const [last] = chain(TWO, [{ id: 's2', from: TWO, to: THREE, session: sessionIn(TWO, 's1').replace('session-s1', LAUNCHED_SESSION_NAME), ...over }])['requests'] as object[];
+      return contradictedIdentities(PathSpec.parse({ ...spec, requests: [...(spec['requests'] as object[]).slice(0, -1), last] })).map((n) => n.key);
+    };
+    for (const of of [begins, launched]) {
+      const right: readonly Partial<Assumption>[] = [{}, says(delivery, '2.0'), says(vpc, 'vpc-1'), says(factor, 'false'), says(factor, null), says(age, null), environment('aws:SourceIp'), domain(delivery, ['1.0', '2.0']), domain(vpc, ['vpc-1', 'vpc-2'])];
+      for (const over of right) expect([over, of(over)]).toEqual([over, []]);
+      const wrong: readonly (readonly [string, Partial<Assumption>])[] = [[delivery, says(delivery, '3.0')], [delivery, says(delivery, null)], [delivery, environment(delivery)], [vpc, environment(vpc)], [vpc, says(vpc, null)], [factor, says(factor, 'true')], [age, says(age, '10')], [instance, says(instance, `${arn}0`)], [instance, says(instance, null)], [instance, environment(instance)], [instance, domain(instance, [arn])], [delivery, domain(delivery, ['1.0', '3.0'])], [vpc, domain(vpc, ['vpc-1'], true)]];
+      for (const [key, over] of wrong) expect([over, of(over)]).toEqual([over, [key]]);
+    }
+    expect([begins(says(instance, arn)), launched(says(instance, arn))]).toEqual([[], [instance]]);
+    // Nothing says whose credentials these are.
+    expect(steps({}, { session: sessionIn(ONE, 'elsewhere'), ...environment(instance) }, { session: sessionIn(TWO, 'elsewhere'), ...domain(instance, [arn]) })).toEqual([]);
+    // Said to vary, it is wrong also with the right value.
+    expect(begins({ context: [{ key: instance, value: { state: 'present', value: arn }, justification: { kind: 'environment', variable: 'v', scope: 'per-request' } }] })).toEqual([instance]);
   });
 
   it('does not need every request, nor one that can be read', () => {

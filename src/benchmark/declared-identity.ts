@@ -13,7 +13,7 @@
  * path begins in or that a step of it opens. No command of a run uses it.
  */
 import { DeclaredKeyDomain, LAUNCHED_SESSION_NAME, RequestSpec, type PathSpec } from '../domain/index.js';
-import { OF_AN_INSTANCE, OTHER_CREDENTIALS, normalizeKey } from '../validation/index.js';
+import { OF_AN_INSTANCE, OTHER_CREDENTIALS, normalizeKey, unlikeInstance } from '../validation/index.js';
 
 export interface IdentityNotice {
   readonly stepId: string;
@@ -21,6 +21,7 @@ export interface IdentityNotice {
   readonly key: string;
 }
 
+const INSTANCE_ARN = 'ec2:sourceinstancearn';
 const USER = /^arn:[^:]*:iam::[^:]*:user\//u;
 /** The ARN of the session that a call opens, or null when the role is not named by its ARN. */
 const opened = (roleArn: string, sessionName: string): string | null => {
@@ -38,8 +39,8 @@ export function contradictedIdentities({ start, startSession, steps, requests }:
     if (session !== null) sessions.set(session, identity);
   };
   if (startSession !== undefined) open(start, startSession.sessionName, startSession.sourceIdentity);
-  /** The sessions whose credentials Amazon EC2 gives to an instance. */
-  const ofInstances = new Set(startSession?.origin.kind === 'ec2-instance' ? [opened(start, startSession.sessionName)] : []);
+  /** The sessions whose credentials Amazon EC2 gives to an instance, with its ARN: null when a step launches it, as the id comes only then. */
+  const instances = new Map<string | null, string | null>(startSession?.origin.kind === 'ec2-instance' ? [[opened(start, startSession.sessionName), startSession.origin.instanceArn]] : []);
   const own = new Set(steps.map((s) => s.stepId));
   for (const step of steps) {
     const callerOf = (spec: unknown): string | null | undefined => {
@@ -52,22 +53,29 @@ export function contradictedIdentities({ start, startSession, steps, requests }:
     // The requests for what the call needs beside its action are named after the step.
     for (const request of [...(main === undefined ? [] : [main]), ...requests.filter((r) => !own.has(r.stepId) && r.stepId.startsWith(`${step.stepId}.`))]) {
       const by = RequestSpec.safeParse(request.spec).data?.principalArn ?? '';
-      const others = !USER.test(by) && !sessions.has(by) ? [] : OTHER_CREDENTIALS.filter((key) => !ofInstances.has(by) || (key !== 'ec2:sourceinstancearn' && !OF_AN_INSTANCE.has(key)));
+      const arn = instances.get(by);
+      const others = !USER.test(by) && !sessions.has(by) ? [] : arn === undefined ? OTHER_CREDENTIALS : [...OTHER_CREDENTIALS.filter((key) => key !== INSTANCE_ARN && !OF_AN_INSTANCE.has(key)), 'aws:multifactorauthage'];
+      /** Whether credentials that an instance holds cannot have what is declared. */
+      const unlike = (declaredContext: RequestSpec['declaredContext'], domains: Parameters<typeof unlikeInstance>[1]): boolean => arn !== undefined && unlikeInstance({ declaredContext }, domains, { arn }) !== null;
+      /** The instance is one, so its ARN does not vary. */
+      const fixed = (key: string): boolean => arn !== undefined && normalizeKey(key) === INSTANCE_ARN;
       const has = new Map<string, string | null | undefined>([['aws:sourceidentity', callerOf(request.spec)], ['sts:sourceidentity', called], ...others.map((key) => [key, null] as const)]);
-      for (const { key, value: v, justification } of RequestSpec.safeParse(request.spec).data?.declaredContext ?? []) {
+      for (const d of RequestSpec.safeParse(request.spec).data?.declaredContext ?? []) {
+        const { key, value: v, justification } = d;
         // The steps settle it, so it is no variable of the environment either.
         const right = has.get(normalizeKey(key));
         const said = v.state !== 'present' ? null : typeof v.value === 'string' ? v.value : v.value.length === 1 ? v.value[0] : v.value;
-        if (right !== undefined && (said !== right || justification.kind === 'environment')) notices.push({ stepId: request.stepId, key });
+        const varies = justification.kind === 'environment';
+        if ((right !== undefined && (said !== right || varies)) || (fixed(key) && varies) || unlike([d], [])) notices.push({ stepId: request.stepId, key });
       }
       // Nor does it vary over a domain.
-      for (const { key } of request.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) if (has.get(normalizeKey(key)) !== undefined) notices.push({ stepId: request.stepId, key });
+      for (const d of request.domains.flatMap((x) => DeclaredKeyDomain.safeParse(x).data ?? [])) if (has.get(normalizeKey(d.key)) !== undefined || fixed(d.key) || unlike([], [d])) notices.push({ stepId: request.stepId, key: d.key });
     }
     if (step.kind === 'assume-role') open(step.roleArn, step.sessionName, called);
     // An instance passes no source identity.
     if (step.kind !== 'launch-instance') continue;
     open(step.roleArn, LAUNCHED_SESSION_NAME, null);
-    ofInstances.add(opened(step.roleArn, LAUNCHED_SESSION_NAME));
+    instances.set(opened(step.roleArn, LAUNCHED_SESSION_NAME), null);
   }
   return notices;
 }

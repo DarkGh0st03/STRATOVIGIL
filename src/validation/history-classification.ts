@@ -96,7 +96,7 @@ const claimOf = (s: OperationStep): OperationClaim | null => {
 };
 
 /** What a declaration of the request says of a key: undefined when nothing. */
-function declared(spec: RequestSpec, key: string): string | readonly string[] | null | undefined {
+function declared(spec: Pick<RequestSpec, 'declaredContext'>, key: string): string | readonly string[] | null | undefined {
   const d = spec.declaredContext.find((e) => normalizeKey(e.key) === key);
   if (d === undefined) return undefined;
   return d.value.state === 'present' ? d.value.value : null;
@@ -142,7 +142,7 @@ interface Instance {
 }
 
 /** Why a declaration cannot be about credentials that this instance holds, or null. */
-function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], instance: Instance): string | null {
+export function unlikeInstance(spec: Pick<RequestSpec, 'declaredContext'>, domains: PositionRequest['domains'], instance: Instance): string | null {
   const arn = declared(spec, 'ec2:sourceinstancearn');
   if (arn !== undefined && (arn === null || arn !== instance.arn)) return 'the instance is not the one that holds the credentials';
   for (const d of spec.declaredContext) {

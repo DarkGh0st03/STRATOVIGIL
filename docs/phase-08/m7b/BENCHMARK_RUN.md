@@ -34,7 +34,9 @@ action are read too. Such a request can never be made. The product answers
 so the difference would come from the declaration and not from composition.
 `contradicted-credentials` is the same for a key that only credentials of
 another origin carry, such as `aws:FederatedProvider`, where the caller is a
-user, a session that a role assumption opened, or an instance.
+user, a session that a role assumption opened, or an instance. It also names what
+the credentials of an instance cannot have: the ARN of another instance, or any
+when a step launches it, as nobody knows it before.
 Unless it is there on purpose, it has to be corrected before the set is closed.
 
 ## Protocol
