@@ -75,7 +75,7 @@ export const ScoreReport = z
     summary: z.strictObject({
       ...Standing,
       /** What has to be read before any number. */
-      opening: z.array(z.enum(['no-scenario-counted', 'every-exposed-outcome-of-sv-is-unknown'])),
+      opening: z.array(z.enum(['no-scenario-counted', 'every-exposed-outcome-of-sv-is-unknown', 'every-counted-outcome-of-sv-is-unknown'])),
       total: Count,
       counted: Count,
       provisional: Count,

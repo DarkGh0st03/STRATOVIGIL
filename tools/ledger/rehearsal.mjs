@@ -40,7 +40,7 @@ const OUTCOMES = ['VALIDATED', 'CONDITIONAL', 'REJECTED', 'UNKNOWN'];
 /** @typedef {{ labelSetDigest: string }} CheckedLabels */
 /** @typedef {{ run: { status: string }, scenarios: { scenarioId: string, evaluable: boolean, reasons: object[] }[], measurements: { wallMs: number | null, resources: object | null }[], environments: object[] }} Gate */
 /** @typedef {{ status: string, labels: string, summary: { counted: number }, scenarios: { list: object[] }, resources: { list: object[] } }} Report */
-/** @typedef {{ observedEvidence: (snapshot: unknown, groups: null) => { observed: string[], gaps: Gap[] }, relevantEvidence: (candidate: object) => string[] }} Benchmark */
+/** @typedef {{ observedEvidence: (snapshot: unknown, groups: null, paths: object[]) => { observed: string[], gaps: Gap[] }, relevantEvidence: (candidate: object) => string[] }} Benchmark */
 /** @typedef {{ canonicalDigest: (value: unknown) => { value: string } }} Foundation */
 
 /** The type is that of the place it is read for. @template T @param {string} text @returns {T} */
@@ -132,7 +132,7 @@ async function inventSet(directory, scratch, digest) {
     const snapshot = manifest.semantic.outputs.find((o) => o.role === 'snapshot')?.ref.sha256 ?? 'none';
     const stored = readdirSync(workspace, { recursive: true }).map(String).find((name) => path.basename(name).startsWith(snapshot));
     if (stored === undefined) throw new Error('no snapshot');
-    const { observed, gaps } = observedEvidence(read(path.join(workspace, stored)), null);
+    const { observed, gaps } = observedEvidence(read(path.join(workspace, stored)), null, [declared.candidate]);
     const relevant = [...relevantEvidence(declared.candidate)].sort();
     const profile = {
       schema: 'stratovigil.evidence-profile/v0.1', scenarioId,

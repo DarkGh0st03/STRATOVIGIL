@@ -39,7 +39,8 @@ denominator it is `not-defined`, which is neither 0 nor 1.
 ## What is told beside it
 
 - Whether no scenario was counted, or every exposed outcome of the product is
-  `UNKNOWN`. A reader has to know this before any number.
+  `UNKNOWN`, over all evaluable scenarios or only over the counted ones. A
+  reader has to know this before any number.
 - Two `CONDITIONAL` answers share a cell even when they depend on different
   keys. These scenarios are listed as the same key, different keys, or not
   compared.

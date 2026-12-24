@@ -6,7 +6,8 @@
  * out. The decision reads no result: a scenario that ends UNKNOWN is
  * evaluable. It changes nothing about the evidence.
  */
-import { UNDETERMINED_KIND, type EvidenceGap, type EvidenceProfile, type GroupEvidence, type Snapshot } from '../domain/index.js';
+import { UNDETERMINED_KIND, type CandidatePath, type EvidenceGap, type EvidenceProfile, type GroupEvidence, type PolicySlot, type Snapshot } from '../domain/index.js';
+import { neededEvidence } from './needed-evidence.js';
 
 export interface ObservedEvidence {
   /** The kinds with at least one observation in scope. */
@@ -39,17 +40,32 @@ function namesIn(snapshot: Snapshot): Map<string, { readonly kind: string; reado
   return names;
 }
 
-/** What the evidence has and what it does not establish, as the normalizers themselves list it. Nothing they list is dropped. */
-export function observedEvidence(snapshot: Snapshot, groups: GroupEvidence | null): ObservedEvidence {
+/** The classes whose content is a policy of its own: the slot says only which one is attached. */
+const ATTACHMENTS: readonly PolicySlot['slotClass'][] = ['identity-managed-attachment', 'scp-attachment', 'rcp-attachment'];
+/** A slot of an attachment that a listing shows. The normalizer calls its content unknown, because the content is an observation of the policy, which is needed by itself. */
+const listedAttachment = (s: PolicySlot): boolean => ATTACHMENTS.includes(s.slotClass) && s.status === 'present-content-unknown' && s.applicability.state === 'current';
+
+/**
+ * What the evidence has and what it does not establish for these paths: what
+ * the normalizers list, and what the principals of the paths need and nobody
+ * looked at. Of what they list, only the unknown content of a listed
+ * attachment is left out.
+ */
+export function observedEvidence(snapshot: Snapshot, groups: GroupEvidence | null, paths: readonly Pick<CandidatePath, 'transitions'>[]): ObservedEvidence {
   const names = namesIn(snapshot);
-  const gaps: EvidenceGap[] = snapshot.blockers.flatMap((b) => b.evidence.flatMap((name) => (names.get(name) ?? [{ kind: UNDETERMINED_KIND, subject: name }]).map((x) => ({ ...x, code: b.code }))));
+  const listed = new Set(snapshot.policySlots.filter(listedAttachment).map((s) => s.slotId));
+  const gaps: EvidenceGap[] = [...neededEvidence(paths, snapshot, groups)];
+  for (const b of snapshot.blockers) gaps.push(...b.evidence.filter((name) => b.code !== 'slot-unknown' || !listed.has(name)).flatMap((name) => (names.get(name) ?? [{ kind: UNDETERMINED_KIND, subject: name }]).map((x) => ({ ...x, code: b.code }))));
   const inGroups = new Map(groups?.observations.map((o) => [o.observationId, `groups:${o.evidenceClass}`]));
   for (const b of groups?.blockers ?? []) {
     const kinds = new Set(b.evidence.flatMap((id) => inGroups.get(id) ?? []));
     for (const kind of kinds.size === 0 ? [UNDETERMINED_KIND] : kinds) gaps.push({ kind, code: b.code, subject: b.subject });
   }
   const inScope = (o: { readonly scope: { readonly state: string } }): boolean => o.scope.state === 'in-scope';
-  const observed = [...snapshot.observations.filter(inScope).map((o) => `snapshot:${o.evidenceClass}`), ...(groups?.observations ?? []).filter(inScope).map((o) => `groups:${o.evidenceClass}`)];
+  const usable = new Set(snapshot.observations.filter((o) => inScope(o) && o.status === 'ok').map((o) => o.observationId));
+  // A listing shows the attachments of its class, also when there are none.
+  const shown = snapshot.listings.filter((l) => ATTACHMENTS.includes(l.slotClass) && l.evidence.some((id) => usable.has(id))).map((l) => `snapshot:${l.slotClass}`);
+  const observed = [...snapshot.observations.filter(inScope).map((o) => `snapshot:${o.evidenceClass}`), ...shown, ...(groups?.observations ?? []).filter(inScope).map((o) => `groups:${o.evidenceClass}`)];
   return { observed: [...new Set(observed)].sort(), gaps: sortedOnce(gaps) };
 }
 

@@ -19,9 +19,13 @@ by id, by their digests.
 
 Neither has a place for a label, an expected outcome, a reason or a difficulty,
 and neither admits free text. A configuration of a run is also searched at every
-depth for a field with such a name (`label`, `expected`, `truth`, `rationale`
-and their forms, in any case and with any separators). One such field refuses
-it.
+depth for a field with such a name (`label`, `truth`, `rationale`, `verdict`,
+`answer`, `solution` and whatever begins with `expected`, in any case and with
+any separators). One such field refuses it. A scenario set is also refused when
+the id, the family, the variant or a file of a scenario has a word for a result
+in its name: `expected`, `label`, `truth`, `verdict`, `answer`, or one of the
+four outcomes. Other words that hint at the answer, and what the documents of
+the evidence say, are not looked for: its author has to avoid them.
 
 A scenario has one path for each value that it leaves to who acts. Its outcome
 is then `VALIDATED` when one path is, otherwise `CONDITIONAL` when one path is,

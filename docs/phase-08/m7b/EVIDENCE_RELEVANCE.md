@@ -1,7 +1,7 @@
 # Relevant evidence of a scenario
 
 **Status:** implemented as functions (`src/benchmark/relevance.ts`,
-`src/benchmark/evidence-gate.ts`, contract in `src/domain/evidence-profile.ts`).
+`src/benchmark/needed-evidence.ts`, `src/benchmark/evidence-gate.ts`, contract in `src/domain/evidence-profile.ts`).
 `gate` uses them ([BENCHMARK_RUN.md](BENCHMARK_RUN.md)).
 
 A benchmark may count a scenario only when its evidence is what its author
@@ -23,13 +23,36 @@ It reads no result and no label.
   class away.
 
 Today only the assumption of a role has a bound below every class: it leaves out
-the evidence about resources and their policies. The bound is by class and not
-by subject, because evidence about a principal outside the path can still
-count, for example for a name that was given again.
+the evidence about resources and their policies. The bound is by class, because
+evidence about a principal outside the path can still count, for example for a
+name that was given again.
 
 The bound is tried against the product: leaving out a class outside it changes
 no outcome of the paths in the tests. This is a test over a few paths, not a
 proof.
+
+## What each principal needs
+
+A class can be observed for somebody else, and a normalizer lists only what it
+was shown. So `neededEvidence` asks for observations one by one, and what nobody
+looked at in the scope is a gap `not-observed`, with its class and its subject.
+
+| of | needed |
+| --- | --- |
+| every principal of the path | its own observation, the listing of its inline policies and that of its attached ones, its permissions boundary |
+| a role that is assumed | its trust policy |
+| every attached policy and boundary policy | the policy, with a document |
+| the account of who asks and of who is asked | the account and its membership |
+| a member account | its organization, every unit up to the root, and for each level the attached policies and each policy: service control policies for who asks, resource control policies for who is asked |
+| a user, when there is group evidence | the complete list of its groups, and both lists of the policies of each group |
+
+An organization asks for nothing when the type of policy is off or the account
+is the management account. Where the evidence has two values, both are followed.
+A resource that is not a principal has no rule of its own: only its class
+counts. Every path with one ends `UNKNOWN` today.
+
+The test takes one observation at a time out of a complete world: each one that
+a principal of the path has leaves a gap, and the complete world has none.
 
 ## The profile
 
@@ -46,8 +69,12 @@ add a class and cannot take one away.
 
 ## The decision
 
-The gaps are those that the two normalizers list themselves, none dropped. A gap
-whose class cannot be told counts for every scenario.
+The gaps are those above and those that the two normalizers list themselves. A
+gap whose class cannot be told counts for every scenario. One entry of the
+normalizer is left out: the unknown content of an attachment that a current
+listing shows. Its content is the attached policy, which is needed by itself.
+For the same reason a listing counts as an observation of the attachments of its
+class, also when there are none.
 
 | reason | when |
 | --- | --- |

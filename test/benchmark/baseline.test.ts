@@ -9,7 +9,7 @@ import path from 'node:path';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FsArtifactStore } from '../../src/adapters/index.js';
-import { baseline } from '../../src/application/benchmark/baseline.js';
+import { baseline, reasonsOf } from '../../src/application/benchmark/baseline.js';
 import { classify } from '../../src/application/classify.js';
 import { classifyPath } from '../../src/application/classify-path.js';
 import { runCli } from '../../src/application/cli.js';
@@ -18,6 +18,7 @@ import { isolatedSteps, needsMore } from '../../src/benchmark/index.js';
 import { BASELINE_LIMITS, BaselineResult, PathSpec, Snapshot, isolatedOutcome, type ExposedOutcome } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import { SCRATCH, groupRun, printed, saved, tree, worldRun, type At, type Json } from '../application/classify-world.js';
+import type { Evaluator } from '../../src/ports/index.js';
 import { requireBuild, workerFactory } from '../application/m3-world.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
@@ -30,7 +31,7 @@ afterAll(() => {
 });
 
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
-const [APP, OTHER, STRONG, GONE, LAST, SOURCED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced')];
+const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named')];
 const MFA = 'aws:MultiFactorAuthPresent';
 const mfa: Pick<Assumption, 'context' | 'domains'> = {
   context: [{ key: MFA, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }],
@@ -49,12 +50,13 @@ beforeAll(async () => {
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, SOURCED] }), deny(undefined, { Resource: OTHER })) }),
+      of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, SOURCED, NAMED] }), deny(undefined, { Resource: OTHER })) }),
       of(APP, 'AROAAPPAPPAPPAPPAPP1', { ask: doc(allow(undefined, { Resource: [LAST, STRONG] })) }),
       of(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       of(LAST, 'AROALASTLASTLASTLAS1', {}),
       of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: LAST, Condition: { Bool: { [MFA]: 'true' } } })) }, { Bool: { [MFA]: 'true' } }),
       of(SOURCED, 'AROASOURCEDSOURCEDS1', {}, { StringEquals: { 'aws:SourceIdentity': 'someone' } }),
+      of(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:RoleSessionName': 'other-name' } }),
     ],
   });
   const store = await FsArtifactStore.openReadOnly(at.workspace);
@@ -221,6 +223,7 @@ describe('a step that cannot be asked', () => {
     expect(reason((s) => { requestOf(s)['principalArn'] = BOB; })).toBe('request-mismatch');
     expect(reason((s) => { requestOf(s)['principalArn'] = sessionIn(APP, 's1'); })).toBe('request-mismatch');
     expect(reason((s) => { requestOf(s)['principalArn'] = sessionIn(TARGET, 's1').replace('arn:aws:', 'arn:aws-cn:'); })).toBe('request-mismatch');
+    expect(reason((s) => { requestOf(s)['principalArn'] = `${sessionIn(TARGET, 's1')}/more`; })).toBe('request-mismatch');
     expect(reason((s) => { (list(s, 'transitions')[1] as Json)['target'] = principal(OTHER); })).toBe('request-mismatch');
     expect(reason((s) => { (list(s, 'transitions')[1] as Json)['actor'] = { kind: 'account', accountId: MEMBER }; })).toBe('request-mismatch');
     expect(reason((s) => { list(s, 'steps').pop(); list(s, 'requests').pop(); })).toBe('no-step');
@@ -234,6 +237,45 @@ describe('a step that cannot be asked', () => {
     expect(reason(() => undefined, 2, twice)).toBe('absent-in-initial-snapshot');
     const renamed: Snapshot = { ...snapshot, aliases: snapshot.aliases.map((a) => (a.alias.endsWith(TARGET) ? { ...a, current: null } : a)) };
     expect(reason(() => undefined, 2, renamed)).toBe('absent-in-initial-snapshot');
+  });
+
+  /** One declared key of the second request, or a domain for it. */
+  const says = (key: string, value: string | readonly string[] | null): Partial<Assumption> => ({ context: [{ key, value: value === null ? { state: 'known-absent' } : { state: 'present', value }, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }] });
+  const domain = (key: string): Partial<Assumption> => ({ domains: [{ key, valued: 'single', absent: true, empty: false, values: ['a', 'b'], assumptionId: 'no-endpoint' }] });
+
+  it('is unknown when its request says something else than the step itself passes, as in the product', async () => {
+    const passes: Partial<Assumption> = { sourceIdentity: 'someone', sessionTags: ['Team', 'cost'], transitiveTagKeys: ['Team'] };
+    const asked = (over: Partial<Assumption>): string => {
+      const q = isolatedSteps(PathSpec.parse(chain(BOB, [FIRST, second(APP, over)])), snapshot)[1]?.question;
+      return q?.ask === true ? 'asked' : (q?.reason.code ?? '');
+    };
+    const same: readonly Partial<Assumption>[] = [
+      says('sts:RoleSessionName', 'session-s2'), says('sts:SourceIdentity', null), says('aws:TagKeys', null), says('aws:RequestTag/team', null),
+      { ...passes, ...says('sts:SourceIdentity', 'someone') }, { ...passes, ...says('aws:TagKeys', ['cost', 'Team']) }, { ...passes, ...says('sts:TransitiveTagKeys', ['Team']) }, { ...passes, ...says('aws:RequestTag/team', 'x') },
+      // What the session has from an earlier step, and what is no part of the call.
+      says('aws:SourceIdentity', 'whoever'), says('aws:TokenIssueTime', '2026-11-30T00:00:00Z'), domain('aws:SourceIdentity'), domain('aws:PrincipalTag/team'), domain('aws:TokenIssueTime'),
+    ];
+    for (const over of same) expect([over, asked(over)]).toEqual([over, 'asked']);
+    const other: readonly Partial<Assumption>[] = [
+      says('sts:RoleSessionName', 'other-name'), says('STS:rolesessionname', null), says('sts:SourceIdentity', 'someone'), says('aws:TagKeys', ['Team']), says('aws:RequestTag/Team', 'x'),
+      { ...passes, ...says('sts:SourceIdentity', 'another') }, { ...passes, ...says('sts:SourceIdentity', null) }, { ...passes, ...says('aws:TagKeys', ['Team']) }, { ...passes, ...says('aws:TagKeys', ['Team', 'cost', 'more']) },
+      { ...passes, ...says('sts:TransitiveTagKeys', ['Team', 'cost']) }, { ...passes, ...says('aws:RequestTag/Team', null) },
+      ...['sts:RoleSessionName', 'sts:SourceIdentity', 'aws:TagKeys', 'sts:TransitiveTagKeys', 'aws:RequestTag/Team'].map(domain),
+    ];
+    for (const over of other) expect([over, asked(over)]).toEqual([over, 'request-mismatch']);
+    for (const value of ['other-name', null]) {
+      const spec = chain(BOB, [FIRST, second(NAMED, says('sts:RoleSessionName', value))]);
+      const [b, p] = [await measured(spec), await product(spec)];
+      expect([value, b.engineOutcome, b.outcome, codes(b, 2), p['outcome']]).toEqual([value, 'UNKNOWN', 'UNKNOWN', ['request-mismatch'], 'UNKNOWN']);
+    }
+  });
+
+  it('is unknown when a user declares when its token was issued', () => {
+    const asked = (over: Partial<Assumption>): string => {
+      const q = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, ...over }])), snapshot)[0]?.question;
+      return q?.ask === true ? 'asked' : (q?.reason.code ?? '');
+    };
+    expect([says('aws:TokenIssueTime', null), says('aws:TokenIssueTime', '2026-11-30T00:00:00Z'), domain('aws:TokenIssueTime')].map(asked)).toEqual(['asked', 'request-mismatch', 'request-mismatch']);
   });
 
   it('is not a session of a user', () => {
@@ -336,6 +378,36 @@ describe('the baseline command', () => {
     const located = ['--workspace', at.workspace];
     for (const args of [[...located, ...given], [...located, ...given.slice(2), '--output', 'x'], [...located, ...given, '--output', 'x', '--into', 'y'], [...located, ...given.slice(0, 6), '--output', 'x'], [...located, ...given, '--output', 'x', '--request', 'y']]) expect((await cli(...args))[0]).toBe(64);
     expect((await cli(...located, ...given))[1]).toContain('for baseline');
+  });
+});
+
+describe('the two outcomes', () => {
+  it('are apart when the verification does not support the claim of the engine', async () => {
+    let calls = 0;
+    // The engine is answered first; the verifier gets another answer.
+    const unsteady = (deadlineMs: number): Evaluator => {
+      const real = workerFactory(deadlineMs);
+      return {
+        evaluate: async (call) => {
+          calls += 1;
+          const r = await real.evaluate(call);
+          return calls === 1 || r.observation.kind !== 'evaluated' ? r : { ...r, observation: { ...r.observation, decision: 'ImplicitlyDenied', grants: [] } };
+        },
+        dispose: () => real.dispose(),
+      };
+    };
+    const output = SCRATCH.fresh('baseline.json');
+    printed(await baseline({ ...at, path: saved('path.json', chain(BOB, [FIRST])), groups, output, evaluatorFactory: unsteady }));
+    const b = BaselineResult.parse(JSON.parse(readFileSync(output, 'utf8')));
+    expect([b.steps[0]?.engineOutcome, b.engineOutcome, b.steps[0]?.outcome, b.outcome]).toEqual(['VALIDATED', 'VALIDATED', 'UNKNOWN', 'UNKNOWN']);
+    expect(b.steps[0]?.verificationStatus).not.toBe('VERIFIED');
+  });
+
+  it('have each reason once, and say when some do not fit', () => {
+    const many = Array.from({ length: BASELINE_LIMITS.maxReasons }, (_, i) => ({ code: `r-${String(i).padStart(4, '0')}`, stage: 'input' as const }));
+    expect(reasonsOf([...many, ...many])).toEqual(many);
+    const cut = reasonsOf([...many, { code: 'z', stage: 'input' }]);
+    expect([cut.length, cut.at(-1)]).toEqual([BASELINE_LIMITS.maxReasons, { code: 'reasons-truncated', stage: 'input' }]);
   });
 });
 

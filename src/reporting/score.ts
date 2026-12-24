@@ -14,6 +14,7 @@ type Listed = ScoreReport['scenarios']['list'][number];
 const OPENING: Readonly<Record<ScoreReport['summary']['opening'][number], string>> = Object.freeze({
   'no-scenario-counted': 'No scenario is counted: nothing below measures anything.',
   'every-exposed-outcome-of-sv-is-unknown': 'Every outcome that the product exposes is UNKNOWN: it decided no scenario.',
+  'every-counted-outcome-of-sv-is-unknown': 'Every counted outcome that the product exposes is UNKNOWN: it decided only scenarios that no number is about.',
 });
 const ARMS = Object.freeze({ sv: 'the product', b1: 'the baseline of isolated steps' });
 const EVENTS: Readonly<Record<keyof Column['rates'], string>> = Object.freeze({

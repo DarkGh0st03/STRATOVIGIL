@@ -32,8 +32,12 @@ none of it.
 ## How a step is asked
 
 1. The request must be the act of its step: the same action and target, by the
-   actor of the transition or by a session of that role. Otherwise the step is
-   `UNKNOWN`.
+   actor of the transition or by a session of that role. What it declares about
+   the session name, the source identity, the tags and the transitive keys must
+   be what the step passes, with no domain for them, and a user has no issue
+   time of a token. Otherwise the step is `UNKNOWN`, as in the product: one step
+   that contradicts itself is no composition. What a session has from an earlier
+   step, such as `aws:SourceIdentity`, is not compared.
 2. A principal that is not one current identity of the initial snapshot leaves
    the step `UNKNOWN`. It is never `REJECTED` for that.
 3. A session does not exist before the step that opens it. The request is asked
@@ -84,10 +88,9 @@ its steps, is refused with exit code 65, and nothing is written.
   is a limit of the product, not an effect of composition.
 - A file that names a principal the evidence does not have is refused by
   `classify-path`; the baseline answers `UNKNOWN`.
-- The product compares what a request declares about the session name, the source
-  identity and the tags with the step. The baseline does not.
 - The request of an IAM operation is `UNKNOWN` in both, because the product does
   not classify it yet. No difference that comes from a changed policy can be
   shown before it does.
-- The baseline and the product share the classifier and the verifier. An error in
-  either is in both, and the comparison does not show it.
+- The baseline and the product share the classifier, the verifier and the function
+  that adds a session to a snapshot. An error in one of them is in both, and the
+  comparison does not show it.

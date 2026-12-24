@@ -51,18 +51,25 @@ export const ScenarioSet = z.strictObject({
 });
 
 /** Names that say what a result should be. No configuration of a run may use one, whatever is written under it. */
-const LABEL_FIELDS: ReadonlySet<string> = new Set(['label', 'labels', 'expected', 'expectedoutcome', 'expectedlabel', 'truth', 'groundtruth', 'rationale']);
+const LABEL_FIELD = /^(?:labels?|expected.*|(?:ground)?truth|rationale|verdict|answers?|solution)$/;
 
 /** The place of the first field with such a name at any depth, in any case and with any separators, or null. */
 export function labelFieldIn(value: unknown, at = ''): string | null {
   if (typeof value !== 'object' || value === null) return null;
   for (const [key, inner] of Object.entries(value)) {
     const place = `${at}/${key}`;
-    if (!Array.isArray(value) && LABEL_FIELDS.has(key.toLowerCase().replaceAll(/[^a-z]/g, ''))) return place;
+    if (!Array.isArray(value) && LABEL_FIELD.test(key.toLowerCase().replaceAll(/[^a-z]/g, ''))) return place;
     const found = labelFieldIn(inner, place);
     if (found !== null) return found;
   }
   return null;
+}
+
+const TELLING: ReadonlySet<string> = new Set(['label', 'labels', 'expected', 'truth', 'verdict', 'answer', 'validated', 'conditional', 'rejected', 'unknown']);
+/** The first name in a scenario, of itself or of a file, with a word that says what its result should be, or null. */
+export function tellingNameIn({ scenarioId, family, variant, evidence, groups, paths }: Scenario): string | null {
+  const files = [...evidence.files, evidence.config, ...(groups === null ? [] : [...groups.files, groups.config]), ...paths];
+  return [scenarioId, family, variant, ...names(files)].find((name) => name.toLowerCase().split(/[^a-z]+/).some((word) => TELLING.has(word))) ?? null;
 }
 
 /**

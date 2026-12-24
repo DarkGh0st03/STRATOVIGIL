@@ -141,6 +141,8 @@ describe('the order of the commits', () => {
     expect(later('changed-post', { [POST]: '{}' })).toBe('entry-changed');
     expect(later('removed-post', { [POST]: null })).toBe('entry-changed');
     expect(made('with-post', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); return [pre, l.commit({ [PRE]: other, [POST]: text(postEntry(D, pre)) })]; })).toBe('entry-changed');
+    // Changed with the entry after the run and put back since: the tip alone shows nothing.
+    expect(made('put-back', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); const post = l.commit({ [PRE]: other, [POST]: text(postEntry(D, pre)) }); l.commit({ [PRE]: PRE_TEXT }); return [pre, post]; })).toBe('entry-changed');
   });
 });
 

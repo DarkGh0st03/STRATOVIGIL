@@ -5,14 +5,14 @@
  * is read. What cannot be determined is relevant, so a family or a request
  * context that is not covered makes every class relevant.
  *
- * The bound is by class and not by subject: evidence about a principal
- * outside the path can still count, for example for a name that was given
- * again.
+ * The bound is by class: evidence about a principal outside the path can still
+ * count, for example for a name that was given again. What each principal of
+ * the path needs is in `needed-evidence.ts`.
  */
 import { EVIDENCE_KINDS, FR37_FAMILIES, STEP_FAMILY, type CandidatePath, type EvidenceClass } from '../domain/index.js';
 import { CATALOG, REGISTRY, type ApplicabilityRule, type RegistryEntry, type TransitionFamily } from '../transitions/index.js';
 
-export const RELEVANCE_VERSION = '0.1.0';
+export const RELEVANCE_VERSION = '0.2.0';
 
 const ORGANIZATION: readonly EvidenceClass[] = ['account-membership', 'organization', 'organizational-unit', 'org-policy', 'slot-listing'];
 /** What says whether a policy class applies and what it holds. A session policy and an endpoint policy come with the request. */

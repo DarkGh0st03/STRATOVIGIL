@@ -37,7 +37,7 @@ const digest = (v: unknown): string => {
 };
 
 /** Each reason once, in the order of the texts; what does not fit is said. */
-function reasonsOf(list: readonly BaselineReason[]): BaselineReason[] {
+export function reasonsOf(list: readonly BaselineReason[]): BaselineReason[] {
   const all = [...new Map(list.map(({ code, stage }) => [`${stage}\u0000${code}`, { code, stage }])).entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, r]) => r);
   return all.length <= BASELINE_LIMITS.maxReasons ? all : [...all.slice(0, BASELINE_LIMITS.maxReasons - 1), { code: 'reasons-truncated', stage: 'input' }];
 }

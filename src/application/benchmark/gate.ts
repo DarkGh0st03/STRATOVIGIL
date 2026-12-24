@@ -258,7 +258,7 @@ async function evidenceOf(results: string, loaded: LoadedScenario, place: { read
   });
   const groups = loaded.files.groups === null ? null : (await readGroupInput(loaded.files.groups)).evidence;
   const computed = [...new Set(loaded.paths.flatMap((p) => relevantEvidence(p.spec.candidate)))].sort();
-  return decideEvidence(loaded.profile, computed, observedEvidence(snapshot, groups));
+  return decideEvidence(loaded.profile, computed, observedEvidence(snapshot, groups, loaded.paths.map((p) => p.spec.candidate)));
 }
 
 const overPaths = (paths: readonly Concluded[], arm: 'sv' | 'b1'): ArmResult => {

@@ -111,7 +111,8 @@ describe('what is told beside the rates', () => {
     const one = (id: string, sv: ExposedOutcome): DecidedScenario => ({ scenarioId: id, evaluable: true, arms: { sv: arm(sv, { engine: 'VALIDATED' }), b1: arm('VALIDATED') } });
     const labels = [labelOf('a', 'VALIDATED'), labelOf('b', 'UNKNOWN', { provisional: true })];
     expect(measured([one('a', 'UNKNOWN'), one('b', 'UNKNOWN')], labels).opening).toEqual(['every-exposed-outcome-of-sv-is-unknown']);
-    expect(measured([one('a', 'UNKNOWN'), one('b', 'REJECTED')], labels).opening).toEqual([]);
+    expect(measured([one('a', 'UNKNOWN'), one('b', 'REJECTED')], labels).opening).toEqual(['every-counted-outcome-of-sv-is-unknown']);
+    expect(measured([one('a', 'REJECTED'), one('b', 'UNKNOWN')], labels).opening).toEqual([]);
     expect(measured([one('b', 'UNKNOWN')], labels.slice(1)).opening).toEqual(['no-scenario-counted', 'every-exposed-outcome-of-sv-is-unknown']);
   });
 

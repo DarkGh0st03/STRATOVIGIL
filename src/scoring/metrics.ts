@@ -8,7 +8,7 @@
  */
 import type { ExposedOutcome, LabelSet, ScenarioLabel, UncertaintyClass } from '../domain/index.js';
 
-export const METRICS_VERSION = '0.1.0';
+export const METRICS_VERSION = '0.2.0';
 
 export const ARMS = ['sv', 'b1'] as const;
 export type Arm = (typeof ARMS)[number];
@@ -168,7 +168,7 @@ export interface Metrics {
   /** The numbers of scenarios: `counted`, `provisional` and `notEvaluable` make `total`. */
   readonly scenarios: { readonly total: number; readonly counted: number; readonly provisional: number; readonly notEvaluable: number };
   /** What a reader has to know before any number. */
-  readonly opening: readonly ('no-scenario-counted' | 'every-exposed-outcome-of-sv-is-unknown')[];
+  readonly opening: readonly ('no-scenario-counted' | 'every-exposed-outcome-of-sv-is-unknown' | 'every-counted-outcome-of-sv-is-unknown')[];
   readonly arms: Readonly<Record<Arm, ArmMetrics>>;
   /** Evaluable scenarios in which the two arms differ, whatever the label, the provisional ones included. */
   readonly disagreement: Readonly<Record<Reading, readonly { readonly scenarioId: string; readonly sv: ExposedOutcome; readonly b1: ExposedOutcome }[]>>;
@@ -183,7 +183,10 @@ export function metricsOf(joined: JoinedScenarios): Metrics {
     evaluable.map(({ scenarioId, arms }) => ({ scenarioId, sv: arms.sv[reading], b1: arms.b1[reading] })).filter((d) => d.sv !== d.b1);
   const opening: Metrics['opening'][number][] = [];
   if (counted.length === 0) opening.push('no-scenario-counted');
-  if (evaluable.length > 0 && evaluable.every((c) => c.arms.sv.exposed === 'UNKNOWN')) opening.push('every-exposed-outcome-of-sv-is-unknown');
+  const undecided = (list: typeof counted): boolean => list.length > 0 && list.every((c) => c.arms.sv.exposed === 'UNKNOWN');
+  if (undecided(evaluable)) opening.push('every-exposed-outcome-of-sv-is-unknown');
+  // A scenario with a provisional label may be decided, but no number is about it.
+  else if (undecided(counted)) opening.push('every-counted-outcome-of-sv-is-unknown');
   return {
     version: METRICS_VERSION,
     scenarios: { total: evaluable.length + notEvaluable.length, counted: counted.length, provisional: provisional.length, notEvaluable: notEvaluable.length },

@@ -65,6 +65,19 @@ describe('the evidence a path may need', () => {
     expect(relevantEvidence({ transitions }, { catalog: CATALOG.map((f) => ({ ...f, status: 'unsupported' as const })), registry: REGISTRY })).toEqual(all);
   });
 
+  it('is everything when only some of the contexts of a family are covered', () => {
+    const transitions = [step('assume-role')];
+    const two = (registryEntry: string) => CATALOG.map((f) => ({ ...f, requestContexts: f.requestContexts.flatMap((c) => [c, { ...c, registryEntry }]) }));
+    expect(relevantEvidence({ transitions }, { catalog: two('sts-assume-role'), registry: REGISTRY })).toEqual(relevantEvidence({ transitions }));
+    expect(relevantEvidence({ transitions }, { catalog: two('no-such-entry'), registry: REGISTRY })).toEqual(sorted(EVIDENCE_KINDS));
+  });
+
+  it('has the classes of the groups only for a rule that reads them', () => {
+    const registry = REGISTRY.map((e) => ({ ...e, classes: e.classes.filter((c) => c.applicability !== 'identity-group') }));
+    const kinds = relevantEvidence({ transitions: [step('assume-role', BOB)] }, { catalog: CATALOG, registry });
+    expect(kinds.filter((k) => k.startsWith('groups:'))).toEqual([]);
+  });
+
   it('has what every rule of the registry reads, whatever the catalog lists', () => {
     const bare = CATALOG.map((f) => ({ ...f, requiredEvidence: [] }));
     expect(relevantEvidence({ transitions: [step('assume-role')] }, { catalog: bare, registry: REGISTRY })).toEqual(relevantEvidence({ transitions: [step('assume-role')] }));
@@ -146,7 +159,7 @@ describe('what the evidence does not establish', () => {
         { arn: APP, type: 'role', trust: doc(trusts()), boundary: null, at: STALE },
       ],
     });
-    const { observed, gaps } = observedEvidence(w.snapshot, null);
+    const { observed, gaps } = observedEvidence(w.snapshot, null, []);
     expect(w.snapshot.blockers.map((b) => b.code)).toEqual(expect.arrayContaining(['evidence-not-fresh', 'listing-incomplete', 'rejected-document']));
     for (const b of w.snapshot.blockers) expect([b.code, gaps.filter((g) => g.code === b.code).length > 0]).toEqual([b.code, true]);
     expect(gaps.filter((g) => g.kind === UNDETERMINED_KIND)).toEqual([]);
@@ -159,7 +172,7 @@ describe('what the evidence does not establish', () => {
 
   it('keeps a gap whose class it cannot tell', () => {
     const { snapshot } = rich();
-    const { gaps } = observedEvidence({ ...snapshot, blockers: [{ code: 'something-new', message: 'x', evidence: ['nobody-knows-this'] }] }, null);
+    const { gaps } = observedEvidence({ ...snapshot, blockers: [{ code: 'something-new', message: 'x', evidence: ['nobody-knows-this'] }] }, null, []);
     expect(gaps).toEqual([{ kind: UNDETERMINED_KIND, code: 'something-new', subject: 'nobody-knows-this' }]);
   });
 
@@ -170,32 +183,32 @@ describe('what the evidence does not establish', () => {
     if (assertion === undefined || observation === undefined) throw new Error('no assertion');
     const value = { value: { state: 'present', value: 'x' }, assertions: [assertion.assertionId], sources: ['s'] } as const;
     const conflicts = [{ subject: 'someone', predicate: 'iam.path', material: true as const, values: [value, value].map((v) => ({ ...v, assertions: [...v.assertions], sources: [...v.sources] })), resolution: { state: 'unresolved' as const, reason: 'x' } }];
-    const { gaps } = observedEvidence({ ...snapshot, conflicts, blockers: [{ code: 'unresolved-conflict', message: 'x', evidence: ['someone iam.path'] }] }, null);
+    const { gaps } = observedEvidence({ ...snapshot, conflicts, blockers: [{ code: 'unresolved-conflict', message: 'x', evidence: ['someone iam.path'] }] }, null, []);
     expect(gaps).toEqual([{ kind: `snapshot:${observation.evidenceClass}`, code: 'unresolved-conflict', subject: 'someone iam.path' }]);
   });
 
   it('includes a class of the declared scope that nobody looked at', () => {
     const { snapshot } = rich();
     const cell = { evidenceClass: 'organization' as const, partition: 'aws' as const, accountId: MEMBER, region: null, selector: '*', status: 'not-attempted' as const, reason: 'x', completeness: 'unknown' as const, freshness: 'not-applicable' as const, observedAt: 'unknown' as const, evidence: [] };
-    const { gaps } = observedEvidence({ ...snapshot, coverage: [cell], blockers: [{ code: 'scope-gap', message: 'x', evidence: [`organization:${MEMBER}:-`] }] }, null);
+    const { gaps } = observedEvidence({ ...snapshot, coverage: [cell], blockers: [{ code: 'scope-gap', message: 'x', evidence: [`organization:${MEMBER}:-`] }] }, null, []);
     expect(gaps).toEqual([{ kind: 'snapshot:organization', code: 'scope-gap', subject: `${MEMBER}:-` }]);
   });
 
   it('does not count evidence outside the scope as observed', () => {
     const { snapshot } = rich();
     const out = { ...snapshot, observations: snapshot.observations.map((o) => (o.evidenceClass === 'resource' ? { ...o, scope: { state: 'out-of-scope' as const, reasons: ['x'] } } : o)) };
-    expect(observedEvidence(snapshot, null).observed).toContain('snapshot:resource');
-    expect(observedEvidence(out, null).observed).not.toContain('snapshot:resource');
+    expect(observedEvidence(snapshot, null, []).observed).toContain('snapshot:resource');
+    expect(observedEvidence(out, null, []).observed).not.toContain('snapshot:resource');
   });
 
   it('includes the group evidence', () => {
     const w = groupWorld({ ops: { ask: doc(allow()) } });
     const { evidence } = review(w, CONFIG);
-    const { observed, gaps } = observedEvidence(rich().snapshot, evidence);
+    const { observed, gaps } = observedEvidence(rich().snapshot, evidence, []);
     expect(observed.filter((k) => k.startsWith('groups:'))).toEqual(sorted([...new Set(evidence.observations.map((o) => `groups:${o.evidenceClass}`))]));
     for (const b of evidence.blockers) expect(gaps.some((g) => g.code === b.code && g.subject === b.subject && g.kind.startsWith('groups:'))).toBe(true);
     const [first] = evidence.observations;
-    const more = observedEvidence(rich().snapshot, { ...evidence, blockers: [{ code: 'collection-access-denied', subject: 'one', message: 'x', evidence: [first?.observationId ?? ''] }, { code: 'collection-access-denied', subject: 'two', message: 'x', evidence: [] }] });
+    const more = observedEvidence(rich().snapshot, { ...evidence, blockers: [{ code: 'collection-access-denied', subject: 'one', message: 'x', evidence: [first?.observationId ?? ''] }, { code: 'collection-access-denied', subject: 'two', message: 'x', evidence: [] }] }, []);
     expect(more.gaps.filter((g) => g.subject === 'one' || g.subject === 'two').map((g) => g.kind)).toEqual([`groups:${first?.evidenceClass ?? ''}`, UNDETERMINED_KIND]);
   });
 });
@@ -251,6 +264,6 @@ describe('where the evidence comes from', () => {
   it('has no influence on what is relevant or missing', () => {
     const { snapshot } = rich();
     const other = { ...snapshot, observations: snapshot.observations.map((o) => ({ ...o, sourceId: 'another', sourceKind: o.sourceKind, quality: 'emulated' as const })) };
-    expect(observedEvidence(other, null)).toEqual(observedEvidence(snapshot, null));
+    expect(observedEvidence(other, null, [])).toEqual(observedEvidence(snapshot, null, []));
   });
 });

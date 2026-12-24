@@ -23,7 +23,7 @@ the five reads a label. A valid run is then [scored](BENCHMARK_SCORE.md).
 `scenario.json`, `evidence-profile.json`, the evidence bundle below `evidence/`,
 the group evidence below `groups/`, and the configurations and paths beside
 them. Every file has to be the one its scenario names. A file that nobody names,
-or a field named like a label, refuses the set.
+a field named like a label, or a name with a word for a result, refuses the set.
 
 ## Protocol
 

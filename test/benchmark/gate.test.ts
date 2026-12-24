@@ -16,11 +16,12 @@ import { digestOfList } from '../../src/application/confinement/staging.js';
 import { resultView } from '../../src/application/result-view.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
 import { observedEvidence, relevantEvidence } from '../../src/benchmark/index.js';
-import { BenchmarkJournal, BenchmarkProtocol, GateRecord, GroupEvidence, PathSpec, type EvidenceProfile } from '../../src/domain/index.js';
-import { sha256Hex } from '../../src/foundation/index.js';
+import { Scenario, labelFieldIn, tellingNameIn, BenchmarkJournal, BenchmarkProtocol, GateRecord, GroupEvidence, PathSpec, type EvidenceProfile } from '../../src/domain/index.js';
+import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import { readGroupInput } from '../../src/application/group-input.js';
 import { SCRATCH, groupRun, ingested, printed, saved, worldFixture, type Json } from '../application/classify-world.js';
 import { requireBuild } from '../application/m3-world.js';
+import { forge } from '../../tools/confined/inputs.mjs';
 import { DISTRIBUTION, FakeRuntime, type Started } from '../confinement/fake-runtime.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
@@ -68,7 +69,7 @@ async function honest(fixture: string, groups: Draft['groups'], paths: Draft['pa
     const bytes = ref === undefined ? null : await store.read(ref);
     if (bytes?.ok !== true) throw new Error('no snapshot');
     const evidence = groups === null ? null : GroupEvidence.parse((await readGroupInput(groups)).evidence);
-    const { observed, gaps } = observedEvidence(JSON.parse(new TextDecoder().decode(bytes.value)) as Parameters<typeof observedEvidence>[0], evidence);
+    const { observed, gaps } = observedEvidence(JSON.parse(new TextDecoder().decode(bytes.value)) as Parameters<typeof observedEvidence>[0], evidence, Object.values(paths).map((p) => PathSpec.parse(p).candidate));
     const relevant = [...new Set(Object.values(paths).flatMap((p) => relevantEvidence(PathSpec.parse(p).candidate)))].sort();
     const deliberate: EvidenceProfile['deliberate'] = gaps.filter((g) => relevant.includes(g.kind) || g.kind === 'undetermined').map((g) => ({ ...g, purpose: 'omission', reasonCode: 'invented' }));
     return { acquisition: relevant.map((kind) => ({ kind, state: observed.includes(kind) ? ('observed' as const) : ('not-observed' as const) })), deliberate };
@@ -240,6 +241,7 @@ describe('a run that cannot be used', () => {
     ['one record for two steps', ['other-plan'], (b) => { journal(b, (j) => { const [first, , third] = j.passes[0]?.steps ?? []; if (first === undefined || third === undefined) return; rmSync(path.join(b.results, 'records', `${String(third.record)}.json`)); j.passes[0]?.steps.splice(2, 1, { ...third, record: first.record }); }); }],
     ['a verification without a record', ['no-record'], (b) => { journal(b, (j) => { const s = j.passes[0]?.steps[2]; if (s === undefined) return; rmSync(path.join(b.results, 'records', `${String(s.record)}.json`)); j.passes[0]?.steps.splice(2, 1, { ...s, record: null }); }); }],
     ['a record that is not there', ['no-record'], (b) => { journal(b, (j) => { const s = j.passes[0]?.steps[2]; if (s === undefined) return; rmSync(path.join(b.results, 'records', `${String(s.record)}.json`)); j.passes[0]?.steps.splice(2, 1, { ...s, record: other }); }); }],
+    ['a record with other bytes than its name says', ['no-record'], (b) => { const f = path.join(b.results, 'records', `${String(BenchmarkJournal.parse(readJson(path.join(b.results, 'journal.json'))).passes[0]?.steps[2]?.record)}.json`); writeFileSync(f, `${readFileSync(f, 'utf8')} `); }],
     ['a command under other limits', ['other-profile'], (b) => { altered(b, 0, 2, (r) => { r['profileSha256'] = other; }); }],
     ['another image', ['other-image'], (b) => { altered(b, 0, 1, (r) => { (r['image'] as Json)['contentSha256'] = other; }); }],
     ['the evidence of another scenario', ['other-input'], (b) => { altered(b, 0, 0, (r) => { (r['inputs'] as Json[])[0] = { role: 'fixture', sha256: other }; }); }],
@@ -289,15 +291,15 @@ describe('a run that cannot be used', () => {
 });
 
 describe('a scenario that is not evaluated', () => {
-  it('was stopped, and the others are decided all the same', async () => {
+  it.each([['first', 2], ['second', 4]])('was stopped in the %s repetition, and the others are decided all the same', async (_name, stopped) => {
     const [one, two] = drafts;
     if (one === undefined || two === undefined) throw new Error('no draft');
     const set = freeze([{ ...one, paths: { 'path-app.json': one.paths['path-app.json'] } }, two]);
     const b = await prepared(set);
     let baselines = 0;
     const o = await benched(b, async (s: Started) => {
-      // The baseline of the scenario `b-composed` in the first repetition never ends by itself.
-      if (s.argv[1] === 'baseline' && (baselines += 1) === 2) return { code: 137 };
+      // Each repetition runs a baseline of `a-two-paths` and then one of `b-composed`, which never ends by itself in this one.
+      if (s.argv[1] === 'baseline' && (baselines += 1) === stopped) return { code: 137 };
       return product(s);
     });
     printed(o);
@@ -307,6 +309,34 @@ describe('a scenario that is not evaluated', () => {
     // Its evidence was read, and the scenario that ran is as before.
     expect(g.scenarios[1]?.evidence).toEqual(record.scenarios[1]?.evidence);
     expect(g.scenarios[0]?.paths).toEqual(record.scenarios[0]?.paths.slice(0, 1));
+  });
+
+  /** A run of one path in which every run of a command says something else than its command found, and every file has the content its name says. */
+  async function forged(command: string, role: string, edit: (v: Json) => void): Promise<GateRecord> {
+    const [one] = drafts;
+    if (one === undefined) throw new Error('no draft');
+    const b = await prepared(freeze([{ ...one, paths: { 'path-app.json': one.paths['path-app.json'] } }]));
+    printed(await benched(b, async (s) => {
+      const done = await product(s);
+      const into = s.mounts.get(s.argv[s.argv.indexOf('--into') + 1] ?? '');
+      if (s.argv[1] !== command || into === undefined) return done;
+      const [run = ''] = readdirSync(path.join(into, 'runs')).map((n) => path.basename(n, '.json'));
+      forge(into, run, role, edit);
+      return done;
+    }));
+    return judged(b);
+  }
+
+  it('keeps the claim of the engine apart from the outcome when the verification fails', async () => {
+    const g = await forged('classify-path', 'path-binding', (v) => { v['candidateId'] = 'another'; });
+    expect(g.run).toMatchObject({ status: 'VALID', reasons: [] });
+    expect(g.scenarios[0]?.arms?.sv).toMatchObject({ exposed: 'UNKNOWN', engine: 'VALIDATED', dependsOn: null });
+    expect(g.scenarios[0]?.arms?.sv.unknown).toContain('verification-failure');
+  });
+
+  it('has no outcome from a verification that is not one of this build, and the run is not used', async () => {
+    const g = await forged('verify', 'classification-check', (v) => { (v['build'] as Json)['distributionSha256'] = 'f'.repeat(64); });
+    expect([g.run.status, reasons(g), g.scenarios]).toEqual(['INVALID', ['verification-not-bound'], []]);
   });
 
   it('has evidence that its profile does not describe', async () => {
@@ -372,16 +402,31 @@ describe('what a run needs before it starts', () => {
       writeJson(path.join(scenarios, file), { ...readJson(path.join(scenarios, file)), [where]: 'VALIDATED' });
       expect([file, refused(await benched({ ...fresh(), scenarios }, never))]).toEqual([file, ['label-field']]);
     }
+    for (const name of ['expectedResult', 'expected_status', 'verdict', 'Answer', 'solution', 'ground truth']) expect([name, labelFieldIn({ a: [{ [name]: 1 }] })]).toEqual([name, `/a/0/${name}`]);
+    for (const name of ['unexpected', 'labelled', 'reason', 'outcome']) expect([name, labelFieldIn({ [name]: 1 })]).toEqual([name, null]);
     const b = copied();
     journal(b, (j) => { (j as unknown as Json)['labels'] = []; });
     expect(refused(await gateOf(await resealed(b)))).toEqual(['label-field']);
   });
 
+  /** The scenario `b-composed` with other fields, and its entry in the set made to fit. */
+  const rewritten = (dir: string, over: Json, entry: Json = {}): void => {
+    const [file, setFile] = [path.join(dir, 'b-composed/scenario.json'), path.join(dir, 'set.json')];
+    const scenario = { ...readJson(file), ...over };
+    const digest = canonicalDigest(scenario);
+    writeJson(file, scenario);
+    const set = readJson(setFile);
+    writeJson(setFile, { ...set, scenarios: (set['scenarios'] as Json[]).map((x) => (x['scenarioId'] === 'b-composed' ? { ...x, scenarioDigest: digest.ok ? digest.value : '', ...entry } : x)) });
+  };
   it.each<readonly [string, string, (dir: string) => void]>([
     ['a file nobody names', 'stray-file', (d) => { writeFileSync(path.join(d, 'a-two-paths/notes.txt'), 'x'); }],
+    ['a document with as many other bytes', 'other-file', (d) => { const f = path.join(d, 'a-two-paths/evidence/bundle.json'); writeFileSync(f, readFileSync(f, 'utf8').replace('synthetic', 'synthetiK')); }],
     ['a changed document', 'other-file', (d) => { writeFileSync(path.join(d, 'a-two-paths/evidence/bundle.json'), '{}'); }],
     ['a changed path', 'other-file', (d) => { const f = path.join(d, 'b-composed/path.json'); writeFileSync(f, `${readFileSync(f, 'utf8')} `); }],
     ['a scenario of another digest', 'other-scenario', (d) => { const f = path.join(d, 'b-composed/scenario.json'); writeJson(f, { ...readJson(f), variant: 'other' }); }],
+    ['a name for a result', 'telling-name', (d) => { rewritten(d, { variant: 'b-Rejected' }); }],
+    ['a scenario that names another profile', 'other-profile', (d) => { rewritten(d, { evidenceProfileDigest: 'a'.repeat(64) }); }],
+    ['another profile in the set', 'other-profile', (d) => { rewritten(d, {}, { evidenceProfileDigest: 'a'.repeat(64) }); }],
     ['a profile of another digest', 'other-profile', (d) => { const f = path.join(d, 'b-composed/evidence-profile.json'); writeJson(f, { ...readJson(f), deliberate: [] }); }],
     ['a file that is missing', 'file-missing', (d) => { rmSync(path.join(d, 'b-composed/path.json')); }],
   ])('is a set without %s', async (_name, code, change) => {
@@ -389,6 +434,24 @@ describe('what a run needs before it starts', () => {
     cpSync(at.scenarios, scenarios, { recursive: true });
     change(scenarios);
     expect(refused(await benched({ ...fresh(), scenarios }, never))).toEqual([code]);
+  });
+
+  it('has no name that tells the answer', () => {
+    const honest = Scenario.parse(readJson(path.join(at.scenarios, 'b-composed/scenario.json')));
+    const file = (name: string): Scenario['paths'][number] => ({ name, sha256: 'a'.repeat(64), size: 1 });
+    expect(tellingNameIn(honest)).toBeNull();
+    const named: readonly (readonly [string, Partial<Scenario>])[] = [
+      ['expected-x', { scenarioId: 'expected-x' }],
+      ['is_validated', { family: 'is_validated' }],
+      ['UNKNOWN', { variant: 'UNKNOWN' }],
+      ['expected/a.json', { paths: [file('expected/a.json')] }],
+      ['evidence/conditional.json', { evidence: { files: [file('evidence/conditional.json')], config: file('c.json') } }],
+      ['answer.json', { evidence: { files: [file('evidence/a.json')], config: file('answer.json') } }],
+      ['groups/label-1.json', { groups: { files: [file('groups/label-1.json')], config: file('g.json') } }],
+      ['rejected.json', { groups: { files: [file('groups/a.json')], config: file('rejected.json') } }],
+    ];
+    for (const [name, over] of named) expect(tellingNameIn({ ...honest, ...over })).toBe(name);
+    expect(tellingNameIn({ ...honest, variant: 'unexpectedly-labelled' })).toBeNull();
   });
 
   it('is a place where nothing is yet', async () => {
