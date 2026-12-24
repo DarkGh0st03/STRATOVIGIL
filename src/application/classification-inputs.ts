@@ -10,7 +10,7 @@
  * not reachable from this module.
  */
 import { WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
-import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, IngestConfig, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
 import { adaptGroupEvidence, classifyDocument, type GroupEvidenceSupply } from '../evidence/index.js';
 import { canonicalDigest, decodeJson, sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
@@ -30,7 +30,7 @@ export interface ClassificationInputOptions {
   readonly workspace: WorkspaceLocation;
   /** Run id of a published ingest run in the workspace. */
   readonly run: string;
-  /** The request to classify (`request-spec` contract). */
+  /** What to classify: a request (`request-spec` contract), or a declared path for the command that reads one. */
   readonly request: string;
   /** The declared domains of context keys: a list. Null: none. */
   readonly domains: string | null;
@@ -75,13 +75,18 @@ async function ingestRun(store: ArtifactStore, runId: string): Promise<{ readonl
   return { manifest, snapshot: Snapshot.parse(await readJson(store, ref, 'snapshot')) };
 }
 
-/** Joins the group evidence to the snapshot of the run, from the exact bytes the run was made from. */
-async function groupSupply(store: ArtifactStore, manifest: RunManifest, snapshot: Snapshot, group: GroupInput): Promise<GroupEvidenceSupply> {
+/** The exact bytes and the configuration a snapshot was made from. */
+export async function ingestSource(store: ArtifactStore, manifest: RunManifest, snapshot: Snapshot): Promise<{ readonly snapshot: Snapshot; readonly bundleBytes: Uint8Array; readonly config: IngestConfig }> {
   const configRef = manifest.semantic.inputs.find((i) => i.role === 'ingest-config')?.ref;
   const bundle = await store.read(snapshot.bundleRaw);
   const config = configRef === undefined ? null : await store.read(configRef);
   if (!bundle.ok || config?.ok !== true) return fail('store-error', 'ingest-run', { code: 'missing-input', message: 'the bundle or the configuration of the ingest run cannot be read' });
-  const joined = adaptGroupEvidence({ m1: { snapshot, bundleBytes: bundle.value, config: decodeOrFail('ingest-config', config.value, CONFIG_LIMITS) }, group: { evidence: group.evidence, bundleBytes: group.bundleBytes, config: group.config, documents: group.documents } });
+  return { snapshot, bundleBytes: bundle.value, config: IngestConfig.parse(decodeOrFail('ingest-config', config.value, CONFIG_LIMITS)) };
+}
+
+/** Joins the group evidence to the snapshot of the run, from the exact bytes the run was made from. */
+async function groupSupply(store: ArtifactStore, manifest: RunManifest, snapshot: Snapshot, group: GroupInput): Promise<GroupEvidenceSupply> {
+  const joined = adaptGroupEvidence({ m1: await ingestSource(store, manifest, snapshot), group: { evidence: group.evidence, bundleBytes: group.bundleBytes, config: group.config, documents: group.documents } });
   return joined.ok ? { evidence: group.evidence, output: joined.value } : fail('input-error', 'groups', ...joined.issues.slice(0, 20));
 }
 

@@ -54,6 +54,7 @@ export const RESULT_VIEW_TEXTS = Object.freeze({
   refutationScope: 'The refutation is about this candidate, with these fixed parameters and in this domain. It says nothing about any other path to the same goal.',
   requestScope: 'The decision of the model on the one supplied request, over the recorded evidence and every state its context may be in.',
   historyScope: 'The decision of the model on the requests supplied for the steps of one supplied history, each on the hypothetical state before its step.',
+  declaredPathScope: 'The decision of the model on one declared path of several steps: on the requests supplied for them, each on the hypothetical state before its step.',
   hypotheticalSteps: 'No step was performed. A state after a step is hypothetical.',
   suppliedOnly: 'Only what was supplied is judged. No other candidate or request was looked for.',
   authorizationOnly: 'The decision is about IAM authorization in the model, and not about whether a call succeeds.',
@@ -67,7 +68,7 @@ const Step = z.union([LocalId, z.null()]);
 const tally = <T extends z.ZodType>(value: T) => z.array(z.strictObject({ value, count: Count })).max(32);
 
 export const ViewSubject = z.strictObject({
-  kind: z.enum(['path', 'request', 'history']),
+  kind: z.enum(['path', 'request', 'history', 'declared-path']),
   /** The ids the caller gave, by role. */
   ids: z.array(z.strictObject({ role: z.enum(['candidate', 'specification', 'request', 'history']), id: LocalId })).min(1).max(L.maxSteps + 1),
   accountIds: z.array(AccountId).max(L.maxSteps * 4),

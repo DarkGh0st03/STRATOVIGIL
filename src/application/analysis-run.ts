@@ -64,14 +64,32 @@ type Named = AnalysisRunSemantic['inputs'][number];
 const byRole = <T extends { readonly role: string }>(list: readonly T[]): T[] => [...list].sort((a, b) => (a.role < b.role ? -1 : 1));
 
 /** The inputs of a classification as an envelope names them; the group evidence with the manifest that says where it comes from. */
-export function envelopeInputs(i: ClassificationInputs, groupManifest: CanonicalRef | null): Named[] {
+export function envelopeInputs(i: ClassificationInputs, groupManifest: CanonicalRef | null, candidate: CanonicalRef | null = null): Named[] {
   const own: [string, ArtifactRef][] =
     i.scope === 'request'
       ? [['request', i.spec], ['domains', i.domains]]
       : [['supplied-history', i.suppliedHistory], ['history-verification', i.historyVerification], ['requests', i.requests], ['documents', i.documents]];
   if (i.groups !== null) own.push(['group-evidence', i.groups.evidence], ['group-adapter-output', i.groups.output]);
   if (groupManifest !== null) own.push(['group-evidence-manifest', groupManifest]);
+  if (candidate !== null) own.push(['candidate', candidate]);
   return byRole([['snapshot', i.snapshot] as [string, ArtifactRef], ...own].map(([role, ref]) => ({ role, ref })));
+}
+
+/** The declared path a classify run is about, with what binds it to the history of its classification. */
+export interface DeclaredPathRefs {
+  readonly candidate: CanonicalRef;
+  readonly binding: CanonicalRef;
+  readonly verification: CanonicalRef;
+}
+
+/** What a classify run names: one classification and, for a declared path, all of its three objects. Anything else is refused. */
+export function classifyOutputs(s: Pick<AnalysisRunSemantic, 'inputs' | 'outputs'>): { readonly classification: CanonicalRef; readonly path: DeclaredPathRefs | null } {
+  const of = (role: string): CanonicalRef | undefined => s.outputs.find((o) => o.role === role)?.ref;
+  const [classification, binding, verification] = [of('classification'), of('path-binding'), of('path-verification')];
+  const candidate = s.inputs.find((i) => i.role === 'candidate')?.ref;
+  if (classification !== undefined && candidate === undefined && s.outputs.length === 1) return { classification, path: null };
+  if (classification !== undefined && candidate?.kind === 'canonical' && binding !== undefined && verification !== undefined && s.outputs.length === 3) return { classification, path: { candidate, binding, verification } };
+  return fail('input-error', 'classify-run', { code: 'no-classification', message: 'the run does not name one classification, or names a part of a path only' });
 }
 
 export const profileUse = (p: SemanticProfileName): AnalysisRunSemantic['profile'] => ({ state: 'used', schema: p.schema, digest: p.digest });

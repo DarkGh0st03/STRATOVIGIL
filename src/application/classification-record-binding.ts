@@ -5,9 +5,9 @@
  * run, made by the running build under its own profile and configuration.
  * Neither the engine nor an evaluator is reachable from this module.
  */
-import { CLASSIFICATION_CHECK_SCHEMA, ClassificationCheck, VERIFY_CLASSIFICATION_CONFIG_SCHEMA, type AnalysisRunManifest, type BindingReason, type BuildIdentity, type CanonicalRef, type ClassificationRunManifest, type ClassificationStatus, type ClassificationVerification, type HistoryClassificationVerification, type HistoryStatus } from '../domain/index.js';
+import { CLASSIFICATION_CHECK_SCHEMA, ClassificationCheck, VERIFY_CLASSIFICATION_CONFIG_SCHEMA, type AnalysisRunManifest, type BindingReason, type BuildIdentity, type CanonicalRef, type ClassificationRunManifest, type ClassificationStatus, type ClassificationVerification, type ExposedOutcome, type HistoryClassificationVerification, type HistoryStatus } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
-import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION } from '../verification/index.js';
+import { HISTORY_CLASSIFICATION_VERIFIER_VERSION, PATH_BINDING_VERIFIER_VERSION, REQUEST_VERIFIER_VERSION } from '../verification/index.js';
 import { CLASSIFICATION_EVALUATION_DEADLINE_MS, analysisVersions, classifyConfiguration } from './analysis-run.js';
 import { profileOfThisBuild } from './classification-objects.js';
 import { pending, unreadable, type VerificationBinding } from './path-record-binding.js';
@@ -22,6 +22,7 @@ export const classificationCheckVersions = (): ReturnType<typeof analysisVersion
   analysisVersions([
     { name: 'request-verifier', value: REQUEST_VERIFIER_VERSION },
     { name: 'history-classification-verifier', value: HISTORY_CLASSIFICATION_VERIFIER_VERSION },
+    { name: 'path-binding-verifier', value: PATH_BINDING_VERIFIER_VERSION },
   ]);
 
 /** The configuration such a verification records. */
@@ -68,6 +69,8 @@ export interface ClassificationRecordQuestion {
   readonly claimed: Claimed;
   /** The verification it names. */
   readonly verification: StoredVerification;
+  /** What the run is exposed as when it is verified: the outcome of its declared path, or of its classification. */
+  readonly outcome: ExposedOutcome;
   /** The configuration of the ingest run the classify run rests on. */
   readonly ingestSemanticConfigDigest: string;
   readonly verifyManifest: AnalysisRunManifest;
@@ -79,6 +82,7 @@ export function bindClassificationRecord(q: ClassificationRecordQuestion, value:
   const parsed = ClassificationCheck.safeParse(value);
   if (!parsed.success) return pending([unreadable(value, CLASSIFICATION_CHECK_SCHEMA)]);
   const r = parsed.data;
+  const m = q.classification;
   const { semantic } = q.manifest;
   const by = q.verifyManifest.semantic;
   const on = (list: readonly { readonly role: string; readonly semanticDigest: string }[], role: string): string | undefined => list.find((d) => d.role === role)?.semanticDigest;
@@ -91,8 +95,8 @@ export function bindClassificationRecord(q: ClassificationRecordQuestion, value:
     ['other-profile', equal(q.classification.profile, profileOfThisBuild()) && equal(by.profile, semantic.profile)],
     ['other-components', equal(by.versions, classificationCheckVersions()) && equal(semantic.versions, analysisVersions())],
     ['other-build', equal(r.build, q.build) && equal(q.classification.build, q.build)],
-    // The run that published it says the same, and a verified outcome is the one of the classification and of its claim.
-    ['malformed-record', by.outcome === r.verificationStatus && (r.verificationStatus !== 'VERIFIED' || (r.outcome === q.classification.outcome && r.outcome === semantic.outcome && recordAgrees(q.claimed, q.verification, q.classification.classification.sha256, r.outcome)))],
+    // The run that published it says the same, and a verified outcome is the one of the classification and of its claim. A declared path has the outcome of its history, or none.
+    ['malformed-record', by.outcome === r.verificationStatus && (r.verificationStatus !== 'VERIFIED' || (r.outcome === q.outcome && r.outcome === semantic.outcome && [m.outcome, 'UNKNOWN'].includes(q.outcome) && recordAgrees(q.claimed, q.verification, m.classification.sha256, m.outcome)))],
   ];
   const different = checks.filter(([, ok]) => !ok).map(([reason]) => reason);
   return different.length === 0 ? { state: 'bound', record: r } : pending(different);

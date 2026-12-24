@@ -13,7 +13,7 @@ import { BuildIdentity } from './path.js';
 import { Sha256Hex, Timestamp } from './primitives.js';
 
 export const OPERATION_RECORD_SCHEMA = 'stratovigil.operation-record/v0.1';
-export const OPERATION_COMMANDS = ['ingest', 'validate', 'verify', 'classify'] as const;
+export const OPERATION_COMMANDS = ['ingest', 'validate', 'verify', 'classify', 'classify-path'] as const;
 
 const common = {
   schema: z.literal(OPERATION_RECORD_SCHEMA),

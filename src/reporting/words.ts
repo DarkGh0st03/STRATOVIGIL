@@ -28,26 +28,31 @@ export const LABEL_WORDS: Readonly<Record<Label, Readonly<Record<Kind, string>>>
     path: 'In the model the step reaches its goal, with the recorded evidence and under the listed assumptions.',
     request: 'In the model the request is granted in every state its context may be in, with the recorded evidence and under the listed assumptions.',
     history: 'In the model every supplied request is granted at its step, with the recorded evidence and under the listed assumptions.',
+    'declared-path': 'In the model the request of every step of the declared path is granted, with the recorded evidence and under the listed assumptions.',
   },
   REJECTED: {
     path: 'The model refutes this candidate: the step is denied with the recorded evidence.',
     request: 'In the model the request is denied in every state its context may be in.',
     history: 'The model refutes this history: a step is denied, or a constraint that its sessions carry is violated.',
+    'declared-path': 'The model refutes this candidate: a step is denied, or a constraint that its sessions carry is violated.',
   },
   CONDITIONAL: {
     path: 'The decision of the model depends on the request context.',
     request: 'The decision of the model changes with one key of the request context.',
     history: 'The decision of the model at one step changes with one key of its request context. A history has no statement about that key.',
+    'declared-path': 'The decision of the model at one step changes with one key of its request context. A path has no statement about that key.',
   },
   UNKNOWN: {
     path: 'There is no conclusion. This says neither that the step works nor that it does not.',
     request: 'There is no conclusion. This says neither that the request is granted nor that it is denied.',
     history: 'There is no conclusion. This says neither that the steps are granted nor that they are denied.',
+    'declared-path': 'There is no conclusion. This says neither that the declared path works nor that it does not.',
   },
   INPUT_ERROR: {
     path: 'The input was refused. This is not a conclusion about the candidate.',
     request: 'The input was refused. This is not a conclusion about the request.',
     history: 'The input was refused. This is not a conclusion about the history.',
+    'declared-path': 'The input was refused. This is not a conclusion about the candidate.',
   },
 });
 export const PROVISIONAL = 'This is provisional: it is the claim of the engine alone.';

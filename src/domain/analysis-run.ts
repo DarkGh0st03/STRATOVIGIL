@@ -22,7 +22,7 @@ import { SemanticProfileName } from './supplied-history.js';
 export const ANALYSIS_RUN_SCHEMA = 'stratovigil.analysis-run/v0.1';
 export const CLASSIFY_CONFIG_SCHEMA = 'stratovigil.classify-config/v0.1';
 export const VERIFY_CLASSIFICATION_CONFIG_SCHEMA = 'stratovigil.verify-classification-config/v0.1';
-export const CLASSIFICATION_CHECK_SCHEMA = 'stratovigil.classification-check/v0.1';
+export const CLASSIFICATION_CHECK_SCHEMA = 'stratovigil.classification-check/v0.2';
 
 const Role = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 
@@ -83,6 +83,8 @@ export const CLASSIFICATION_CHECK_IDS = [
   'verification-record',
   'uncertainty-report',
   'outcome',
+  /** The declared path of the run is bound to its history as the run says, and has the outcome obtained now; passes when there is none. */
+  'path',
 ] as const;
 
 /** What a stored classification was verified as, by whom, and what it is exposed as. */

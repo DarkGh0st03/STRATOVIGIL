@@ -14,7 +14,7 @@
 import { BuildIdentity, CLASSIFICATION_RUN_LIMITS, CLASSIFICATION_RUN_SCHEMA, ClassificationInputs, ClassificationRunManifest, RequestClassification, SemanticProfileName, Snapshot, type CanonicalRef, type ExposedOutcome, type UncertaintyReport } from '../domain/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { fail, held, list, parsed, profileOfThisBuild, read, reportOf, sameRef, typed, type ClassificationRunResult, type Exposed } from './classification-objects.js';
-import { exposeHistoryClassification } from './history-exposure.js';
+import { exposeHistoryClassification, type SuppliedHistoryRequests } from './history-exposure.js';
 import { exposeClassification } from './request-exposure.js';
 
 export interface ClassificationRequirement {
@@ -31,15 +31,26 @@ export type RequiredClassification = Exposed & { readonly outcome: ExposedOutcom
 async function verifiedAgain(p: ClassificationRequirement, m: ClassificationRunManifest, snapshot: Snapshot): Promise<Exposed> {
   const { store, evaluator } = p;
   const claim = await read(store, m.classification, 'classification');
-  const { groups } = m.inputs;
-  const groupEvidence = groups === null ? undefined : { evidence: await read(store, groups.evidence, 'group evidence'), output: await read(store, groups.output, 'group adapter output') };
   if (m.inputs.scope === 'request') {
-    const input = { store, evaluator, snapshot, groupEvidence, spec: await read(store, m.inputs.spec, 'request'), domains: list(await read(store, m.inputs.domains, 'domains'), 'domains') };
+    const input = { store, evaluator, snapshot, groupEvidence: await groupsOf(store, m), spec: await read(store, m.inputs.spec, 'request'), domains: list(await read(store, m.inputs.domains, 'domains'), 'domains') };
     const r = await exposeClassification(parsed(RequestClassification, claim, 'object', 'classification'), input);
     return r.ok ? { scope: 'request', exposed: r.value } : fail('not-classified', r.issues.join('; '));
   }
+  const r = await exposeHistoryClassification(claim, await suppliedHistoryOf(store, m, snapshot, evaluator));
+  return r.ok ? { scope: 'history', exposed: r.value } : fail('not-classified', r.issues.join('; '));
+}
+
+/** The group evidence a stored classification names. */
+async function groupsOf(store: ArtifactStore, m: ClassificationRunManifest): Promise<SuppliedHistoryRequests['groupEvidence']> {
+  const { groups } = m.inputs;
+  return groups === null ? undefined : { evidence: await read(store, groups.evidence, 'group evidence'), output: (await read(store, groups.output, 'group adapter output')) };
+}
+
+/** The history and the requests a stored classification names, as they were supplied. */
+export async function suppliedHistoryOf(store: ArtifactStore, m: ClassificationRunManifest, snapshot: Snapshot, evaluator: Evaluator): Promise<SuppliedHistoryRequests> {
+  if (m.inputs.scope !== 'history') return fail('invalid-request', 'the classification is not one of a history');
   const { suppliedHistory, historyVerification, historyBuild } = m.inputs;
-  const r = await exposeHistoryClassification(claim, {
+  return {
     store,
     evaluator,
     snapshot,
@@ -49,9 +60,8 @@ async function verifiedAgain(p: ClassificationRequirement, m: ClassificationRunM
     profile: m.profile,
     requests: list(await read(store, m.inputs.requests, 'requests'), 'requests'),
     documents: list(await read(store, m.inputs.documents, 'documents'), 'documents'),
-    groupEvidence,
-  });
-  return r.ok ? { scope: 'history', exposed: r.value } : fail('not-classified', r.issues.join('; '));
+    groupEvidence: await groupsOf(store, m),
+  };
 }
 
 /** What a stored classification is when it is verified again now, and in what the stored one is not that. */

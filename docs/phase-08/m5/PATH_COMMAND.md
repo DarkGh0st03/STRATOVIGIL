@@ -1,0 +1,95 @@
+# One declared path of several steps
+
+**Status:** implemented (`src/domain/path-spec.ts`,
+`src/application/classify-path.ts`, `src/application/path-history.ts`; the
+check is in `src/application/verify-classification-run.ts`).
+
+```text
+stratovigil classify-path --workspace <dir> --run <ingest-run-id> --path <file>
+            [--group-fixture <dir> --group-config <file>]
+stratovigil verify --workspace <dir> --run <run-id>
+stratovigil report --workspace <dir> --run <run-id> --verification <verify-run-id> --format html --output <file>
+```
+
+The command says whether a path that somebody already wrote down holds in the
+model. It looks for no path, step or request, proposes none, and completes none
+that is missing. It performs nothing.
+
+## The file
+
+`path-spec/v0.1` is one JSON object. An unknown field is refused.
+
+| field | content |
+| --- | --- |
+| `historyId` | a name for the history |
+| `candidate` | the declared path, by the `CandidatePath` contract |
+| `start` | ARN of the user who acts first, with its long-term credentials |
+| `steps` | 1 to 16 steps, in order: `assume-role` with the role and the parameters of the call, or `operation` with a documented IAM operation, its target and its identifying parameters |
+| `requests` | one request for each step, with its declared key domains |
+
+The candidate and the steps say the same path twice. This is on purpose:
+neither is made from the other, and a difference between them leaves the path
+`UNKNOWN`. After a role is assumed, the request of the next step names the
+session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`.
+
+A principal is named by ARN and has to be one current identity of the
+evidence. An ARN of a deleted principal, or of none, is refused.
+
+## What happens
+
+1. The state after each declared operation is computed from the documented
+   catalog. It is hypothetical.
+2. The history over these states is stored and verified. If the verifier does
+   not obtain it again, nothing is published.
+3. Each request is classified on the state before its step, and the claim is
+   verified.
+4. The candidate is bound to the history and the requests, and the binding is
+   verified ([PATH_BINDING_MODEL.md](../m4d/PATH_BINDING_MODEL.md)).
+5. A `classify` run is published. Besides what every such run names it has the
+   candidate as an input, and the binding and its verification as outputs. Its
+   outcome is the one of the path.
+
+`verify` repeats steps 3 and 4 from the store, with the check of the history
+that they rest on. The check `path` fails when the candidate, the binding, its
+verification or the outcome is not the one obtained now. A run that names only
+a part of these objects is refused.
+
+## Outcomes
+
+| outcome | when |
+| --- | --- |
+| `VALIDATED` | the path is bound and every request is granted at its step |
+| `REJECTED` | the path is bound, and a step is denied or violates a constraint that its session carries. The one candidate is refuted, not every way to the same goal |
+| `CONDITIONAL` | the path is bound and one step depends on one key of its context |
+| `UNKNOWN` | the path is not bound, or something about a step is not established |
+
+The summary lists the differences that leave a path unbound. The report shows
+them under what is missing. They name a part of the path, such as
+`RoleSessionName`, and never its value.
+
+`UNKNOWN` is a completed command and ends with 0. `authorization` is always
+`not-established`.
+
+## What is refused
+
+| code | reason |
+| --- | --- |
+| `malformed-path` | the file does not follow the contract |
+| `unknown-principal` | an ARN does not name one current identity |
+| `unsupported-operation` | the catalog has no documented effect for the operation |
+| `parameters` | the parameters are not exactly the identifying ones, in their documented form |
+| `written-document` | the operation writes a policy document. Its text cannot be compared with the candidate, so the path could not be bound |
+
+## Limits
+
+- The requests of IAM operations have no entry in the policy-source registry
+  yet. A path with such a step can be bound and verified, and stays `UNKNOWN`
+  with the reason `no-registry-entry`.
+- A path that begins with a user needs the group evidence for that user. Without
+  it the first step is `UNKNOWN`.
+- The states of the history use one maximum age: the shortest one that the
+  configuration of the ingest run allows for any class of evidence.
+- The history and its verification are stored before the run is published. When
+  a later part is refused they stay in the workspace, and no run names them.
+- The tests are synthetic and written with the code. They are not an
+  independent evaluation.

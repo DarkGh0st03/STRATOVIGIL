@@ -165,6 +165,8 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 
 - [ANALYSIS_RUN_MODEL.md](phase-08/m5/ANALYSIS_RUN_MODEL.md): classifications
   as published runs, what `verify` checks of them, and the exit codes.
+- [PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md): the command for one declared
+  path of several steps, its file, and what it refuses.
 - [RESULT_VIEW_MODEL.md](phase-08/m5/RESULT_VIEW_MODEL.md): what a reader is
   shown of a run, when a verification record counts, and what is left out.
 - [REPORT_FORMATS.md](phase-08/m5/REPORT_FORMATS.md): the JSON, text and

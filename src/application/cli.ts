@@ -16,6 +16,7 @@ import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION } from '../foundation/in
 import { accessReview } from './access-review.js';
 import type { ClassificationInputOptions } from './classification-inputs.js';
 import { classify } from './classify.js';
+import { classifyPath } from './classify-path.js';
 import { GROUP_BUNDLE_FILE } from './group-input.js';
 import { BUNDLE_FILE, ingest, type IngestOptions, type IngestOutcome } from './ingest.js';
 import { inspect } from './inspect.js';
@@ -82,6 +83,11 @@ const USAGE = [
   '              far as it was independently verified. Not an authorization; looks',
   '              for no request; writes nothing. `claim` prints the unverified claim',
   '              for `verify-classification`; `run` publishes a run for `verify`.',
+  '  classify-path --workspace <dir> --run <ingest-run-id> --path <file>',
+  '           [--group-fixture <dir> --group-config <file>]',
+  '              classification of one declared path of several steps: the file has',
+  '              the candidate, every step and the request of each. Looks for no',
+  '              path and completes none; publishes a run for `verify`.',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file>',
   '           --classification <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>]',
@@ -168,6 +174,8 @@ function classificationInputs({ flags, workspace }: Located): ClassificationInpu
     groups: fixture === undefined || config === undefined ? null : { fixture, config },
   };
 }
+
+const groupFiles = (groups: ClassificationInputOptions['groups']): Operation['files'] => ({ 'group-config': groups?.config ?? null, 'group-bundle': groups === null ? null : path.join(groups.fixture, GROUP_BUNDLE_FILE) });
 
 function report(outcome: CommandOutcome | IngestOutcome, io: CliIo): number {
   switch (outcome.kind) {
@@ -259,7 +267,15 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     if (at === null || inputs === null || (output !== 'summary' && output !== 'claim' && output !== 'run')) return unsupported(args, io);
     if (output !== 'run') return at.flags.has('--into') ? unsupported(args, io) : report(await classify({ ...inputs, output }), io);
     const { workspace, request, domains, groups } = inputs;
-    return report(await run({ command, workspace, run: inputs.run, files: { request, domains, 'group-config': groups?.config ?? null, 'group-bundle': groups === null ? null : path.join(groups.fixture, GROUP_BUNDLE_FILE) } }, () => classify({ ...inputs, output })), io);
+    return report(await run({ command, workspace, run: inputs.run, files: { request, domains, ...groupFiles(groups) } }, () => classify({ ...inputs, output })), io);
+  }
+  if (command === 'classify-path') {
+    const at = parseLocated(rest, 'write', ['--run', '--path', '--group-fixture', '--group-config'], ['--run', '--path']);
+    const inputs = at === null ? null : classificationInputs(at);
+    if (at === null || inputs === null) return unsupported(args, io);
+    const { workspace, groups } = inputs;
+    const options = { workspace, run: inputs.run, path: at.flags.get('--path') ?? '', groups };
+    return report(await run({ command, workspace, run: options.run, files: { path: options.path, ...groupFiles(groups) } }, () => classifyPath(options)), io);
   }
   if (command === 'verify-classification') {
     const at = parseLocated(rest, 'read', [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);

@@ -93,8 +93,10 @@ declared assumptions. A session name is part of an ARN.
   ingest run with its full integrity check.
 - Without a verification that counts, every section is what the run says of
   itself.
-- A path of several steps is not a run yet and has no view of its own. The
-  history it is bound to has one, when its classification was published.
+- A declared path of several steps is shown with the kind `declared-path`, over
+  the view of its history. Each difference that leaves it unbound is an entry
+  of `uncertainty` with the stage `path`; it names a part of the path and not
+  its value.
 - A `CONDITIONAL` history names no key. The summary of `verify` does, and the
   report says that a history has no statement about it.
 - Sizes are bounded, and a view over the bound is refused.

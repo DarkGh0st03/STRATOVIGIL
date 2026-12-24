@@ -13,6 +13,7 @@
  */
 import {
   ANALYSIS_RUN_SCHEMA,
+  CandidatePath,
   ClassificationRunManifest,
   ClassificationVerification,
   DeclaredKeyDomain,
@@ -22,6 +23,8 @@ import {
   HistoryVerificationRecord,
   IngestConfig,
   PATH_LIMITS,
+  PathBinding,
+  PathBindingVerification,
   PathCertificate,
   PathResult,
   PositionRequest,
@@ -36,6 +39,7 @@ import {
   SuppliedHistoryManifest,
   TransitionHistoryRecord,
   TransitionRecord,
+  UNCERTAINTY_LIMITS,
   UncertaintyReport,
   ValidateConfiguration,
   exposedLabelOf,
@@ -58,7 +62,7 @@ import {
 import { canonicalBytes, canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore } from '../ports/index.js';
 import { CATALOG_VERSION, DOC_SOURCES, REGISTRY, REGISTRY_VERSION, familyById, type Citation } from '../transitions/index.js';
-import { CLASSIFICATION_EVALUATION_DEADLINE_MS, readAnalysisRun } from './analysis-run.js';
+import { CLASSIFICATION_EVALUATION_DEADLINE_MS, classifyOutputs, readAnalysisRun } from './analysis-run.js';
 import { buildIdentity, classificationBuildIdentity } from './build-info.js';
 import { bindClassificationRecord } from './classification-record-binding.js';
 import { conditionalStatement } from './conditional-statement.js';
@@ -446,9 +450,9 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
   const { store } = p;
   const manifest = await readAnalysisRun(store, p.run, 'classify');
   const { semantic } = manifest;
-  const [output] = semantic.outputs;
-  if (semantic.outputs.length !== 1 || output?.role !== 'classification') return fail('input-error', 'classify-run', { code: 'no-classification', message: 'the run does not name one classification' });
-  const m = await object(store, output.ref, ClassificationRunManifest, 'classification');
+  const { classification: output, path } = classifyOutputs(semantic);
+  const m = await object(store, output, ClassificationRunManifest, 'classification');
+  const declared = path === null ? null : { candidate: await object(store, path.candidate, CandidatePath, 'candidate'), binding: await object(store, path.binding, PathBinding, 'path-binding'), verification: await object(store, path.verification, PathBindingVerification, 'path-verification') };
   const ingest = await ingestOf(store, manifest.provenance, semantic.dependsOn.find((d) => d.role === 'ingest-run')?.semanticDigest, m.inputs.snapshot);
   const build = p.build ?? (await classificationBuildIdentity());
 
@@ -458,7 +462,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
   if (p.verification !== null) {
     const v = await readAnalysisRun(store, p.verification, 'verify-classification');
     const [own] = v.semantic.outputs;
-    const question = { manifest, classificationRef: output.ref, classification: m, ingestSemanticConfigDigest: ingest.manifest.semantic.semanticConfigDigest, verifyManifest: v, build, claimed: { engineStatus: at.engineStatus, positions: at.list.map((x) => ({ stepId: x.stepId, engineStatus: x.classification?.engineStatus ?? null })) }, verification: at.verification };
+    const question = { manifest, classificationRef: output, classification: m, claimed: { engineStatus: at.engineStatus, positions: at.list.map((x) => ({ stepId: x.stepId, engineStatus: x.classification?.engineStatus ?? null })) }, verification: at.verification, outcome: declared === null ? m.outcome : declared.binding.bound ? declared.verification.outcome : 'UNKNOWN', ingestSemanticConfigDigest: ingest.manifest.semantic.semanticConfigDigest, verifyManifest: v, build };
     binding = { ...(v.semantic.outputs.length !== 1 || own?.role !== 'classification-check' ? NO_RECORD : bindClassificationRecord(question, await readJson(store, own.ref, 'classification-check'))), named: true };
   }
   const status: VerificationStatus = binding.state === 'bound' ? binding.record.verificationStatus : 'PENDING';
@@ -468,15 +472,18 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
   const { evidence, missing, omitted } = evidenceCoverage(ingest.snapshot);
   const specs = at.list.flatMap((x) => x.spec ?? []);
   const outcome = binding.state === 'bound' ? binding.record.outcome : 'UNKNOWN';
+  // Between the candidate and its history: the subject names a part of the path and never a value.
+  const differences = (declared?.binding.issues ?? []).map((i): ViewUncertainty => ({ class: 'input-mismatch', code: `path-${i.code}`, stage: 'path', stepId: i.stepId, bearing: 'blocks', subject: i.subject, source: 'the candidate, the history and its requests' }));
   // The statement is made from the stored verification, which the bound record says is the one obtained again.
   const [only] = at.list;
   const conditional =
     verified && outcome === 'CONDITIONAL' && inputs.scope === 'request' && only !== undefined && only.classification !== null
       ? conditionalStatement({ outcome, dependsOn: at.verification.dependsOn, classification: only.classification, verification: at.verification as ClassificationVerification })
       : null;
+  const kind = declared === null ? inputs.scope : 'declared-path';
   return finished({
     schema: RESULT_VIEW_SCHEMA,
-    subject: subjectOf(inputs.scope, at.ids, specs.flatMap((s) => [s.principalArn, s.resourceArn]), [], ingest),
+    subject: subjectOf(kind, [...(declared === null ? [] : [{ role: 'candidate' as const, id: declared.candidate.candidateId }]), ...at.ids], specs.flatMap((s) => [s.principalArn, s.resourceArn]), [], ingest),
     outcome: {
       engineLabel: at.engineStatus,
       verificationStatus: status,
@@ -490,11 +497,11 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
       refutation: null,
     },
     scope: {
-      statement: inputs.scope === 'request' ? RESULT_VIEW_TEXTS.requestScope : RESULT_VIEW_TEXTS.historyScope,
-      limitations: [...(inputs.scope === 'history' ? [RESULT_VIEW_TEXTS.hypotheticalSteps] : []), RESULT_VIEW_TEXTS.suppliedOnly, RESULT_VIEW_TEXTS.authorizationOnly, RESULT_VIEW_TEXTS.modelVersion],
+      statement: { request: RESULT_VIEW_TEXTS.requestScope, history: RESULT_VIEW_TEXTS.historyScope, 'declared-path': RESULT_VIEW_TEXTS.declaredPathScope }[kind],
+      limitations: [...(kind === 'declared-path' && outcome === 'REJECTED' ? [RESULT_VIEW_TEXTS.refutationScope] : []), ...(inputs.scope === 'history' ? [RESULT_VIEW_TEXTS.hypotheticalSteps] : []), RESULT_VIEW_TEXTS.suppliedOnly, RESULT_VIEW_TEXTS.authorizationOnly, RESULT_VIEW_TEXTS.modelVersion],
       authorization: 'not-established',
     },
-    assumptions: assumptionsOf(at.list.flatMap(({ stepId, classification }) => (classification?.assumptions ?? []).map((a) => [a.assumptionId, stepId === null ? a.subject : `${stepId}: ${a.subject}`] as const)), new Map(), null, ingest),
+    assumptions: assumptionsOf(at.list.flatMap(({ stepId, classification }) => (classification?.assumptions ?? []).map((a) => [a.assumptionId, stepId === null ? a.subject : `${stepId}: ${a.subject}`] as const)), new Map(declared?.candidate.assumptions.map((a) => [a.assumptionId, a.statement])), null, ingest),
     configuration: configurationOf(
       { digest: semantic.semanticConfigDigest, profile: semantic.profile, domains: domainsOf(at.list), budgets: [{ name: 'evaluationDeadlineMs', value: CLASSIFICATION_EVALUATION_DEADLINE_MS, default: null }, at.maxCells] },
       ingest,
@@ -502,7 +509,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
     transitions: at.list.map(({ stepId, spec, transition }, i) => ({ step: i + 1, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: [], ...transition, outcome: verified ? transition.outcome : null })),
     rules: { decisive, registry: registryOf(specs.map((s) => s.action)), catalog: [] },
     coverage: { evidence, missing, policySources: at.list.flatMap(({ stepId, classification }) => (classification?.coverage ?? []).map((c) => ({ stepId, ...c }))) },
-    uncertainty: report.entries.map(shown),
+    uncertainty: [...differences, ...report.entries.map(shown)].slice(0, UNCERTAINTY_LIMITS.maxEntries),
     conditional,
     provenance: {
       runId: p.run,
@@ -515,7 +522,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
       versions: semantic.versions,
       build,
     },
-    omitted: { evidence: omitted, rules: withheld, uncertainty: report.total - report.entries.length },
+    omitted: { evidence: omitted, rules: withheld, uncertainty: report.total + differences.length - Math.min(UNCERTAINTY_LIMITS.maxEntries, differences.length + report.entries.length) },
   });
 }
 

@@ -2,9 +2,8 @@
 
 **Status:** implemented (`src/domain/analysis-run.ts`,
 `src/application/analysis-run.ts`, `src/application/verify-classification-run.ts`,
-`src/application/verify-run.ts`). For one supplied request. The code verifies
-the classification of a history in the same way, but no command publishes one
-yet.
+`src/application/verify-run.ts`). For one supplied request, and for one
+declared path of several steps ([PATH_COMMAND.md](PATH_COMMAND.md)).
 
 ```text
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> --output run
@@ -18,11 +17,11 @@ does not repeat what an output says.
 
 | part | content |
 | --- | --- |
-| `semantic.inputs` | by role and digest: the snapshot, the request, the declared domains; for a user's request the group evidence, the adapter output and the manifest that links them to their source |
+| `semantic.inputs` | by role and digest: the snapshot, the request, the declared domains; for a user's request the group evidence, the adapter output and the manifest that links them to their source; for a declared path the candidate, with its history and requests |
 | `semantic.dependsOn` | the runs it rests on, by semantic digest |
 | `semantic.configuration` | the complete configuration: the digest of the ingest configuration, the semantic profile with every limit, the evaluator deadline and the versions |
 | `semantic.profile` | the profile under which conditions were read, or `not-used` with a reason; never left out |
-| `semantic.outputs`, `outcome` | the classification, and the outcome it claims |
+| `semantic.outputs`, `outcome` | the classification, and the outcome it claims; for a declared path also its binding and the verification of the binding, and the outcome of the path |
 | `semanticDigest` | the digest of `semantic` alone: equal inputs, configuration and versions give an equal digest |
 | `execution`, `provenance` | times, platform and run ids, outside that digest |
 
@@ -44,6 +43,7 @@ classify run everything is read from the store and checked:
 | `group-evidence` | was the group evidence made from its own source and from this ingest run? |
 | `classification` | does the independent verifier obtain the claim, over the stored inputs, now? |
 | `verification-record`, `uncertainty-report`, `outcome` | are the stored ones those obtained now? |
+| `path` | is the declared path bound to its history as the run says, and does it have the outcome that the run says? Passes when there is none |
 
 One failed check makes the status `FAILED`; otherwise one inconclusive check
 makes it `INCONCLUSIVE`. Only `VERIFIED` exposes an outcome other than
@@ -57,7 +57,7 @@ other versions than this build has, is refused with `other-build`,
 so it is not called `FAILED`, and no run is published. Classify the request
 again with the present build.
 
-The result is published as a run of its own, with a `classification-check/v0.1`
+The result is published as a run of its own, with a `classification-check/v0.2`
 record. That record is a claim as well: whoever can write the workspace can
 write one. It shows integrity and context, not who made it.
 

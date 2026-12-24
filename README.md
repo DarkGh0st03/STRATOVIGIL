@@ -105,6 +105,8 @@ stratovigil explain --workspace <dir> --run <validate-run-id or classify-run-id>
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]
             [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]
+stratovigil classify-path --workspace <dir> --run <ingest-run-id> --path <file>
+            [--group-fixture <dir> --group-config <file>]
 stratovigil verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>
             [--domains <file>] [--group-fixture <dir> --group-config <file>]
 ```
@@ -113,6 +115,10 @@ In place of `--workspace`, a command after `ingest` takes `--base <dir>`, up to 
 times, for workspaces that it only reads. One that publishes then takes `--into
 <dir>` for what it writes. See
 [STORE_LAYERS.md](docs/phase-08/m6/STORE_LAYERS.md).
+
+`classify-path` takes one declared path of several steps, with every step and
+every request written by its caller. It looks for no path and completes none.
+See [PATH_COMMAND.md](docs/phase-08/m5/PATH_COMMAND.md).
 
 After `npm run build`, run them as `node dist/application/main.js <command>`.
 Two demonstrations use the bundled fixtures: `npm run demo:ingest` and
