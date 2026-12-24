@@ -1,10 +1,8 @@
 # Module `domain`
 
-**Status (M1a):** implemented: strict Zod schemas (zod 4.6.7) for the fixture bundle, SourceObservation, EvidenceAssertion, PolicySlot, ListingCoverage, CoverageEntry, Snapshot, SnapshotManifest, GraphModel, CandidatePath, RunManifest and IngestConfig; input bounds (`input-bounds.ts`). M2b adds the versioned evaluation contracts (`evaluation.ts`, contract 0.1.0): request specification, request facts, request context with D/A/V/U classification and justification, policy entries and source coverage, resolved request, evaluator call, evaluator observation (raw decision, attributions, validation issues, operational errors), obligation records and the evidence-aware request conclusion with provenance. PathState, PathResult and VerificationRecord come in later milestones. See `docs/phase-08/m1/INFORMATION_MODEL.md`.
+**Contents:** from M1, strict Zod schemas (zod 4.6.7) for the fixture bundle, SourceObservation, EvidenceAssertion, PolicySlot, ListingCoverage, CoverageEntry, Snapshot, SnapshotManifest, GraphModel, CandidatePath, RunManifest and IngestConfig; input bounds (`input-bounds.ts`). M2b adds the versioned evaluation contracts (`evaluation.ts`, contract 0.1.0): request specification, request facts, request context with D/A/V/U classification and justification, policy entries and source coverage, resolved request, evaluator call, evaluator observation (raw decision, attributions, validation issues, operational errors), obligation records and the evidence-aware request conclusion with provenance. Path contracts, results and verification records are in `path.ts` and `path-spec.ts` (M3); classifications, runs, views and reports in the files with those names (M4 to M6); the contracts of the benchmark in `benchmark-*.ts`, `label-set.ts` and `score-report.ts` (M7b). See `docs/phase-08/m1/INFORMATION_MODEL.md`.
 
 **Responsibility:** Typed information model of architecture 5.2: SourceObservation, EvidenceAssertion, PolicySlot/CoverageEntry, SnapshotManifest, CandidatePath, PathState, EvaluationRecord, PathResult, RunManifest, VerificationRecord. Pure types and schemas, no I/O.
-
-**Planned in:** M1 onward.
 
 Allowed internal dependencies are declared in `tools/architecture/module-rules.mjs` and enforced by `npm run check:boundaries`. See `docs/phase-08/m0/MODULES.md`.
 

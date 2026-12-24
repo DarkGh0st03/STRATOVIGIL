@@ -25,9 +25,8 @@ does not repeat what an output says.
 | `semanticDigest` | the digest of `semantic` alone: equal inputs, configuration and versions give an equal digest |
 | `execution`, `provenance` | times, platform and run ids, outside that digest |
 
-`execution.declaredConfinement` is null in this version. It is a place for
-what the process was told about its confinement, and it would not show that a
-confinement held.
+`execution.declaredConfinement` holds what the process was told about its
+confinement, or null. It does not show that a confinement held.
 
 Runs of earlier schemas stay readable under their own.
 

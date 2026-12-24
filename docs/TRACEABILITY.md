@@ -111,6 +111,10 @@ separate commit after it.
 | `evidence/be34e98e592b76ea3590ad97e2acccbdd572949b/` | final source commit of the confined profile over a read-only base | evidence of that change |
 | `evidence/fc3353d6e50a70b54c46686f63fda162096ef4a7/` | final source commit of the refusal of states that cannot occur, and of tests of runs and their view | evidence of that change |
 | `evidence/dab820c2cac2115e18feb8e1354c1802d4e90714/` | final source commit of the benchmark run from a fixed protocol, its gate without labels and its score kept apart | evidence of that change |
+| `evidence/87041742abb1fd1426c6db5a048480c13349a61c/` | final source commit of the rule that no outcome depends on a value of another form | evidence of that change |
+| `evidence/a870cb9bca7f6e88ba1cefae43d15e8e9848a397/` | final source commit of the score in the confined profile, of the proof over the whole history of the ledger, and of a handed-on source identity in the baseline | evidence of that change; the runs on a real engine are outside it |
+| `evidence/72b882b0f2b1344edf9d90fc6e6f70645e06007d/` | final source commit of the notices about a declared source identity in a scenario | evidence of that change |
+| `evidence/c6d6d2566d6387d12f413d35e5369302c37b5272/` | final source commit of the refusal of a request that says one thing in two ways | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

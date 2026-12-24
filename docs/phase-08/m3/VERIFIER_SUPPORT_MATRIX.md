@@ -1,6 +1,6 @@
 # M3 seed verifier: support matrix and limitations
 
-Verifier version `0.1.0` (`src/verification`), path contracts `0.1.0`.
+Verifier version `0.1.3` (`src/verification`), path contracts `0.1.0`.
 The verifier checks one validate run of the M3 fragment: one candidate,
 one `sts:AssumeRole` transition with a fixed concrete request, from a
 declared and synthetically evidenced initial role session. It answers

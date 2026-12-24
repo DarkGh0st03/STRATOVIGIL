@@ -69,7 +69,10 @@ from an AWS account.
 | 65 | an input was refused; standard error or the JSON says which |
 | 70 | internal failure |
 | 74 | the workspace cannot be read or written, or has no such run |
-| 76 | `verify-classification` completed, and the claim did not pass |
+| 76 | `verify` or `verify-classification` completed, and the claim did not pass |
+
+The program for the confined profile adds 69 and 75, for a run that did not start
+or was stopped ([CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md)).
 
 `(provisional)` or `PENDING` in a report means that no verification was named,
 or that it was made by another build: run `verify` again.

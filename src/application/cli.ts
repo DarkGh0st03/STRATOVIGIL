@@ -126,8 +126,10 @@ const USAGE = [
   'refused; 70 internal failure; 74 store failure; 76 a verification completed',
   'with status FAILED. No exit code says anything about risk.',
   '',
-  'The command `score` of the benchmark is not implemented yet;',
-  'see docs/README.md for the current scope.',
+  'Three programs are apart, each a main.js in a directory of dist/application',
+  'with its own --help: `confinement` runs a command in the confined profile,',
+  '`benchmark` runs the benchmark, `scoring` scores it.',
+  'See docs/README.md for the current scope.',
 ];
 
 const INGEST_FLAGS = new Set(['--fixture', '--config', '--workspace', '--candidates']);

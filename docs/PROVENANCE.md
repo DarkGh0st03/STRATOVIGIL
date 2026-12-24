@@ -1,19 +1,18 @@
 # Provenance of this repository
 
-This repository is the public edition of STRATOVIGIL. Development takes place
-in a separate, private repository, which remains the authoritative source.
-Material reaches this repository only after review, as a new commit with its
-own history: the development history, the review records and the planning
-documents of the private repository are not published.
+The code of the product is developed in this repository. Part of the earlier
+development took place in a separate, private repository and came here as new
+commits with a history of their own. That earlier history, the review records
+and the planning documents are not published.
 
 ## What this means for the documents
 
-- The technical documents under [docs/phase-08/](phase-08/) are published
-  copies. Statements that cited unpublished records (review reports, run logs,
-  planning documents, development commits) were shortened or marked "not
-  published"; the technical content is unchanged.
-- Results stated in those documents were obtained in the development history
-  and are **not** evidence for this repository. The only public evidence is
+- Some of the technical documents under [docs/phase-08/](phase-08/) are
+  published copies of earlier ones. In them, statements that cited unpublished
+  records (review reports, run logs, planning documents, development commits)
+  were shortened or marked "not published"; the technical content is unchanged.
+- Results stated in those copies were obtained in the earlier history and
+  are **not** evidence for this repository. The only public evidence is
   what [TRACEABILITY.md](TRACEABILITY.md) describes, and the public matrix
   starts with every requirement at `NOT_RUN`.
 - Every result can be re-run here: the commands are listed in
@@ -26,7 +25,8 @@ them to name rules and cases. They are labels, not links to published records.
 
 | Label | Meaning |
 | --- | --- |
-| `M0` … `M8`, `M2a`, `M2b`, `M4a` | Milestones of the project roadmap. `M4a` in this repository is the evidence-state foundation (its first increment), not the whole milestone. |
+| `M0` … `M8` | Milestones of the project roadmap: M0 foundation, M1 evidence and ingestion, M2 evaluator, M3 one step and its verifier, M4 requests, histories and paths, M5 reports, M6 confined profile, M7 experiment and benchmark, M8 release. A label says where something was introduced, not that the milestone is complete. |
+| `M2a`, `M2b`, `M4a` … `M4d`, `M7a` … `M7c` | Parts of a milestone. M4a evidence states and histories, M4b condition fragments, M4c classification of requests, M4d declared paths; M7a replay harness, M7b benchmark harness, M7c import from another tool, which is not here. |
 | `M0-R1`, `M1-R1`, `M1-R1.1`, `M2b-R1`, `M3-R1`, `IAM-G-R1`, `M4A-S-R1`, `O-R1`, `R-1`, `R-2`, … | Review rounds: a correction made after review of the named milestone, with its regression tests. `O-R` and `R-` are rounds of the M3 final review and of the pre-M4 review. |
 | `P1` … `P8` | Acceptance obligations of the evaluator integration (input decoding, policy grammar, request context, coverage and related properties), checked by the tests that cite them. |
 | `MC1` … `MC8b` | Rules of the semantic engine: MC1 classification and deny/allow completeness, MC2–MC3 state and scope, MC4 independent verifier, MC5 supported fragment, MC6 policy slots and listing completeness, MC7 evidence relevance, MC8a exposed label and verification status, MC8b separate scoring. |

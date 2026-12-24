@@ -8,9 +8,7 @@ Thank you for your interest in STRATOVIGIL.
   Use synthetic data only; never paste real credentials, account identifiers
   or configuration exported from a real AWS account.
 - **Security reports:** privately, as described in [SECURITY.md](SECURITY.md).
-- **Pull requests:** not accepted at this stage. Development happens in the
-  maintainers' own repository and reaches this repository after review, so an
-  external pull request cannot be merged here. If you have a fix, please
+- **Pull requests:** not accepted at this stage. If you have a fix, please
   describe it in an issue instead.
 
 ## Reproducing results
@@ -22,6 +20,10 @@ Use the pinned toolchain: Node.js 26.14.0 (`.nvmrc`) and npm 11.21.3
 npm ci --ignore-scripts
 npm run verify
 ```
+
+The clone needs the whole history, because the traceability test looks for the
+commits that the evidence names. In a shallow clone run `git fetch --unshallow`
+first.
 
 `npm run check:toolchain` reports a mismatch. Results produced with another
 toolchain are diagnostic only (see [docs/TRACEABILITY.md](docs/TRACEABILITY.md)).

@@ -48,7 +48,10 @@ another build: run `verify` again.
 ## The same again
 
 The same input, configuration and build give an equal report except for the
-three run ids, which depend on the times of the runs. Of one run the report is
+three run ids, which depend on the times of the runs. This holds for `validate`.
+With group evidence or a declared path, a second ingest of the same evidence
+also changes the digests in the provenance and the digest of the run. Compare
+such reports without their provenance: everything else is equal. Of one run the report is
 equal byte for byte. A copy of the workspace is enough to run `verify`,
 `report` and `explain` elsewhere, without a network.
 

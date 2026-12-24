@@ -8,6 +8,10 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 
 - [GETTING_STARTED.md](GETTING_STARTED.md): installation, a demonstration of
   every outcome and the exit codes.
+- [ARCHITECTURE.md](ARCHITECTURE.md): the parts of the product, what each may
+  use, and how evidence becomes a verified outcome.
+- [THREAT_MODEL.md](THREAT_MODEL.md): what is protected, against whom, with
+  which control, and what is left.
 - [LIMITATIONS.md](LIMITATIONS.md): the known limitations of this pre-release.
 - [TRACEABILITY.md](TRACEABILITY.md): public requirements, traceability matrix,
   evidence contracts and what they establish.
@@ -133,6 +137,9 @@ these. `validate`, for one candidate of one step, does not use them.
   what the conditions of a statement leave open, missing information, the
   context a verified environment declares and its post-states, and the binding
   of results to environment and profile.
+
+## Requests and histories (M4c)
+
 - [STORED_HISTORY_MODEL.md](phase-08/m4c/STORED_HISTORY_MODEL.md): stored
   supplied histories, bound to their context, with the record of their
   independent verification.
@@ -159,6 +166,9 @@ these. `validate`, for one candidate of one step, does not use them.
   what a reader is told of an outcome that depends on one key of the context.
 - [CLASSIFICATION_COMMANDS.md](phase-08/m4c/CLASSIFICATION_COMMANDS.md):
   the commands `classify` and `verify-classification`.
+
+## Declared paths (M4d)
+
 - [PATH_BINDING_MODEL.md](phase-08/m4d/PATH_BINDING_MODEL.md):
   when a declared path of several steps is the path of a supplied history and
   of its requests, and what outcome it then has.
@@ -183,17 +193,20 @@ these. `validate`, for one candidate of one step, does not use them.
   internet exposure that another tool reported: its file, its command, how a
   report repeats it, and why no outcome depends on it.
 
-## Separate inputs and outputs (M6)
+## Confined profile and separate inputs and outputs (M6)
 
 - [STORE_LAYERS.md](phase-08/m6/STORE_LAYERS.md): workspaces that a command
   only reads, the one that it writes, and the records of its start and its end.
+- [CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md): how a command runs in
+  a container without network, credentials or a writable input directory, what
+  stops a run before it starts, and what the profile does not guarantee.
 
 ## Experiment harness (M7a)
 
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of
   the unmodified Prowler App may be used, and what a valid run does not show.
 
-## Benchmark (M7b, first part)
+## Benchmark harness (M7b)
 
 - [ISOLATED_STEP_BASELINE.md](phase-08/m7b/ISOLATED_STEP_BASELINE.md): the
   baseline that asks each step of a path on its own, and what a comparison with
@@ -212,9 +225,3 @@ these. `validate`, for one candidate of one step, does not use them.
   when it is refused, and what the report says.
 - [BENCHMARK_REHEARSAL.md](phase-08/m7b/BENCHMARK_REHEARSAL.md): the whole order
   from closed archives to a score, tried on invented scenarios and random labels.
-
-## Confined profile (M6)
-
-- [CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md): how a command runs in
-  a container without network, credentials or a writable input directory, what
-  stops a run before it starts, and what the profile does not guarantee.

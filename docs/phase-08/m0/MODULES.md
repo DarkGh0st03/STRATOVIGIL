@@ -7,9 +7,9 @@ architecture change and needs review.
 
 ## Modules
 
-Each directory under `src/` is one module with a `README.md` stating its M0
-status. Only `foundation` and `application` contain code in M0; every other
-module is an explicit placeholder with no code, so no semantics are faked.
+Each directory under `src/` is one module with a `README.md` that says what
+it holds. In M0 only `foundation` and `application` had code; the others were
+placeholders and were filled by later milestones.
 
 | Module | May import | I/O built-ins / granted packages (M0-R2) | Purpose |
 | --- | --- | --- | --- |

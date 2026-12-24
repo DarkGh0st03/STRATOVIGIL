@@ -21,6 +21,9 @@ documents named here have the details; each of them ends with its own limits.
   `REJECTED` refutes one candidate, not every way to the same goal.
 - An outcome is as good as the evidence. A bundle that is false or that calls
   itself complete when it is not gives a false outcome.
+- Two ingests of the same evidence give the same conclusion, and not always the
+  same digests: compare two results without their provenance
+  ([READING_REPORTS.md](phase-08/m5/READING_REPORTS.md#the-same-again)).
 - Digests show that nothing changed. Nothing is signed, so they do not show who
   wrote it.
 

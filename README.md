@@ -111,7 +111,17 @@ stratovigil classify-path --workspace <dir> --run <ingest-run-id> --path <file>
             [--group-fixture <dir> --group-config <file>]
 stratovigil verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>
             [--domains <file>] [--group-fixture <dir> --group-config <file>]
+stratovigil baseline --workspace <dir> --run <ingest-run-id> --path <file> --output <new file>
+            [--group-fixture <dir> --group-config <file>]
+stratovigil seal --protocol <file> --results <dir> --output <new file>
+stratovigil gate --protocol <file> --scenarios <dir> --results <dir> --sealed <file> --output <new file>
 ```
+
+`baseline`, `seal` and `gate` belong to the benchmark harness
+([BENCHMARK_RUN.md](docs/phase-08/m7b/BENCHMARK_RUN.md)). Three programs are
+apart, each with its own `--help`: `dist/application/confinement/main.js` runs a
+command in the confined profile, `dist/application/benchmark/main.js` runs the
+benchmark, and `dist/application/scoring/main.js` scores it.
 
 In place of `--workspace`, a command after `ingest` takes `--base <dir>`, up to 8
 times, for workspaces that it only reads. One that publishes then takes `--into
@@ -150,12 +160,20 @@ npm run check:traceability     # public traceability matrix
 npm audit --audit-level=high
 ```
 
+`npm run verify` and `npm run check:traceability` need a clone with the whole
+history, because they look for the commits that the evidence names. In a shallow
+clone run `git fetch --unshallow` first.
+
 ## Documentation
 
 - [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): from the installation to a
   report, with synthetic data.
 - [docs/LIMITATIONS.md](docs/LIMITATIONS.md): what it does not do, and what an
   outcome does not say.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts of the product and
+  how evidence becomes a verified outcome.
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): what is protected, against
+  whom, and what is left.
 - [docs/README.md](docs/README.md): index of the technical documents.
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): public requirements, the
   traceability matrix and what its evidence does and does not establish.
