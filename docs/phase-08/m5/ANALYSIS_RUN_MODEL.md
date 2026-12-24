@@ -82,6 +82,13 @@ do not repeat an argument or the text of an exception.
 
 - The workspace is trusted for nothing but its own bytes. A digest does not
   authenticate a writer.
+- The semantic digest is stable over one ingest run. The same evidence ingested
+  a second time gives another one wherever group evidence or a declared path
+  takes part: the group evidence manifest and the origin of the states of a path
+  name the ingest run they rest on by its run id, which covers times, and both
+  are inputs of the classification. The outcome does not depend on it. To
+  compare two ingest runs, compare the results without the digests of their
+  provenance.
 - The build identity covers the compiled verification code, the lockfile and
   the evaluator's integrity. It does not cover the Node runtime.
 - `authorization` stays `not-established`: an outcome is about the supplied

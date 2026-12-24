@@ -106,7 +106,9 @@ separate commit after it.
 | `evidence/18ab09c2ab0d07e0a900f081ad5e15b35a41f288/` | final source commit of the runs of a classification and of the view of a stored run | evidence of that change |
 | `evidence/fcee7a6515e2fbd108e1cdfe2080866c5f455c78/` | final source commit of two corrections of the verification and of the reports of a stored run | evidence of that change |
 | `evidence/03f346b0f99e9f3d40f7ff953e73728379c22884/` | final source commit of the comparison of what a view shows, of the acceptance of the reports and of the layers of a store | evidence of that change |
-| `evidence/eb9577d96a517dc765cbf40e14140418ab561735/` | final source commit of the declared path of several steps and of the bounds of an environment | evidence of that change |
+| `evidence/7d8a815fc19bc77ccbc1f7a37bdd872a289f70a6/` | final source commit of the refusal of impossible context declarations, the demonstration with its guide, and the records of operations | evidence of that change |
+| `evidence/8f8c5874c34aa6242479f0ff004ef6940f8a5f33/` | final source commit of the baseline that asks each step of a path on its own, and of the metrics apart from labels | evidence of that change |
+| `evidence/be34e98e592b76ea3590ad97e2acccbdd572949b/` | final source commit of the confined profile over a read-only base | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

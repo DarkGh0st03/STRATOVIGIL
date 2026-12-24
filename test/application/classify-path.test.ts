@@ -17,8 +17,9 @@ import { classificationCheckConfiguration } from '../../src/application/classifi
 import { resultView } from '../../src/application/result-view.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { ClassificationRunManifest, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
+import { ClassificationRunManifest, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, UNCERTAINTY_LIMITS, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
+import type { Evaluator } from '../../src/ports/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { BOUNDARY_ARN, M1_EVIDENCE, POLICY_ARN } from '../validation/operation-world.js';
 import { MEMBER } from '../validation/world.js';
@@ -257,8 +258,11 @@ describe('a declared operation in a path', () => {
     const r = printed(await classified(operations, pathSpec(A1, inA1('user/bob'), [...DETACH, second])));
     expect([r['bound'], r['outcome']]).toEqual([true, 'UNKNOWN']);
     const v = await verified(operations, r['runId']);
-    const [a, b] = (await viewed(operations, r['runId'], v['runId'])).transitions;
+    const view = await viewed(operations, r['runId'], v['runId']);
+    const [a, b] = view.transitions;
     expect(b?.stateBefore).toBe(a?.stateAfter);
+    // The history of both is established: what is missing is about their requests.
+    expect(view.uncertainty.map((u) => u.code)).not.toContain('history-not-established');
   });
 
   it('rests on the shortest age that the ingest run allows for any class', async () => {
@@ -410,6 +414,88 @@ describe('a run of a declared path that was altered', () => {
     });
     const v = await verified(at, id);
     expect([v['verificationStatus'], v['failed']]).toEqual(['FAILED', ['path']]);
+  });
+
+  it('is not confirmed when the verifier cannot conclude, at whatever call the evaluator stops', async () => {
+    let calls = 0;
+    const stopping = (after: number, times: number) => (deadlineMs: number): Evaluator => {
+      const inner = workerFactory(deadlineMs);
+      return {
+        evaluate: async (call) => {
+          calls += 1;
+          const run = await inner.evaluate(call);
+          return calls <= after || calls > after + times ? run : { ...run, observation: { kind: 'operational-error', code: 'timeout', message: 'stopped' } };
+        },
+        dispose: () => inner.dispose(),
+      };
+    };
+    const answer = async (after: number, times = Infinity): Promise<Json> => {
+      calls = 0;
+      return printed(await verifyRun({ workspace: at.workspace, run: honest, evaluatorFactory: stopping(after, times) }));
+    };
+    expect((await answer(Infinity))['verificationStatus']).toBe('VERIFIED');
+    const needed = calls;
+    // The history is verified once by itself and once more for the path.
+    expect(needed).toBeGreaterThan(3);
+    for (let after = 0; after < needed; after++) {
+      const v = await answer(after);
+      expect([after, v['verificationStatus'], v['outcome'], v['failed']]).toEqual([after, 'INCONCLUSIVE', 'UNKNOWN', []]);
+      expect(v['inconclusive']).toContain('path');
+    }
+    // One call that stops in the first verification of the history: the second one succeeds, and the path is still not confirmed.
+    const once = await answer(0, 1);
+    expect([once['verificationStatus'], once['outcome']]).toEqual(['INCONCLUSIVE', 'UNKNOWN']);
+    expect(once['inconclusive']).toContain('path');
+  });
+
+  it('is not shown with an outcome that its history does not have, whatever the records say', async () => {
+    const id = await altered(async (s, _other, put) => {
+      s.outcome = 'REJECTED';
+      swap(s, 'path-verification', await put('path-verification', (v) => { v['outcome'] = 'REJECTED'; }));
+    });
+    const { semanticDigest } = await inStore((store) => semanticOf(store, id));
+    const build = (await viewed(at, honest)).provenance.build;
+    const record = await altered(async (s, _other, put, store) => {
+      swap(s, 'classification-check', await put('classification-check', (v) => { Object.assign(v, { classifyRunSemantic: semanticDigest, outcome: 'REJECTED' }); }));
+      const configuration = await store.putCanonical(classificationCheckConfiguration(semanticDigest, build));
+      if (!configuration.ok) throw new Error(configuration.error.message);
+      const dependsOn = (s as unknown as { dependsOn: { role: string }[] }).dependsOn.map((d) => (d.role === 'classify-run' ? { ...d, semanticDigest } : d));
+      Object.assign(s, { configuration: configuration.value, semanticConfigDigest: configuration.value.sha256, dependsOn });
+    }, (await verified(at, honest))['runId'] as string);
+    expect((await viewed(at, id, record)).outcome).toMatchObject({ verificationStatus: 'PENDING', exposed: { label: 'UNKNOWN' }, notBound: ['malformed-record'] });
+  });
+
+  it('is not shown as verified by a record of another path verifier', async () => {
+    const record = await altered((s) => {
+      const versions = s['versions'] as { name: string; value: string }[];
+      expect(versions.map((v) => v.name)).toContain('path-binding-verifier');
+      s['versions'] = versions.map((v) => (v.name === 'path-binding-verifier' ? { ...v, value: '0.0.1' } : v));
+    }, (await verified(at, honest))['runId'] as string);
+    expect((await viewed(at, honest, record)).outcome).toMatchObject({ verificationStatus: 'PENDING', exposed: { label: 'UNKNOWN' }, notBound: ['other-components'] });
+    const without = await altered((s) => { s['versions'] = (s['versions'] as { name: string }[]).filter((v) => v.name !== 'path-binding-verifier'); }, (await verified(at, honest))['runId'] as string);
+    expect((await viewed(at, honest, without)).outcome.notBound).toEqual(['other-components']);
+  });
+
+  it('counts the uncertainties and the differences that a view leaves out', async () => {
+    const id = await altered(async (s, _other, put, store) => {
+      const manifest = await store.read(refOf(s, 'classification'));
+      if (!manifest.ok) throw new Error(manifest.error.message);
+      const report = await store.read((JSON.parse(new TextDecoder().decode(manifest.value)) as { uncertainty: CanonicalRef }).uncertainty);
+      if (!report.ok) throw new Error(report.error.message);
+      const entry = { class: 'unclassified', code: 'x', subject: '', source: '', stage: 'x', stepId: null, bearing: 'recorded' };
+      const long = await store.putCanonical({ ...(JSON.parse(new TextDecoder().decode(report.value)) as Json), entries: Array.from({ length: UNCERTAINTY_LIMITS.maxEntries }, () => entry), total: UNCERTAINTY_LIMITS.maxEntries + 7 });
+      if (!long.ok) throw new Error(long.error.message);
+      swap(s, 'classification', await put('classification', (c) => { c['uncertainty'] = long.value; }));
+    }, unbound);
+    const view = await viewed(at, id);
+    // One difference of the path takes the place of one entry.
+    expect([view.uncertainty.length, view.omitted.uncertainty]).toEqual([UNCERTAINTY_LIMITS.maxEntries, 8]);
+  });
+
+  it('is refused when it names something more', async () => {
+    const id = await altered((s) => { s.outputs = [...s.outputs, { role: 'zz-more', ref: refOf(s, 'classification') }]; });
+    const o = await verifyRun({ workspace: at.workspace, run: id, evaluatorFactory: workerFactory });
+    expect([o.kind, 'issues' in o ? (o.issues as { code: string }[])[0]?.code : null]).toEqual(['input-error', 'no-classification']);
   });
 
   it('is refused when it names a part of a path only', async () => {
