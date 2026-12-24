@@ -16,7 +16,7 @@ import { UncertaintyClass } from './uncertainty.js';
 export const BENCHMARK_PROTOCOL_SCHEMA = 'stratovigil.benchmark-protocol/v0.1';
 export const BENCHMARK_JOURNAL_SCHEMA = 'stratovigil.benchmark-journal/v0.1';
 export const SEALED_RUN_SCHEMA = 'stratovigil.sealed-run/v0.1';
-export const GATE_RECORD_SCHEMA = 'stratovigil.gate-record/v0.1';
+export const GATE_RECORD_SCHEMA = 'stratovigil.gate-record/v0.2';
 /** The file at the top of the results of a run, written last. */
 export const JOURNAL_FILE = 'journal.json';
 export const BENCHMARK_RUN_LIMITS = Object.freeze({
@@ -189,7 +189,7 @@ export const GateRecord = z
     semanticDigest: z.union([Sha256Hex, z.null()]),
     scenarios: z.array(GatedScenario).max(SCENARIO_LIMITS.maxScenarios),
     /** Every command that ran, every repetition. Outside the semantic digest. */
-    measurements: z.array(z.strictObject({ scenarioId: LocalId, repetition: z.number().int().min(1), command: BenchmarkCommand, path: z.union([z.string().min(1).max(1024), z.null()]), ending: z.string().min(1).max(64), wallMs: z.union([z.number().min(0), z.null()]), resources: z.union([ReportedResources, z.null()]), outputBytes: z.union([Count, z.null()]) })),
+    measurements: z.array(z.strictObject({ scenarioId: LocalId, repetition: z.number().int().min(1), command: BenchmarkCommand, path: z.union([z.string().min(1).max(1024), z.null()]), ending: z.string().min(1).max(64), exitCode: z.union([z.number().int(), z.null()]), wallMs: z.union([z.number().min(0), z.null()]), resources: z.union([ReportedResources, z.null()]), outputBytes: z.union([Count, z.null()]) })),
     /** Every environment the records name: more than one makes times not comparable. */
     environments: z.array(BenchmarkEnvironment).max(L.maxReasons),
   })

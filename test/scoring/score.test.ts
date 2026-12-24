@@ -121,7 +121,7 @@ describe('the report', () => {
 
   it('has every repetition of what the run took, and says when a value is missing', () => {
     const used = (userMicros: number, maxRssBytes: number): Changes => ({ source: 'reported by the process', userMicros, systemMicros: 500_000, maxRssBytes });
-    const of = (scenarioId: string, repetition: number, command: string, wallMs: number | null, resources: Changes | null, outputBytes: number | null): Changes => ({ scenarioId, repetition, command, path: command === 'ingest' ? null : 'p', ending: 'exited', wallMs, resources, outputBytes });
+    const of = (scenarioId: string, repetition: number, command: string, wallMs: number | null, resources: Changes | null, outputBytes: number | null): Changes => ({ scenarioId, repetition, command, path: command === 'ingest' ? null : 'p', ending: 'exited', exitCode: 0, wallMs, resources, outputBytes });
     const MiB = 2 ** 20;
     const measurements = [
       of('a', 1, 'ingest', 1000, used(500_000, 100 * MiB), 2048),
@@ -146,6 +146,19 @@ describe('the report', () => {
     expect(text).toContain('environment: a processor, 4 processors, 16.0 GiB, linux; engine 29 on an os, kernel 6, cgroup 2');
     expect(text).not.toContain('more than one environment');
     expect(renderScore(reportOf(development(documents({ gate: { measurements, environments: [environment, { ...environment, cpus: 8 }] } }))))).toContain('more than one environment');
+  });
+
+  it('says which command gave no result, and how it ended', () => {
+    const step = (scenarioId: string, command: string, over: Changes): Changes => ({ scenarioId, repetition: 2, command, path: 'p.json', ending: 'exited', exitCode: 0, wallMs: 1, resources: null, outputBytes: 1, ...over });
+    const measurements = [step('a', 'verify', { exitCode: 76 }), step('d', 'classify-path', {}), step('d', 'baseline', { exitCode: 70 }), step('d', 'ingest', { path: null, ending: 'time-limit', exitCode: null })];
+    const r = reportOf(development(documents({ gate: { measurements } })));
+    expect(r.scenarios.list.map((s) => s.stopped)).toEqual([[], [], [], [
+      { repetition: 2, command: 'baseline', path: 'p.json', ending: 'exited', exitCode: 70 },
+      { repetition: 2, command: 'ingest', path: null, ending: 'time-limit', exitCode: null },
+    ]]);
+    const text = renderScore(r);
+    expect(text).toContain('- d: not-evaluable, aborted\n  label: UNKNOWN\n  no result: baseline of p.json, repetition 2, exited with exit code 70\n  no result: ingest, repetition 2, time-limit\n');
+    expect(text.match(/no result: /gu)).toHaveLength(2);
   });
 
   it('repeats nothing of the labels beyond the label and its key', () => {
@@ -241,6 +254,7 @@ describe('the commands of the custodian', () => {
     expect(report.status).toBe('ANCHORED');
     expect(done.out).toBe(renderScore(report));
     expect(done.out).toContain(`before the run ${commit}`);
+    expect(done.out).toContain("also in the ledger's history, not read: README.md\n");
     // The file is new, or nothing is written.
     const again = await call(scoreArgs(f, output));
     expect([again.code, again.out]).toEqual([65, '']);

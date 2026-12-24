@@ -69,7 +69,9 @@ An anchor does not make labels independent.
 
 The report has the [metrics](BENCHMARK_METRICS.md), the scenarios in which the
 product and the baseline differ, and every scenario with its label and both
-outcomes. A scenario that is not evaluable has its reasons instead of outcomes.
+outcomes. A scenario that is not evaluable has its reasons instead of outcomes, and the
+commands that gave no result with the way each ended, so that a crash of one arm
+is not read as a time limit.
 If no scenario is counted, or every exposed or counted outcome of the product is
 `UNKNOWN`, the text says so first.
 

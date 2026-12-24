@@ -46,6 +46,12 @@ function mismatch({ protocol, sealed, gate, labels }: ScoreInputs, digests: Anch
   return null;
 }
 
+/** The exit codes of a command that left its result; the second is that of a verification that failed. */
+const WITH_RESULT = new Set<number | null>([0, 76]);
+/** The commands of a scenario that ran and gave no result. */
+const stoppedIn = (gate: GateRecord, scenarioId: string): ScoreReport['scenarios']['list'][number]['stopped'] =>
+  gate.measurements.flatMap((m) => (m.scenarioId !== scenarioId || (m.ending === 'exited' && WITH_RESULT.has(m.exitCode)) ? [] : [{ repetition: m.repetition, command: m.command, path: m.path, ending: m.ending, exitCode: m.exitCode }]));
+
 export function scoreOf(inputs: ScoreInputs): ScoreResult {
   const { protocol, sealed, gate, labels, anchor } = inputs;
   const development = labels.author === 'project-member';
@@ -73,6 +79,7 @@ export function scoreOf(inputs: ScoreInputs): ScoreResult {
       label: label?.label,
       dependsOn: label?.dependsOn,
       reasons: s.evaluable ? [] : s.reasons,
+      stopped: stoppedIn(gate, s.scenarioId),
       arms: s.evaluable ? s.arms : null,
     };
   });
@@ -94,7 +101,7 @@ export function scoreOf(inputs: ScoreInputs): ScoreResult {
       build: gate.build,
       metricsVersion: metrics.version,
       repetitions: protocol.repetitions,
-      anchor: anchor === null ? null : { ledger: anchor.ledger, preRunCommit: anchor.preRunCommit, postRunCommit: anchor.postRunCommit, remoteTip: anchor.remoteTip },
+      anchor: anchor === null ? null : { ledger: anchor.ledger, preRunCommit: anchor.preRunCommit, postRunCommit: anchor.postRunCommit, remoteTip: anchor.remoteTip, others: verified?.others ?? [] },
     },
     summary: { ...standing, opening: metrics.opening, ...metrics.scenarios },
     arms: { sv: { ...standing, ...metrics.arms.sv }, b1: { ...standing, ...metrics.arms.b1 } },

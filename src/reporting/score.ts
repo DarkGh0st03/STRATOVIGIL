@@ -65,9 +65,11 @@ function outcomeOf({ exposed, engine, dependsOn, unknown }: NonNullable<Listed['
   const why = [...(dependsOn === null ? [] : [`depends on ${dependsOn}`]), ...(unknown.length === 0 ? [] : [`because of ${unknown.join(', ')}`]), ...(engine === exposed ? [] : [`the engine claimed ${engine}`])];
   return `${exposed}${why.length === 0 ? '' : ` (${why.join('; ')})`}`;
 }
+const stopLine = ({ repetition, command, path, ending, exitCode }: Listed['stopped'][number]): string => `  no result: ${command}${path === null ? '' : ` of ${path}`}, repetition ${String(repetition)}, ${ending}${exitCode === null ? '' : ` with exit code ${String(exitCode)}`}`;
 const scenarioLines = (s: Listed): string[] => [
   `- ${s.scenarioId}: ${s.state}${s.reasons.length === 0 ? '' : `, ${s.reasons.join(', ')}`}`,
   `  label: ${s.label}${s.dependsOn === null ? '' : ` (depends on ${s.dependsOn})`}`,
+  ...s.stopped.map(stopLine),
   ...(s.arms === null ? [] : [`  product: ${outcomeOf(s.arms.sv)}`, `  baseline: ${outcomeOf(s.arms.b1)}`]),
 ];
 
@@ -115,7 +117,7 @@ export function renderScore(r: ScoreReport): string {
       `gate record: ${p.gateRecordDigest}`,
       `conclusions of the run: ${p.runSemanticDigest}`,
       `repetitions: ${String(p.repetitions)}; metrics: ${p.metricsVersion}`,
-      ...(p.anchor === null ? ['anchor: none'] : [`anchor: ${p.anchor.ledger}, before the run ${p.anchor.preRunCommit}, after it ${p.anchor.postRunCommit}, tip ${p.anchor.remoteTip}`]),
+      ...(p.anchor === null ? ['anchor: none'] : [`anchor: ${p.anchor.ledger}, before the run ${p.anchor.preRunCommit}, after it ${p.anchor.postRunCommit}, tip ${p.anchor.remoteTip}`, `also in the ledger's history, not read: ${list(p.anchor.others)}`]),
     ]),
   ]
     .map(visible)

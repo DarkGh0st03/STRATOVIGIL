@@ -27,7 +27,8 @@ needs nothing else of the labels. It and `post-run` write the two files. The cus
 ## The proof
 
 `tools/ledger/export-anchor.mjs` asks the remote for the tip of the branch and
-writes `anchor-proof/v0.1`: the raw git objects from that tip back to both files.
+writes `anchor-proof/v0.1`: the raw commits and trees from that tip back to the
+first commit of the repository, and both files.
 It writes no ids of objects. Whoever reads the proof computes them.
 
 `score` checks the proof without git and without a network:
@@ -38,16 +39,25 @@ It writes no ids of objects. Whoever reads the proof computes them.
    names it.
 4. The commit before the run does not have `post-run.json`.
 5. The tip is the commit after the run or descends from it.
-6. Both files are the same in the tip, and the first is the same in both commits.
+6. In the whole history, down to commits without a parent and on every merged
+   branch, `pre-run.json` is only in the commit before the run and in those that
+   descend from it, and `post-run.json` likewise. Wherever a file is, it is the
+   same. An entry that replaces another one is refused.
 7. All five digests are those of the documents that are presented.
 
 The first check that fails refuses the score with a code of its own, and there
-is no number. A proof has at most 1,024 objects of at most 256 KiB.
+is no number. The report names everything else that ever was at the top of the
+ledger: an earlier run in another directory shows there. Nothing of it is read.
+
+A proof has at most 1,024 objects of at most 256 KiB. Each commit needs
+two or three, so a ledger holds some hundred commits, and then another
+repository begins.
 
 ## What it does not show
 
 - When the run was made. The times in commits are what their author wrote.
-- That there was no other run. A run that nobody recorded leaves no trace.
+- That there was no other run. A run that nobody recorded leaves no trace. Nor
+  does one that was recorded in a history that the remote no longer has.
 - That the custodian is honest. The tip is the one the custodian says to have
   read from the remote.
 - More than SHA-1 can. The ids of git objects are SHA-1, so the order of the

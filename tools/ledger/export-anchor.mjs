@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Writes the anchor proof of a benchmark (M7b): the raw git objects from the
- * tip of the remote branch back to both ledger entries. It asks the remote
+ * tip of the remote branch back to the first commit. It asks the remote
  * for the tip, reads everything else from the local repository and changes
  * nothing in either. The proof is checked by `score`, not here.
  *
@@ -20,6 +20,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/u;
 const FLAGS = ['--repository', '--remote', '--branch', '--ledger', '--pre-run', '--post-run', '--output'];
 const FILES = ['pre-run.json', 'post-run.json'];
 const MAX_OBJECTS = 1024;
+const TOO_LONG = 'the history of the ledger is too long for a proof: begin another repository';
 
 /** @param {string} repository */
 const gitIn = (repository) => (/** @type {readonly string[]} */ ...args) => execFileSync('git', ['-C', repository, '--no-replace-objects', ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -45,21 +46,23 @@ export function exportAnchor({ repository, remote, branch, ledger, preRun, postR
     const [line = ''] = git('ls-tree', '-z', '--full-tree', tree, '--', name).toString('utf8').split('\0');
     return /^\d+ (?:tree|blob) ([0-9a-f]{40})\t/u.exec(line)?.[1] ?? null;
   };
-  // Every commit from the tip back to the one before the run, by whatever way.
-  const commits = git('rev-list', `--max-count=${String(MAX_OBJECTS + 1)}`, remoteTip, postRun, `^${preRun}`).toString('utf8').split('\n').filter((id) => id !== '');
-  for (const id of [...commits, preRun]) add('commit', id);
-  for (const commit of [preRun, postRun, remoteTip]) {
+  // Every commit of the history, so that an entry which was replaced is seen.
+  const commits = git('rev-list', `--max-count=${String(MAX_OBJECTS + 1)}`, remoteTip, postRun, preRun).toString('utf8').split('\n').filter((id) => id !== '');
+  if (commits.length > MAX_OBJECTS) throw new Error(TOO_LONG);
+  for (const commit of commits) {
+    add('commit', commit);
     const root = git('rev-parse', '--verify', `${commit}^{tree}`).toString('utf8').trim();
     add('tree', root);
     const directory = entry(root, ledger);
     if (directory === null) continue;
     add('tree', directory);
+    if (commit !== preRun && commit !== postRun) continue;
     for (const file of FILES) {
       const id = entry(directory, file);
       if (id !== null) add('blob', id);
     }
   }
-  if (objects.size > MAX_OBJECTS) throw new Error('the history between the entries and the tip is too long for a proof');
+  if (objects.size > MAX_OBJECTS) throw new Error(TOO_LONG);
   return { schema: 'stratovigil.anchor-proof/v0.1', ledger, preRunCommit: preRun, postRunCommit: postRun, remoteTip, objects: [...objects.values()] };
 }
 

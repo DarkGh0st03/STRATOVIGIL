@@ -6,8 +6,8 @@
  * score, an average or a ranking. See docs/phase-08/m7b/BENCHMARK_SCORE.md.
  */
 import { z } from 'zod';
-import { AnchorProof, GitObjectId } from './benchmark-anchor.js';
-import { BENCHMARK_RUN_LIMITS, BenchmarkEnvironment, BenchmarkImage, GatedScenario, SCENARIO_REASONS } from './benchmark-run.js';
+import { ANCHOR_LIMITS, AnchorProof, GitObjectId } from './benchmark-anchor.js';
+import { BENCHMARK_RUN_LIMITS, BenchmarkCommand, BenchmarkEnvironment, BenchmarkImage, GatedScenario, SCENARIO_REASONS } from './benchmark-run.js';
 import { SCENARIO_LIMITS } from './benchmark-scenario.js';
 import { LabelOrigin } from './label-set.js';
 import { BuildIdentity } from './path.js';
@@ -15,7 +15,7 @@ import { LocalId, Sha256Hex } from './primitives.js';
 import { ExposedOutcome } from './request-classification.js';
 import { UncertaintyClass } from './uncertainty.js';
 
-export const SCORE_REPORT_SCHEMA = 'stratovigil.score-report/v0.1';
+export const SCORE_REPORT_SCHEMA = 'stratovigil.score-report/v0.2';
 export const SCORE_STATUSES = ['ANCHORED', 'UNANCHORED, DEVELOPMENT'] as const;
 export const LABEL_STANDINGS = ['declared independent, not proven', 'development data, not independent'] as const;
 
@@ -70,7 +70,7 @@ export const ScoreReport = z
       build: BuildIdentity,
       metricsVersion: z.string().min(1).max(32),
       repetitions: z.number().int().min(BENCHMARK_RUN_LIMITS.minRepetitions).max(BENCHMARK_RUN_LIMITS.maxRepetitions),
-      anchor: z.union([z.strictObject({ ledger: AnchorProof.shape.ledger, preRunCommit: GitObjectId, postRunCommit: GitObjectId, remoteTip: GitObjectId }), z.null()]),
+      anchor: z.union([z.strictObject({ ledger: AnchorProof.shape.ledger, preRunCommit: GitObjectId, postRunCommit: GitObjectId, remoteTip: GitObjectId, /** Every other name at the top of the ledger's history: other runs may be there. */ others: z.array(z.string().min(1).max(4096)).max(ANCHOR_LIMITS.maxObjects) }), z.null()]),
     }),
     summary: z.strictObject({
       ...Standing,
@@ -114,6 +114,8 @@ export const ScoreReport = z
             label: ExposedOutcome,
             dependsOn: z.union([z.string().min(1).max(1024), z.null()]),
             reasons: z.array(z.enum(SCENARIO_REASONS)),
+            /** The commands that gave no result, and how each ended. */
+            stopped: z.array(z.strictObject({ repetition: z.number().int().min(1), command: BenchmarkCommand, path: z.union([z.string().min(1).max(1024), z.null()]), ending: z.string().min(1).max(64), exitCode: z.union([z.number().int(), z.null()]) })),
             /** Null when the scenario is not evaluable: what it gave then says nothing. */
             arms: GatedScenario.shape.arms,
           }),

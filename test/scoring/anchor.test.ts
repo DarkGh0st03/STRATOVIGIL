@@ -52,7 +52,7 @@ const PRE_TEXT = text(preEntry(D));
 
 describe('an anchor made with git', () => {
   it('holds, and names its commits', () => {
-    expect(verifyAnchor(GOOD.proof, DIGESTS)).toEqual({ ok: true, preRunCommit: GOOD.pre, postRunCommit: GOOD.post, remoteTip: GOOD.post });
+    expect(verifyAnchor(GOOD.proof, DIGESTS)).toEqual({ ok: true, preRunCommit: GOOD.pre, postRunCommit: GOOD.post, remoteTip: GOOD.post, others: ['README.md'] });
     expect(GOOD.ledger.git('rev-parse', 'origin/main')).toBe(GOOD.post);
   });
 
@@ -127,6 +127,44 @@ describe('the order of the commits', () => {
     ledger.git('push', '-q', '--force', 'origin', `${pre}:main`);
     const proof = ledger.proof(pre, post);
     expect([proof.remoteTip, code(proof)]).toEqual([pre, 'not-on-remote']);
+  });
+
+  it('is refused when the entry before the run replaces another, whenever and on whatever branch', () => {
+    const other = text(preEntry(documents({ labels: { nonce: hex('c') } })));
+    // The labels were changed after a run, and the entry with them.
+    expect(made('replaced', (l) => { l.commit({ [PRE]: other }); const pre = l.commit({ [PRE]: PRE_TEXT }); return [pre, l.commit({ [POST]: text(postEntry(D, pre)) })]; })).toBe('used-before');
+    // A whole run was recorded and taken away, with ordinary commits.
+    expect(made('taken-away', (l) => { const first = l.commit({ [PRE]: other }); l.commit({ [POST]: text(postEntry(D, first)) }); l.commit({ [PRE]: null, [POST]: null }); const pre = l.commit({ [PRE]: PRE_TEXT }); return [pre, l.commit({ [POST]: text(postEntry(D, pre)) })]; })).toBe('used-before');
+    // The same entry a second time: which of the two came before the run is not known.
+    expect(made('again', (l) => { l.commit({ [PRE]: PRE_TEXT }); l.commit({ [PRE]: null }); const pre = l.commit({ [PRE]: PRE_TEXT }); return [pre, l.commit({ [POST]: text(postEntry(D, pre)) })]; })).toBe('used-before');
+    // The first entry is on a branch that was merged without its content.
+    expect(made('beside', (l) => {
+      l.git('checkout', '-q', '-b', 'side');
+      l.commit({ [PRE]: other });
+      l.git('checkout', '-q', 'main');
+      const pre = l.commit({ [PRE]: PRE_TEXT });
+      l.git('merge', '-q', '-s', 'ours', '-m', 'merge', 'side');
+      return [pre, l.commit({ [POST]: text(postEntry(D, pre)) })];
+    })).toBe('used-before');
+  });
+
+  it('is refused when the entry after the run replaces another, or when an entry was changed or away for a while', () => {
+    expect(made('post-replaced', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); l.commit({ [POST]: '{}' }); return [pre, l.commit({ [POST]: text(postEntry(D, pre)) })]; })).toBe('used-before');
+    expect(made('for-a-while', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); const post = l.commit({ [POST]: text(postEntry(D, pre)) }); l.commit({ [POST]: '{}' }); l.commit({ [POST]: text(postEntry(D, pre)) }); return [pre, post]; })).toBe('entry-changed');
+    expect(made('left-out', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); const post = l.commit({ [PRE]: null, [POST]: text(postEntry(D, pre)) }); l.commit({ [PRE]: PRE_TEXT }); return [pre, post]; })).toBe('entry-changed');
+    expect(made('between', (l) => { const pre = l.commit({ [PRE]: PRE_TEXT }); l.commit({ [PRE]: '{}' }); return [pre, l.commit({ [PRE]: PRE_TEXT, [POST]: text(postEntry(D, pre)) })]; })).toBe('entry-changed');
+  });
+
+  it('needs every commit down to the first, and names what else was ever in the ledger', () => {
+    const ledger = new Ledger(SCRATCH.fresh('others'));
+    ledger.commit({ 'earlier/pre-run.json': '{}' });
+    ledger.commit({ 'earlier/pre-run.json': null });
+    const pre = ledger.commit({ [PRE]: PRE_TEXT });
+    const post = ledger.commit({ [POST]: text(postEntry(D, pre)) });
+    ledger.push();
+    const proof = ledger.proof(pre, post);
+    expect(verifyAnchor(proof, DIGESTS)).toMatchObject({ ok: true, others: ['README.md', 'earlier'] });
+    for (const commit of ledger.git('rev-list', `${pre}^`).split('\n')) for (const id of [commit, ledger.git('rev-parse', `${commit}^{tree}`)]) expect(code({ ...proof, objects: proof.objects.filter((o) => idOf(o) !== id) })).toBe('object-missing');
   });
 
   it('is refused when an entry was changed or removed since', () => {

@@ -5,6 +5,9 @@
  * files are reached from their commits, and the commit after the run has to
  * descend from the one before it and to be in the history of the remote tip.
  *
+ * Every commit of that history is looked at, also those before the first
+ * entry, so an entry that was made and replaced cannot be left out.
+ *
  * It shows content and order of commits, with the strength of SHA-1. It shows
  * neither when the run was made nor that there was no other, nor that the
  * custodian was honest about the tip.
@@ -27,7 +30,9 @@ export const ANCHOR_ISSUES = [
   'wrong-order',
   /** What belongs after the run was there before it. */
   'post-run-too-early',
-  /** An entry is not the same in a later commit. */
+  /** The history has an entry of the same name before the commit that is said to make it, or beside it. */
+  'used-before',
+  /** An entry is not the same in another commit. */
   'entry-changed',
   /** The remote tip does not contain the commit after the run. */
   'not-on-remote',
@@ -38,7 +43,7 @@ export const ANCHOR_ISSUES = [
   'other-gate-record',
 ] as const;
 export type AnchorIssue = (typeof ANCHOR_ISSUES)[number];
-export type AnchorResult = { readonly ok: true; readonly preRunCommit: string; readonly postRunCommit: string; readonly remoteTip: string } | { readonly ok: false; readonly code: AnchorIssue };
+export type AnchorResult = { readonly ok: true; readonly preRunCommit: string; readonly postRunCommit: string; readonly remoteTip: string; readonly others: readonly string[] } | { readonly ok: false; readonly code: AnchorIssue };
 
 /** The documents that the anchor has to be about, by the digest of their RFC 8785 form. */
 export interface AnchoredDigests {
@@ -126,6 +131,21 @@ class Objects {
     if (entry !== undefined && !entry.file) throw new Broken('ledger-file-malformed');
     return entry?.id ?? null;
   }
+  /** Every name at the top of a commit. */
+  names(commit: string): string[] {
+    return [...treeOf(this.read(commitOf(this.read(commit, 'commit')).tree, 'tree')).keys()];
+  }
+  /** Every commit of a history, down to those without a parent. One that is not in the proof is an error. */
+  history(tip: string): string[] {
+    const seen = new Set<string>();
+    const pending = [tip];
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      pending.push(...commitOf(this.read(id, 'commit')).parents);
+    }
+    return [...seen];
+  }
   /** Whether a commit is `ancestor` or descends from it, over the commits of the proof. */
   contains(commit: string, ancestor: string): boolean {
     const seen = new Set<string>();
@@ -149,7 +169,7 @@ function entryOf<T>(objects: Objects, id: string | null, contract: Contract<T>):
   return parsed.data;
 }
 
-function check(proof: AnchorProof, digests: AnchoredDigests): void {
+function check(proof: AnchorProof, digests: AnchoredDigests): string[] {
   const objects = new Objects(proof);
   const { ledger, preRunCommit: pre, postRunCommit: post, remoteTip: tip } = proof;
   const { preRun, postRun } = LEDGER_FILES;
@@ -160,8 +180,18 @@ function check(proof: AnchorProof, digests: AnchoredDigests): void {
   const after = entryOf(objects, postFile, PostRunEntry);
   if (pre === post || after.preRunCommit !== pre || !objects.contains(post, pre)) throw new Broken('wrong-order');
   if (!objects.contains(tip, post)) throw new Broken('not-on-remote');
-  // No commit since may have replaced what was recorded.
-  if (objects.file(post, ledger, preRun) !== preFile || objects.file(tip, ledger, preRun) !== preFile || objects.file(tip, ledger, postRun) !== postFile) throw new Broken('entry-changed');
+  // Nothing may have been recorded under these names and replaced, whenever and on whatever branch.
+  const history = objects.history(tip);
+  for (const [name, file, made] of [[preRun, preFile, pre], [postRun, postFile, post]] as const) {
+    if (objects.file(tip, ledger, name) !== file) throw new Broken('entry-changed');
+    for (const commit of history) {
+      const found = objects.file(commit, ledger, name);
+      if (found === null) continue;
+      if (!objects.contains(commit, made)) throw new Broken('used-before');
+      if (found !== file) throw new Broken('entry-changed');
+    }
+  }
+  if (objects.file(post, ledger, preRun) !== preFile) throw new Broken('entry-changed');
   const same: readonly (readonly [string, string, AnchorIssue])[] = [
     [before.protocolDigest, digests.protocol, 'other-protocol'],
     [before.scenarioSetDigest, digests.scenarioSet, 'other-scenario-set'],
@@ -170,12 +200,13 @@ function check(proof: AnchorProof, digests: AnchoredDigests): void {
     [after.gateRecordDigest, digests.gateRecord, 'other-gate-record'],
   ];
   for (const [recorded, now, code] of same) if (recorded !== now) throw new Broken(code);
+  return [...new Set(history.flatMap((commit) => objects.names(commit)))].filter((name) => name !== ledger).sort();
 }
 
 export function verifyAnchor(proof: AnchorProof, digests: AnchoredDigests): AnchorResult {
   try {
-    check(proof, digests);
-    return { ok: true, preRunCommit: proof.preRunCommit, postRunCommit: proof.postRunCommit, remoteTip: proof.remoteTip };
+    const others = check(proof, digests);
+    return { ok: true, preRunCommit: proof.preRunCommit, postRunCommit: proof.postRunCommit, remoteTip: proof.remoteTip, others };
   } catch (error) {
     if (error instanceof Broken) return { ok: false, code: error.code };
     throw error;

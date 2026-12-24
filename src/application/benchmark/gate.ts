@@ -327,7 +327,7 @@ async function judge(results: string, files: Files, protocol: BenchmarkProtocol,
   const measurements = plan.flatMap(({ scenarioId, repetition, steps }, i) =>
     steps.flatMap(({ command, path: p }, j) => {
       const record = found[i]?.[j]?.record ?? null;
-      return record === null ? [] : [{ scenarioId, repetition, command, path: p?.name ?? null, ending: record.ending, wallMs: record.wallMs ?? null, resources: record.resources ?? null, outputBytes: record.outputs?.bytes ?? null }];
+      return record === null ? [] : [{ scenarioId, repetition, command, path: p?.name ?? null, ending: record.ending, exitCode: record.exitCode ?? null, wallMs: record.wallMs ?? null, resources: record.resources ?? null, outputBytes: record.outputs?.bytes ?? null }];
     }),
   );
   const measured = { measurements, environments: environmentsOf(found.flat()) };

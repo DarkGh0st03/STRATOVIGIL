@@ -308,6 +308,7 @@ describe('a scenario that is not evaluated', () => {
     expect(g.scenarios.map((s) => [s.scenarioId, s.evaluable, s.reasons.map((r) => r.code), s.arms === null])).toEqual([['a-two-paths', true, [], false], ['b-composed', false, ['aborted'], true]]);
     // Its evidence was read, and the scenario that ran is as before.
     expect(g.scenarios[1]?.evidence).toEqual(record.scenarios[1]?.evidence);
+    expect(g.measurements.filter((m) => m.exitCode !== 0).map((m) => [m.scenarioId, m.repetition, m.command, m.exitCode])).toEqual([['b-composed', stopped / 2, 'baseline', 137]]);
     expect(g.scenarios[0]?.paths).toEqual(record.scenarios[0]?.paths.slice(0, 1));
   });
 
