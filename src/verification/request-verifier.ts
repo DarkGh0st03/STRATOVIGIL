@@ -345,6 +345,9 @@ function sameVpc(key: string, values: readonly string[], spec: RequestSpec): boo
   });
 }
 
+/** Whether the first is the list of the encryption context, and the second one of its names. */
+const listAndName = (list: string, one: string): boolean => list === 'kms:encryptioncontextkeys' && contextName(one) !== null;
+
 /** The keys that are about one thing with this one, under one text; a key of its own has its name. */
 function subjectOf(key: string, spec: RequestSpec): string {
   if (TIMES.includes(key)) return 'the time';
@@ -357,6 +360,31 @@ function subjectOf(key: string, spec: RequestSpec): string {
 /** What AWS says every such request has; of the others, only that some services give them. The endpoint itself is declared. */
 const ALWAYS_THROUGH = /^aws:(?:sourcevpc|vpcsourceip)$/u;
 
+/** The one name of the encryption context that a key is about, or null for the list of all names. */
+const contextName = (key: string): string | null => (key.startsWith('kms:encryptioncontext:') ? key.slice('kms:encryptioncontext:'.length) : null);
+
+/** What the request says for certain of the encryption context, one key at a time: the values, none when it says that the key is absent. */
+function saidOfContext(spec: RequestSpec): Map<string, readonly string[]> {
+  const certain = spec.declaredContext.filter((d) => foldKey(d.key).startsWith('kms:encryptioncontext') && d.justification.kind !== 'environment');
+  return new Map(certain.map((d) => [foldKey(d.key), d.value.state === 'present' ? [d.value.value].flat() : []]));
+}
+
+/** Whether a key about the encryption context can have these values beside what the request says of the others, and beside what Amazon S3 writes in it. */
+function contextFits(key: string, values: readonly string[], spec: RequestSpec): boolean {
+  const said = saidOfContext(spec);
+  const s3 = spec.network.state === 'by-amazon-s3';
+  const name = contextName(key);
+  if (name !== null) {
+    if (s3 && name === 'aws:s3:arn') return values.length > 0 && values.every((v) => v.split(':').slice(0, 5).join(':') === `arn:${spec.resourceArn.split(':')[1] ?? ''}:s3::`);
+    const list = said.get('kms:encryptioncontextkeys');
+    return list === undefined || list.some((v) => foldKey(v) === name) === values.length > 0;
+  }
+  if (key !== 'kms:encryptioncontextkeys') return true;
+  const listed = new Set(values.map(foldKey));
+  if (s3 && !listed.has('aws:s3:arn')) return false;
+  return [...said].every(([k, v]) => contextName(k) === null || listed.has(contextName(k) ?? '') === v.length > 0);
+}
+
 /**
  * Whether a key that the evidence leaves open can be as it is said to be:
  * absent or without values when `none`, and with each of the values. The
@@ -364,8 +392,6 @@ const ALWAYS_THROUGH = /^aws:(?:sourcevpc|vpcsourceip)$/u;
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (!canHave(key, none ? [] : values, a.user, spec)) return false;
-  // What the network keys of a request by a service hold is not established.
-  if (spec.network.state === 'by-amazon-s3' && (key === 'aws:sourceip' || THROUGH_ENDPOINT.test(key))) return true;
   if (spec.network.state === 'via-vpc-endpoint') {
     if (THE_VPC.test(key) && sameVpc(key, values, spec) === false) return false;
     if (ALWAYS_THROUGH.test(key)) return !none;
@@ -377,6 +403,10 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
     if (key === NAMED.get(launched.type) && launched.id !== '*') return values.every((v) => v === launched.id);
     if (key === 'aws:resourceorgpaths' && !launched.owned) return true;
   }
+  if (a.act === DECRYPT && key === 'aws:requestedregion') return !none && values.every((v) => v === spec.resourceArn.split(':')[3]);
+  if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) return contextFits(key, none ? [] : values, spec);
+  // AWS says that the later calls name the service that makes them, and nothing certain of their address.
+  if (spec.network.state === 'by-amazon-s3' && CALLED_VIA.test(key)) return !none && values.every((v) => v === 's3.amazonaws.com');
   // AWS STS puts nothing about a second factor in what it gives for a role.
   if (!a.user && SECOND_FACTOR.has(key)) return values.every((v) => SECOND_FACTOR.get(key) === v);
   if (supported(key, none ? [] : values, spec) === false) return false;
@@ -384,7 +414,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
   if (beside !== null) return beside;
   const same = otherName(key, spec);
   if (same !== undefined) return same === null ? none : !none && values.every((v) => v === same);
-  if (key === 'aws:sourceip') return !none;
+  if (key === 'aws:sourceip') return spec.network.state === 'by-amazon-s3' || !none;
   if (key === 'aws:tokenissuetime') return a.user || !none;
   if (key === 'aws:userid') {
     // The unique id of a user is known here: without it neither are its groups, and nothing gets this far.
@@ -404,7 +434,14 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state === 'not-via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (a.act === DECRYPT && (key === 'aws:requestedregion' || (spec.network.state === 'by-amazon-s3' && CALLED_VIA.test(key)))) return true;
+  if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) {
+    // The list is held by any name that is said, and a name by the list alone, which says no value of it.
+    const list = saidOfContext(spec).get('kms:encryptioncontextkeys');
+    if (contextName(key) === null) return spec.network.state === 'by-amazon-s3' || [...saidOfContext(spec).keys()].some((k) => contextName(k) !== null);
+    return (spec.network.state === 'by-amazon-s3' && contextName(key) === 'aws:s3:arn') || list?.every((v) => foldKey(v) !== contextName(key)) === true;
+  }
   if (sameVpc(key, [], spec) !== null || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   const launched = launchedOf(spec);
   if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
@@ -552,8 +589,8 @@ function statesOf(keys: readonly string[], tests: readonly ConditionTest[], quan
   const open = [...all].filter(([key, s]) => given.has(key) || s.classification === 'V').map(([key]) => key);
   for (const key of open.filter((k) => given.has(k))) {
     // Each value of a domain of the list stands for a list, whose first and last are not read.
-    if (key === 'aws:calledvia' && agrees(key, [], spec) !== null) return no('the domain of aws:calledvia contradicts the request');
-    if (open.some((k) => k !== key && (subjectOf(k, spec) === subjectOf(key, spec) || neededBy(k) === key || neededBy(key) === k || bound(k, key, a.user)))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
+    if (key === 'aws:calledvia' && spec.network.state !== 'by-amazon-s3' && agrees(key, [], spec) !== null) return no('the domain of aws:calledvia contradicts the request');
+    if (open.some((k) => k !== key && (subjectOf(k, spec) === subjectOf(key, spec) || neededBy(k) === key || neededBy(key) === k || listAndName(k, key) || listAndName(key, k) || bound(k, key, a.user)))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
   }
   return { ok: true, value: { all, fixed, assumptions } };
 }

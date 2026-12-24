@@ -283,7 +283,8 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
       continue;
     }
     if (domain !== undefined && entry?.value.state !== 'present-unknown-value') {
-      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values, list: domain.valued === 'multi', domain: true }, prepared.resolution, prepared.spec);
+      const each = [...(domain.absent || domain.empty ? [[]] : []), ...domain.values.map((v) => [v])];
+      const against = each.map((values) => contradiction(key, { none: values.length === 0, values, list: domain.valued === 'multi', domain: true }, prepared.resolution, prepared.spec)).find((x) => x !== null) ?? null;
       if (against !== null) {
         reasons.add('domain-against-evidence', 'context', domain.key, against);
         return finish('unknown');

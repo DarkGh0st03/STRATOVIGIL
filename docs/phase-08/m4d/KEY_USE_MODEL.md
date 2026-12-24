@@ -52,14 +52,30 @@ The request says so in `network`:
 | `kms:CallerAccount` | the account of the caller, in every request with a key |
 | `kms:ViaService` | `s3.region.amazonaws.com`, with the region of the key. In another partition than `aws` nothing |
 | `aws:ViaAWSService` | `true` |
-| `aws:CalledVia`, `aws:CalledViaFirst`, `aws:CalledViaLast` | nothing: to be declared |
-| `aws:SourceIp` and the keys of a VPC endpoint | nothing. AWS says that such a request does not use the endpoint keys of the first one, and warns that conditions on the address may not work for calls of a service |
-| `kms:EncryptionContext:aws:s3:arn` | nothing. Amazon S3 gives the ARN of the object, or that of the bucket when it uses an S3 Bucket Key: to be declared |
+| `aws:CalledVia`, `aws:CalledViaFirst`, `aws:CalledViaLast` | they are there, and [name the service that calls](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html): `s3.amazonaws.com` alone, as the caller asks Amazon S3 itself. Not derived: a declaration has to say this |
+| `aws:SourceIp` | nothing for the request alone. In a history it is the one of the first request, when that one goes to a public endpoint |
+| the keys of a VPC endpoint | no value: such a request does not use those of the first one. They can be declared absent |
+| `kms:EncryptionContext:aws:s3:arn` | it is there, with an ARN of Amazon S3: that of the object, or that of the bucket when it uses an S3 Bucket Key. Which one is to be declared |
+| `kms:EncryptionContextKeys` | it lists `aws:s3:arn`. Others can be beside it |
 | the other `kms:` keys | nothing: to be declared |
+
+A declaration or a domain that says otherwise leaves the request `UNKNOWN`
+(`context-inconsistent-with-evidence`, `domain-against-evidence`), and no
+outcome depends on such a key when it is said to vary.
 
 No policy of a VPC endpoint of the caller takes part in such a call. The
 outcome lists the declaration as an assumption. For any other action the state
 is `UNKNOWN`.
+
+## Every request with a key
+
+`aws:RequestedRegion` is the region of the key: AWS KMS finds a key only in its
+own region. It is not derived, and a declaration of another region leaves the
+request `UNKNOWN`. AWS does not say this of the condition key in these words.
+
+`kms:EncryptionContextKeys` lists the keys of the encryption context that
+`kms:EncryptionContext:...` gives one by one. When the request says both, they
+have to agree.
 
 ## Limits
 

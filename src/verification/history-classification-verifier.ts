@@ -211,6 +211,25 @@ const ONE_RESOURCE = /^(?:aws:resource.*|ec2:resourcetag\/.*|ec2:owner|ec2:.*(?:
 /** Keys about how a request came: one that a service makes has others than the request that it serves. */
 const HOW_IT_CAME: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths', 'aws:securetransport', 'aws:useragent', 'aws:referer', 'aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast']);
 
+/** One name for the two keys that hold the time of a request. */
+const timeless = (key: string): string => (foldKey(key) === 'aws:epochtime' ? 'aws:currenttime' : foldKey(key));
+
+type Domains = readonly (DeclaredKeyDomain | undefined)[];
+
+/** Whether nothing said of a request leaves it without a source address, or lets the address vary. */
+function hasAddress(spec: RequestSpec, domains: Domains): boolean {
+  const said = spec.declaredContext.find((d) => foldKey(d.key) === 'aws:sourceip');
+  if (said !== undefined && (said.justification.kind === 'environment' || said.value.state === 'known-absent')) return false;
+  return !domains.some((d) => d?.absent === true && foldKey(d.key) === 'aws:sourceip');
+}
+
+/** Whether nothing said of a request has a service make it. */
+function madeByCaller(spec: RequestSpec, domains: Domains): boolean {
+  const byService = (key: string): boolean => foldKey(key) === 'aws:viaawsservice' || foldKey(key).startsWith('aws:calledvia');
+  if (domains.some((d) => d !== undefined && byService(d.key))) return false;
+  return spec.declaredContext.filter((d) => byService(d.key)).every((d) => d.justification.kind !== 'environment' && (d.value.state === 'known-absent' || d.value.value === 'false'));
+}
+
 /**
  * Whether two requests of one call say the same of the caller, the network
  * and the call. What each says of its resource is its own, and so is the
@@ -224,8 +243,11 @@ function oneCall(a: PositionRequest, b: PositionRequest, served: boolean): boole
     return d.ok ? d.value : null;
   };
   if (text(mine.spec.sessionPolicy) !== text(its.spec.sessionPolicy) || (!served && text(mine.spec.network) !== text(its.spec.network))) return false;
-  const about = (r: typeof mine, key: string): string | null => text([(r.spec?.declaredContext ?? []).filter((d) => foldKey(d.key) === key).map((d) => [d.value, d.justification]), r.domains.filter((d) => d !== undefined && foldKey(d.key) === key).map((d) => ({ ...d, key }))]);
-  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => foldKey(d.key)).filter((k) => ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k) && !(served && HOW_IT_CAME.has(k))));
+  // A service that acts for the caller keeps the address of a request to a public endpoint, and is the first to do so.
+  const sameAddress = its.spec.network.state === 'not-via-vpc-endpoint';
+  if (served && ((sameAddress && !hasAddress(mine.spec, mine.domains)) || !madeByCaller(its.spec, its.domains))) return false;
+  const about = (r: typeof mine, key: string): string | null => text([(r.spec?.declaredContext ?? []).filter((d) => timeless(d.key) === key).map((d) => [d.value, d.justification]), r.domains.filter((d) => d !== undefined && timeless(d.key) === key).map((d) => ({ ...d, key }))]);
+  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => timeless(d.key)).filter((k) => ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k) && !(served && HOW_IT_CAME.has(k) && !(k === 'aws:sourceip' && sameAddress))));
   const other = keysOf(its);
   return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key));
 }

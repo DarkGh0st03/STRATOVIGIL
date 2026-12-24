@@ -64,6 +64,8 @@ classifier 0.6.1):
   ARN for some services only, so it may be absent. The account in the ARN is not
   compared with `aws:VpceAccount`: an AWS service can create an endpoint in a
   subnet that another account shares, and AWS does not say whose it is.
+- `kms:EncryptionContextKeys` lists the names of the `kms:EncryptionContext:`
+  keys that are there.
 - The three `aws:CalledVia` keys are there only in a request that a service
   makes for the caller, where `aws:ViaAWSService` is
   [`true`](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html).

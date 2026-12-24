@@ -212,18 +212,101 @@ describe('a call that Amazon S3 makes for the caller', () => {
     expect((await outcome({ spec: by() })).claim.assumptions).toContainEqual({ assumptionId: 'read-from-s3', subject: 'policy class vpc-endpoint' });
   });
 
-  it('leaves open what the keys of the network hold, and which services were called before', async () => {
+  it('leaves open what is not declared of the network and of the services that called', async () => {
     for (const Condition of [{ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } }, { StringEquals: { 'aws:SourceVpce': 'vpce-0a1b' } }, { StringEquals: { 'aws:SourceVpc': 'vpc-0a1b' } }, { 'ForAnyValue:StringEquals': { 'aws:CalledVia': 's3.amazonaws.com' } }, { StringEquals: { 'aws:CalledViaLast': 's3.amazonaws.com' } }]) {
       expect((await outcome({ own: doc(on('Allow'), on('Deny', Condition)), spec: by() })).outcome, JSON.stringify(Condition)).toBe('UNKNOWN');
       expect((await outcome({ own: doc(on('Allow', Condition)), spec: by() })).outcome, JSON.stringify(Condition)).toBe('UNKNOWN');
     }
-    // It is no request without an endpoint: such a key can be declared, or said to vary.
-    const guarded = { own: doc(on('Allow', { StringEquals: { 'aws:SourceVpce': 'vpce-0a1b' } })) };
-    expect(await short({ ...guarded, spec: by(assumed('aws:SourceVpce', 'vpce-0a1b')) })).toEqual(VALIDATED);
-    const varies = await outcome({ ...guarded, spec: by(environment('aws:SourceVpce')) });
-    expect([varies.outcome, varies.dependsOn]).toEqual(['CONDITIONAL', 'aws:sourcevpce']);
+    // Alone, the request can have any address, or none.
     const from = await outcome({ own: doc(on('Allow', { Null: { 'aws:SourceIp': 'true' } })), spec: by(environment('aws:SourceIp')) });
     expect([from.outcome, from.dependsOn]).toEqual(['CONDITIONAL', 'aws:sourceip']);
+  });
+
+  const [ONE, ALL] = ['kms:EncryptionContext:aws:s3:arn', 'kms:EncryptionContextKeys'];
+  const VIA = ['aws:CalledVia', 'aws:CalledViaFirst', 'aws:CalledViaLast'];
+  const domain = (key: string, values: string[], over: Partial<DeclaredKeyDomain> = {}): DeclaredKeyDomain => ({ key, valued: 'single', values, absent: false, empty: false, assumptionId: 'one-of-these', ...over });
+  /** A policy that denies whatever the key holds, and reads it. */
+  const reads = (key: string): object => doc(on('Deny'), on('Allow', { Null: { [key]: 'false' } }));
+  /** A declaration that the request itself contradicts: the engine says so, and the verifier does not accept a claim that hides it. */
+  const refused = async (key: string, said: Setting): Promise<void> => {
+    const s: Setting = { own: reads(key), ...said };
+    const r = await outcome(s);
+    expect([r.outcome, r.verification, [...new Set(r.reasons)]], JSON.stringify(said)).toEqual(['UNKNOWN', 'VERIFIED', [said.domains === undefined ? 'context-inconsistent-with-evidence' : 'domain-against-evidence']]);
+    const [outcomeOf, checks] = await borrowed({ own: reads(key), spec: { ...s.spec, declaredContext: [] } }, s);
+    expect(outcomeOf).toBe('UNKNOWN');
+    expect(JSON.stringify(checks), JSON.stringify(said)).toMatch(/(?:declaration|domain) of [^"]* contradicts the request/u);
+  };
+
+  it('names Amazon S3 as the service that calls, and has no endpoint of the request before it', async () => {
+    for (const key of VIA) {
+      const value = key === 'aws:CalledVia' ? ['s3.amazonaws.com'] : 's3.amazonaws.com';
+      const wants = doc(on('Allow', { [key === 'aws:CalledVia' ? 'ForAnyValue:StringEquals' : 'StringEquals']: { [key]: 's3.amazonaws.com' } }));
+      expect(await short({ own: wants, spec: by(assumed(key, value)) }), key).toEqual(VALIDATED);
+      for (const other of [null, 'athena.amazonaws.com', ['athena.amazonaws.com', 's3.amazonaws.com']]) await refused(key, { spec: by(assumed(key, other)) });
+      await refused(key, { spec: by(), domains: [domain(key, ['s3.amazonaws.com'], { absent: true })] });
+      // It does not vary either: no outcome depends on it.
+      expect((await outcome({ own: wants, spec: by(environment(key)) })).outcome, key).toBe('UNKNOWN');
+    }
+    for (const key of ['aws:SourceVpce', 'aws:SourceVpc', 'aws:VpcSourceIp', 'aws:VpceAccount']) {
+      expect(await short({ own: doc(on('Allow', { Null: { [key]: 'true' } })), spec: by(assumed(key, null)) }), key).toEqual(VALIDATED);
+      await refused(key, { spec: by(assumed(key, 'x-0a1b')) });
+      await refused(key, { spec: by(), domains: [domain(key, ['x-0a1b'], { absent: true })] });
+      expect((await outcome({ own: doc(on('Allow', { StringEquals: { [key]: 'x-0a1b' } })), spec: by(environment(key)) })).outcome, key).toBe('UNKNOWN');
+    }
+  });
+
+  it('is sent to the region of the key, as every request with one', async () => {
+    const wants = doc(on('Allow', { StringEquals: { 'aws:RequestedRegion': 'eu-west-1' } }));
+    for (const spec of [(...d: RequestSpec['declaredContext']) => by(...d), (...declaredContext: RequestSpec['declaredContext']) => ({ declaredContext })]) {
+      expect(await short({ own: wants, spec: spec(assumed('aws:RequestedRegion', 'eu-west-1')) })).toEqual(VALIDATED);
+      for (const other of ['us-east-1', null]) await refused('aws:RequestedRegion', { spec: spec(assumed('aws:RequestedRegion', other)) });
+      await refused('aws:RequestedRegion', { spec: spec(), domains: [domain('aws:RequestedRegion', ['eu-west-1', 'us-east-1'])] });
+      expect((await outcome({ own: wants, spec: spec(environment('aws:RequestedRegion')) })).outcome).toBe('UNKNOWN');
+    }
+  });
+
+  it('has the ARN of the object or of its bucket in the encryption context', async () => {
+    for (const other of [null, 'arn:aws:sns:::data-1', 'arn:aws-cn:s3:::data-1']) await refused(ONE, { spec: by(assumed(ONE, other)) });
+    await refused(ONE, { spec: by(), domains: [domain(ONE, [OBJECT], { absent: true })] });
+    expect((await outcome({ own: doc(on('Allow', { StringEquals: { [ONE]: OBJECT } })), spec: by(environment(ONE)) })).outcome).toBe('UNKNOWN');
+    const wants = doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'aws:s3:arn' } }));
+    for (const names of [['aws:s3:arn'], ['department', 'aws:s3:arn']]) expect(await short({ own: wants, spec: by(assumed(ALL, names)) })).toEqual(VALIDATED);
+    for (const names of [null, [], ['department']]) await refused(ALL, { spec: by(assumed(ALL, names)) });
+    expect(await short({ own: wants, spec: by(), domains: [domain(ALL, ['aws:s3:arn'], { valued: 'multi' })] })).toEqual(VALIDATED);
+    for (const d of [domain(ALL, ['aws:s3:arn', 'department'], { valued: 'multi' }), domain(ALL, ['aws:s3:arn'], { valued: 'multi', empty: true })]) await refused(ALL, { spec: by(), domains: [d] });
+    expect((await outcome({ own: wants, spec: by(environment(ALL)) })).outcome).toBe('UNKNOWN');
+  });
+
+  it('lists the keys of the encryption context as it says them one by one, whoever calls', async () => {
+    const [part, other] = ['kms:EncryptionContext:Department', 'kms:EncryptionContext:project'];
+    const spec = (...declaredContext: RequestSpec['declaredContext']): NonNullable<Case['spec']> => ({ declaredContext });
+    const wants = doc(on('Allow', { StringEquals: { [part]: 'hr' }, 'ForAllValues:StringEquals': { [ALL]: ['Department'] }, Null: { [ALL]: 'false', [other]: 'true' } }));
+    expect(await short({ own: wants, spec: spec(assumed(part, 'hr'), assumed(other, null), assumed(ALL, ['Department'])) })).toEqual(VALIDATED);
+    // Nothing is known of either alone.
+    for (const said of [assumed(ALL, null), assumed(ALL, ['project'])]) expect((await outcome({ own: doc(on('Allow')), spec: spec(said) })).outcome).toBe('VALIDATED');
+    for (const names of [null, ['project']]) await refused(ALL, { spec: spec(assumed(part, 'hr'), assumed(ALL, names)) });
+    await refused(ALL, { spec: spec(assumed(other, null), assumed(ALL, ['project'])) });
+    await refused(part, { spec: spec(assumed(ALL, ['Department'])), domains: [domain(part, ['hr'], { absent: true })] });
+    await refused(part, { spec: spec(assumed(ALL, ['project'])), domains: [domain(part, ['hr'])] });
+    await refused(ALL, { spec: spec(assumed(part, 'hr')), domains: [domain(ALL, ['Department', 'project'], { valued: 'multi' })] });
+    // The list and one of its keys cannot each go through a domain.
+    const both = doc(on('Allow', { StringEquals: { [part]: 'hr' }, 'ForAllValues:StringEquals': { [ALL]: ['project'] } }));
+    for (const domains of [[domain(part, ['hr']), domain(ALL, ['project'], { valued: 'multi' })], [domain(part, ['hr'])], [domain(ALL, ['project'], { valued: 'multi' })]]) {
+      const open = [environment(part), environment(ALL)].filter((d) => !domains.some((x) => x.key === d.key));
+      const r = await outcome({ own: both, spec: spec(...open), domains });
+      expect([r.outcome, r.verification, r.reasons], JSON.stringify(domains)).toEqual(['UNKNOWN', 'VERIFIED', ['domain-against-evidence']]);
+      expect((await borrowed({ own: both, spec: spec(assumed(part, 'hr'), assumed(ALL, ['Department'])) }, { own: both, spec: spec(...open), domains }))[1], JSON.stringify(domains)).toEqual([expect.stringContaining('another key about the same thing varies')]);
+    }
+    expect((await outcome({ own: doc(on('Allow', { StringEquals: { [part]: 'hr', [other]: 'x' } })), spec: spec(), domains: [domain(part, ['hr']), domain(other, ['x'])] })).outcome).toBe('VALIDATED');
+    const varies = async (own: object, ...d: RequestSpec['declaredContext']) => {
+      const r = await outcome({ own, spec: spec(...d) });
+      return [r.outcome, r.dependsOn];
+    };
+    const one = doc(on('Allow', { StringEquals: { [part]: 'hr' } }));
+    expect(await varies(one, assumed(ALL, ['Department']), environment(part))).toEqual(['CONDITIONAL', part.toLowerCase()]);
+    expect(await varies(one, assumed(ALL, ['project']), environment(part))).toEqual(['UNKNOWN', null]);
+    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), assumed(part, 'hr'), environment(ALL))).toEqual(['UNKNOWN', null]);
+    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), environment(ALL))).toEqual(['CONDITIONAL', ALL.toLowerCase()]);
   });
 
   it('has the encryption context that the request declares', async () => {

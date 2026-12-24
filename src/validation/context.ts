@@ -167,6 +167,9 @@ function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network
 
 const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths']);
 
+const ONE_CONTEXT = 'kms:encryptioncontext:';
+const CONTEXT_LIST = 'kms:encryptioncontextkeys';
+
 /** The keys that say one thing of a request with this one, itself included. */
 function aboutOneThing(key: string, spec: RequestSpec): readonly string[] {
   for (const names of [TIME, VIA, VPC]) if (names.includes(key)) return names;
@@ -182,8 +185,11 @@ const VIA: readonly string[] = ['aws:calledvia', 'aws:calledviafirst', 'aws:call
 const ONLY_WITH: ReadonlyMap<string, string> = new Map([...VIA.map((key) => [key, 'aws:viaawsservice'] as const), ['aws:multifactorauthage', 'aws:multifactorauthpresent']]);
 
 /** Whether two keys say one thing of a request, or one of them needs or limits the other, so that they cannot vary each on its own. */
-export const sayOneThing = (a: string, b: string, spec: RequestSpec, user: boolean): boolean =>
-  a !== b && (aboutOneThing(a, spec).includes(b) || ONLY_WITH.get(a) === b || ONLY_WITH.get(b) === a || limitEachOther(a, b, user));
+export function sayOneThing(a: string, b: string, spec: RequestSpec, user: boolean): boolean {
+  // The list of the encryption context holds the name of each of its keys.
+  const [list, one] = a === CONTEXT_LIST ? [a, b] : [b, a];
+  return a !== b && (aboutOneThing(a, spec).includes(b) || ONLY_WITH.get(a) === b || ONLY_WITH.get(b) === a || (list === CONTEXT_LIST && one.startsWith(ONE_CONTEXT)) || limitEachOther(a, b, user));
+}
 
 /** What is known of a key that needs another one, or that others need. */
 function boundsWithFlag(key: string, spec: RequestSpec): Bounds | null {
@@ -229,6 +235,45 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
   return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
 }
 
+/** What Amazon S3 names in the encryption context of its calls: the object, or its bucket. */
+const S3_CONTEXT_KEY = 'aws:s3:arn';
+
+/**
+ * The names that the encryption context of a request with a key has, and
+ * those that it does not have, by what the request says of each of them.
+ */
+function contextNames(spec: RequestSpec): { readonly there: ReadonlySet<string>; readonly missing: ReadonlySet<string> } {
+  const there = new Set(spec.network.state === 'by-amazon-s3' ? [S3_CONTEXT_KEY] : []);
+  const missing = new Set<string>();
+  for (const { key, value, justification } of spec.declaredContext) {
+    const name = key.toLowerCase();
+    if (name.startsWith(ONE_CONTEXT) && justification.kind !== 'environment') (value.state === 'present' ? there : missing).add(name.slice(ONE_CONTEXT.length));
+  }
+  return { there, missing };
+}
+
+/** What the request says of `kms:EncryptionContextKeys`, folded: null when nothing certain. */
+function saidContextKeys(spec: RequestSpec): readonly string[] | null {
+  const said = spec.declaredContext.find((d) => d.key.toLowerCase() === CONTEXT_LIST && d.justification.kind !== 'environment');
+  if (said === undefined) return null;
+  return said.value.state === 'present' ? [said.value.value].flat().map((v) => v.toLowerCase()) : [];
+}
+
+/** What is known of the keys of a request with a key of AWS KMS. */
+function boundsWithKey(key: string, spec: RequestSpec): Bounds | null {
+  const [, partition = '', , region = ''] = spec.resourceArn.split(':');
+  if (key === 'aws:requestedregion') return { absent: false, fits: (v) => v === region, rule: 'a request with a key is sent to the region of the key' };
+  if (key.startsWith(ONE_CONTEXT)) {
+    const name = key.slice(ONE_CONTEXT.length);
+    if (spec.network.state === 'by-amazon-s3' && name === S3_CONTEXT_KEY) return { absent: false, fits: (v) => v.startsWith(`arn:${partition}:s3:::`), rule: 'Amazon S3 names the object or its bucket in the encryption context' };
+    const listed = saidContextKeys(spec);
+    if (listed !== null) return listed.includes(name) ? { absent: false, fits: () => true, values: 'any', rule: 'the request lists this key of the encryption context' } : { absent: true, fits: () => false, rule: 'the request lists the keys of the encryption context without this one' };
+  }
+  if (spec.network.state !== 'by-amazon-s3') return null;
+  if (key === 'aws:calledvia' || key === 'aws:calledviafirst' || key === 'aws:calledvialast') return { absent: false, fits: (v) => v === 's3.amazonaws.com', rule: 'a call that a service makes for the caller names that service (IAM-FAS)' };
+  return VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'a call that a service makes does not use the endpoint of the request before it (IAM-FAS)' } : null;
+}
+
 const NOT_THROUGH: Bounds = { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' };
 
 /** Every rule about a key in this request: the documented ones, those of the other keys that it declares, and that of the evidence. */
@@ -237,7 +282,10 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
   if (p === undefined) return [];
   const { registryEntry } = resolution;
   if (unreliableKey(registryEntry, key)) return [{ absent: false, fits: () => false, rule: `AWS says that a policy of ${spec.action} cannot rely on this key` }];
-  return [...documentedBounds(key, spec, p.kind === 'iam-user'), boundsWithFlag(key, spec), boundsBeside(key, spec, domain), fromEvidence(key, resolution, spec, p)].filter((b) => b !== null);
+  const documented = documentedBounds(key, spec, p.kind === 'iam-user');
+  const withKey = registryEntry?.key === true ? boundsWithKey(key, spec) : null;
+  if (withKey !== null) return [...documented, withKey];
+  return [...documented, boundsWithFlag(key, spec), boundsBeside(key, spec, domain), fromEvidence(key, resolution, spec, p)].filter((b) => b !== null);
 }
 
 /** What the evidence says of a key whose value it does not give. */
@@ -297,11 +345,16 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
  * declaration gives one state and a domain gives several: each has to be
  * possible. One that is not could be the only one that is allowed, or the
  * only one that is denied, and the outcome would seem to depend on the key.
- * `none` is the key being absent or without values, and `list` that its values
- * are given as a list.
+ * `none` is the key being absent or without values, `values` are those that it
+ * has at one time, and `list` that they are given as a list.
  */
 export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[]; readonly list: boolean; readonly domain?: true }, resolution: PolicyResolution, spec: RequestSpec): string | null {
   if (said.list && holdsOne(key.toLowerCase())) return `${key} has one value, and not a list`;
+  if (key.toLowerCase() === CONTEXT_LIST && resolution.registryEntry?.key === true) {
+    const { there, missing } = contextNames(spec);
+    const values = said.values.map((v) => v.toLowerCase());
+    return [...there].every((name) => values.includes(name)) && !values.some((v) => missing.has(v)) ? null : 'the request says of a key of the encryption context what this list does not';
+  }
   return boundsOf(key.toLowerCase(), resolution, spec, said.domain).find((b) => (said.none && !b.absent) || !said.values.every((v) => b.fits(v)))?.rule ?? null;
 }
 
@@ -316,6 +369,10 @@ export function contradiction(key: string, said: { readonly none: boolean; reado
  */
 export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec, compared: readonly string[], asList: boolean): 'open' | 'present' | 'limited' {
   if (asList && holdsOne(key.toLowerCase())) return 'limited';
+  if (key.toLowerCase() === CONTEXT_LIST && resolution.registryEntry?.key === true) {
+    const { there, missing } = contextNames(spec);
+    if (there.size + missing.size > 0) return 'limited';
+  }
   const bounds = boundsOf(key.toLowerCase(), resolution, spec);
   if (bounds.some((b) => b.values === undefined || (b.values === 'form' && (!compared.every(b.met ?? b.fits) || new Set(compared).size >= (b.count ?? Infinity))))) return 'limited';
   return bounds.every((b) => b.absent) ? 'open' : 'present';

@@ -121,6 +121,51 @@ describe('the permission on the key', () => {
     expect(await outcome(asks({}, { network: endpoint }))).toEqual(VALIDATED);
   });
 
+  it('keeps the source address of a request to a public endpoint', async () => {
+    const at = (key: string, ip: string | null) => assumed(key, ip);
+    const [here, there] = ['198.51.100.7', '203.0.113.7'];
+    const from = (cidr: string): object => doc({ ...ACCOUNT, Condition: { IpAddress: { 'aws:SourceIp': cidr } } });
+    const c = (part: ReturnType<typeof at>[], read: ReturnType<typeof at>[], key: object = from('198.51.100.0/24'), own?: object): HistoryCase => ({ ...reading(key, own), requests: { [PART]: { declaredContext: part }, r1: { declaredContext: read } } });
+    const same = at('aws:SourceIp', here);
+    expect(await outcome(c([same], [same]))).toEqual(VALIDATED);
+    expect(await outcome(c([same], [same], from('203.0.113.0/24')))).toEqual(['VERIFIED', 'REJECTED', PART]);
+    const varies = environment('aws:SourceIp');
+    const range: DeclaredKeyDomain = { key: 'aws:SourceIp', valued: 'single', values: [here], absent: false, empty: false, assumptionId: 'one-of-these' };
+    const why = 'the source address is not that of the request before it';
+    for (const other of [
+      c([at('aws:SourceIp', there)], [same]),
+      c([at('aws:SourceIp', null)], [same]),
+      c([at('aws:SourceIp', null)], []),
+      c([varies], [varies]),
+      { ...c([], [same]), domains: { [PART]: [range] } },
+      { ...c([], []), domains: { [PART]: [{ ...range, absent: true }] } },
+    ]) {
+      expect(reasons((await classify(other)).claim), JSON.stringify([other.requests, other.domains])).toEqual([`${PART} request-mismatch: ${why}`]);
+      const f = await borrowed(base, other);
+      expect([f.status, f.positions.at(-1)?.detail]).toEqual(['FAILED', 'the requests of the step are not about one call']);
+    }
+    expect(await outcome({ ...c([], []), domains: { [PART]: [range], r1: [range] } })).toEqual(VALIDATED);
+    // After a request through an endpoint nothing is known of it.
+    const endpoint = { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId: 'vpce-0a1b', policy: JSON.stringify(doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' })) } as const;
+    expect(await outcome({ ...c([same], []), requests: { [PART]: { declaredContext: [same] }, r1: { network: endpoint } } })).toEqual(VALIDATED);
+  });
+
+  it('follows a request that the caller makes, and at one time', async () => {
+    const mismatch = async (c: HistoryCase, why: string): Promise<void> => {
+      expect(reasons((await classify(c)).claim), JSON.stringify([c.requests, c.domains])).toEqual([`${PART} request-mismatch: ${why}`]);
+      const f = await borrowed(base, c);
+      expect([f.status, f.positions.at(-1)?.detail]).toEqual(['FAILED', 'the requests of the step are not about one call']);
+    };
+    const served = 'the request before it is said to come from a service';
+    for (const d of [assumed('aws:ViaAWSService', 'true'), environment('aws:ViaAWSService'), assumed('aws:CalledViaFirst', 'athena.amazonaws.com'), assumed('aws:CalledVia', ['athena.amazonaws.com'])]) await mismatch(asks({}, { declaredContext: [d] }), served);
+    await mismatch({ ...base, domains: { r1: [{ key: 'aws:CalledViaLast', valued: 'single', values: ['athena.amazonaws.com'], absent: true, empty: false, assumptionId: 'one-of-these' }] } }, served);
+    expect(await outcome(asks({}, { declaredContext: [assumed('aws:ViaAWSService', 'false'), assumed('aws:CalledVia', null)] }))).toEqual(VALIDATED);
+    // The time has two names.
+    const [date, epoch] = [assumed('aws:CurrentTime', '2026-12-01T00:00:00Z'), assumed('aws:EpochTime', '1')];
+    await mismatch(asks({ declaredContext: [date] }, { declaredContext: [epoch] }), 'aws:currenttime is not declared as in the other request of the step');
+    expect(await outcome(asks({ declaredContext: [date] }, { declaredContext: [date] }))).toEqual(VALIDATED);
+  });
+
   it('is not one of a step that names no key', async () => {
     const plain = historyCase({ begins: held, reads: { own: doc(GET) } }, evaluator);
     const { requests } = historyCase(base, evaluator);

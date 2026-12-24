@@ -286,13 +286,33 @@ const namesOf = (s: Step): string[] => [s.stepId, ...(s.kind === 'assume-role' ?
 function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains']): Map<string, string> {
   const shared = (key: string): boolean => /^(?:aws|sts|ec2):/u.test(key) && !/^(?:aws:resource|ec2:(?:resourcetag\/|owner$|.*(?:id|name)$))/u.test(key);
   const said = new Map<string, unknown[]>();
-  const add = (key: string, what: unknown): void => {
-    if (shared(normalizeKey(key))) said.set(normalizeKey(key), [...(said.get(normalizeKey(key)) ?? []), what]);
+  const add = (named: string, what: unknown): void => {
+    // The time of a request has two names.
+    const key = normalizeKey(named) === 'aws:epochtime' ? 'aws:currenttime' : normalizeKey(named);
+    if (shared(key)) said.set(key, [...(said.get(key) ?? []), what]);
   };
   for (const { key, value, justification } of spec.declaredContext) add(key, [value, justification]);
   for (const { key: _key, ...states } of domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) add(_key, states);
   return new Map([...said].map(([key, what]) => [key, digestOf(what)]));
 }
+
+/**
+ * Why the call that a service makes for the caller cannot come from the
+ * request before it, or null. After a request to a public endpoint it has the
+ * same source address (IAM-FAS). It names the services from the first one on,
+ * and here the caller asks Amazon S3 without another between them.
+ */
+function notServed(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains']): string | null {
+  const domainsOf = (raw: PositionRequest['domains']): DeclaredKeyDomain[] => raw.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []);
+  if (b.network.state === 'not-via-vpc-endpoint') {
+    const without = a.declaredContext.some((d) => normalizeKey(d.key) === 'aws:sourceip' && (d.value.state !== 'present' || d.justification.kind === 'environment')) || domainsOf(da).some((d) => normalizeKey(d.key) === 'aws:sourceip' && d.absent);
+    const [mine, other] = [sharedDeclarations(a, da), sharedDeclarations(b, db)].map((m) => m.get('aws:sourceip'));
+    if (without || (mine !== undefined && other !== undefined && mine !== other)) return 'the source address is not that of the request before it';
+  }
+  const direct = b.declaredContext.every((d) => !SERVED.test(normalizeKey(d.key)) || (d.justification.kind !== 'environment' && (d.value.state !== 'present' || d.value.value === 'false'))) && domainsOf(db).every((d) => !SERVED.test(normalizeKey(d.key)));
+  return direct ? null : 'the request before it is said to come from a service';
+}
+const SERVED = /^aws:(?:viaawsservice|calledvia(?:first|last)?)$/u;
 
 /** What a call that a service makes for the caller does not have from the first one: how it came, and through what. */
 const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce(?:account|orgid|orgpaths)|securetransport|useragent|referer|viaawsservice|calledvia(?:first|last)?)$/u;
@@ -300,6 +320,8 @@ const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce
 /** In what two requests of one call contradict each other, or null. `byService`: a service makes the first one because of the other. */
 function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], byService: boolean): string | null {
   if (digestOf([a.sessionPolicy, byService ? null : a.network]) !== digestOf([b.sessionPolicy, byService ? null : b.network])) return 'the session policy or the network is not that of the other request of the step';
+  const unserved = byService ? notServed(a, da, b, db) : null;
+  if (unserved !== null) return unserved;
   const other = sharedDeclarations(b, db);
   for (const [key, what] of sharedDeclarations(a, da)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
   return null;
