@@ -2,7 +2,7 @@
 
 Contracts: `stratovigil.request-classification/v0.2` and
 `stratovigil.classification-verification/v0.2`. Classifier 0.7.0, context
-builder 0.5.0, verifier 0.14.0.
+builder 0.6.0, verifier 0.15.0.
 
 ## What it answers
 

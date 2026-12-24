@@ -16,6 +16,8 @@ the normative vectors in `test/normative/vectors/`.
 | `kms-key` | any KMS action | key | identity, key policy | KMS grants (grant) | ALLOW and explicit DENY exact; implicit DENY fallback (KMS-01, KMS-03); RCP on a member-account key needs `KeyManager` evidence, else fallback (ORG-20) |
 | `s3` | any S3 action | bucket, object | identity, bucket policy | S3 ACLs (grant), Block Public Access (deny) | explicit DENY exact; ALLOW and implicit DENY fallback (XACCT-06..08) |
 | `iam-role-write`, `iam-user-write` | the twelve calls of [IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md) | IAM role, IAM user | identity | none | exact in one account; another account, a missing target or a role of a service: UNKNOWN |
+| `iam-pass-role` | `iam:PassRole` | IAM role | identity | none | exact in one account; conditions on a tag of the role: UNKNOWN |
+| `ec2-launch-...` | `ec2:RunInstances` | one resource of a launch, twelve types | identity | none | exact for the one resource; see [LAUNCH_PERMISSIONS_MODEL.md](../m4d/LAUNCH_PERMISSIONS_MODEL.md) |
 | none | anything else (SNS, IAM user resources, ...) | – | – | – | unsupported (CORE-13, ORG-21) |
 
 ## 2. Policy classes

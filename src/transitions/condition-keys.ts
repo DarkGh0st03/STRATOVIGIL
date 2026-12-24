@@ -29,9 +29,10 @@
  * logic of the conclusion, so both apply the same rule. Shared with the
  * future verifier (declared TCB).
  */
+import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const KEY_APPLICABILITY_VERSION = '0.2.0';
+export const KEY_APPLICABILITY_VERSION = '0.3.0';
 
 export type KeyApplicability =
   | { readonly kind: 'global' }
@@ -85,6 +86,30 @@ const iamKeys = (kind: 'role' | 'user', action: string): ServiceKeyRule => ({
 });
 const IAM_CHANGES = ['put#policy', 'delete#policy', 'attach#policy', 'detach#policy', 'put#permissionsboundary', 'delete#permissionsboundary'];
 
+/** The keys of the service that the documentation lists for a launch, for each type of resource. */
+const LAUNCH_KEYS: Readonly<Record<(typeof LAUNCH_RESOURCES)[number], string>> = {
+  'capacity-reservation': 'futurecapacityspecification islaunchtemplateresource launchtemplate',
+  image: 'imageid imagetype islaunchtemplateresource launchtemplate owner public resourcetag/ rootdevicetype',
+  instance: 'availabilityzone availabilityzoneid cpuoptionsamdsevsnp ebsoptimized instanceautorecovery instancebandwidthweighting instanceid instancemarkettype instancemetadatatags instanceprofile instancetype islaunchtemplateresource launchtemplate managedresourceoperator metadatahttpendpoint metadatahttpputresponsehoplimit metadatahttptokens placementgroup productcode rootdevicetype tenancy',
+  'key-pair': 'islaunchtemplateresource keypairname keypairtype launchtemplate resourcetag/',
+  'launch-template': 'islaunchtemplateresource launchtemplate managedresourceoperator resourcetag/',
+  'network-interface': 'associatepublicipaddress authorizedservice availabilityzone islaunchtemplateresource launchtemplate managedresourceoperator networkinterfaceid subnet vpc',
+  'placement-group': 'islaunchtemplateresource launchtemplate placementgroupname placementgroupstrategy resourcetag/',
+  'security-group': 'islaunchtemplateresource launchtemplate resourcetag/ securitygroupid vpc',
+  snapshot: 'islaunchtemplateresource launchtemplate owner parentvolume resourcetag/ snapshotid snapshottime volumesize',
+  'spot-instances-request': '',
+  subnet: 'availabilityzone availabilityzoneid islaunchtemplateresource launchtemplate resourcetag/ subnetid vpc',
+  volume: 'availabilityzone availabilityzoneid encrypted islaunchtemplateresource launchtemplate managedresourceoperator parentsnapshot volumeid volumeinitializationrate volumeiops volumesize volumethroughput volumetype',
+};
+const launchKeys = (type: (typeof LAUNCH_RESOURCES)[number]): ServiceKeyRule => ({
+  registryEntry: `ec2-launch-${type}`,
+  action: 'runinstances',
+  kind: 'listed',
+  prefix: 'ec2',
+  keys: ['region', ...LAUNCH_KEYS[type].split(' ').filter((k) => k !== '')].map((k) => `ec2:${k}`),
+  citations: [C('SAR-EC2', 'RunInstances: ActionConditionKeys, and ConditionKeys of the resource type')],
+});
+
 export const SERVICE_KEY_RULES: readonly ServiceKeyRule[] = Object.freeze([
   {
     registryEntry: 'sqs-queue',
@@ -106,6 +131,15 @@ export const SERVICE_KEY_RULES: readonly ServiceKeyRule[] = Object.freeze([
     citations: [C('SAR-STS', 'Actions defined by AWS STS: AssumeRole condition keys')],
   },
   ...(['role', 'user'] as const).flatMap((kind) => IAM_CHANGES.map((c) => iamKeys(kind, c.replace('#', kind)))),
+  {
+    registryEntry: 'iam-pass-role',
+    action: 'passrole',
+    kind: 'listed',
+    prefix: 'iam',
+    keys: ['iam:associatedresourcearn', 'iam:passedtoservice'],
+    citations: [C('SAR-IAM', 'PassRole: ActionConditionKeys')],
+  },
+  ...LAUNCH_RESOURCES.map(launchKeys),
 ] satisfies readonly ServiceKeyRule[]);
 
 /** Applicability of a condition key in the context of a supported request (registry entry and action). */

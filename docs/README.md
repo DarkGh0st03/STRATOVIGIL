@@ -175,6 +175,9 @@ these. `validate`, for one candidate of one step, does not use them.
 - [IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md):
   who decides the request of a call that changes the policies or the boundary
   of a role or a user.
+- [LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md):
+  the requests of a launch: `iam:PassRole` and `ec2:RunInstances` on one
+  resource.
 
 ## Reports (M5)
 

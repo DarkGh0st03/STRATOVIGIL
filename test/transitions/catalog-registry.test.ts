@@ -7,6 +7,7 @@ import {
   CATALOG_VERSION,
   CROSS_SERVICE_KEYS,
   DOC_SOURCES,
+  LAUNCH_RESOURCES,
   KEY_APPLICABILITY_VERSION,
   REGISTRY,
   REGISTRY_VERSION,
@@ -27,7 +28,7 @@ const facts = (service: string, action: string, type: string): Parameters<typeof
 
 describe('AC/DC registry seed (MC1)', () => {
   it('is versioned and every entry and class cites documentation that exists in the source list', () => {
-    expect(REGISTRY_VERSION).toBe('0.3.0');
+    expect(REGISTRY_VERSION).toBe('0.4.0');
     for (const entry of REGISTRY) {
       expect(entry.citations.length, entry.entryId).toBeGreaterThan(0);
       for (const c of [...entry.citations, ...entry.classes.flatMap((k) => k.citations), ...entry.unmodelled.flatMap((u) => u.citations), ...entry.limitations.flatMap((l) => l.citations)]) {
@@ -44,7 +45,7 @@ describe('AC/DC registry seed (MC1)', () => {
         }
       }
       expect(entry.classes.filter((k) => k.capability.grant).map((k) => k.policyClass).sort()).toEqual(
-        entry.entryId === 'sts-assume-role' ? ['identity', 'identity-group', 'trust'] : entry.entryId.startsWith('iam-') ? ['identity', 'identity-group'] : ['identity', 'identity-group', 'resource'],
+        entry.entryId === 'sts-assume-role' ? ['identity', 'identity-group', 'trust'] : /^(?:iam|ec2)-/u.test(entry.entryId) ? ['identity', 'identity-group'] : ['identity', 'identity-group', 'resource'],
       );
     }
   });
@@ -56,8 +57,10 @@ describe('AC/DC registry seed (MC1)', () => {
     expect(registryEntryFor(facts('sqs', 'SendMessage', 'queue'))?.entryId).toBe('sqs-queue');
     expect(registryEntryFor(facts('kms', 'Decrypt', 'key'))?.entryId).toBe('kms-key');
     expect(registryEntryFor(facts('s3', 'GetObject', 'object'))?.entryId).toBe('s3');
-    expect(registryEntryFor(facts('ec2', 'RunInstances', 'instance'))).toBeNull();
-    expect(registryEntryFor(facts('iam', 'PassRole', 'role'))).toBeNull();
+    expect(LAUNCH_RESOURCES.map((type) => registryEntryFor(facts('ec2', 'RunInstances', type))?.entryId)).toEqual(LAUNCH_RESOURCES.map((type) => `ec2-launch-${type}`));
+    for (const [action, type] of [['RunInstances', 'elastic-gpu'], ['RunInstances', ''], ['StartInstances', 'instance'], ['CreateTags', 'instance']] as const) expect(registryContextFor(facts('ec2', action, type)), action).toBeNull();
+    expect(registryEntryFor(facts('iam', 'PassRole', 'role'))?.entryId).toBe('iam-pass-role');
+    expect(registryContextFor(facts('iam', 'PassRole', 'user'))).toBeNull();
     for (const kind of ['Role', 'User']) {
       for (const action of [`Put${kind}Policy`, `Delete${kind}Policy`, `Attach${kind}Policy`, `Detach${kind}Policy`, `Put${kind}PermissionsBoundary`, `Delete${kind}PermissionsBoundary`]) {
         expect(registryEntryFor(facts('iam', action, kind.toLowerCase()))?.entryId, action).toBe(`iam-${kind.toLowerCase()}-write`);
@@ -101,7 +104,7 @@ describe('AC/DC registry seed (MC1)', () => {
 
 describe('transition catalog seed (FR37)', () => {
   it('declares the six FR37 families, AssumeRole first, with no implemented effect', () => {
-    expect(CATALOG_VERSION).toBe('0.3.0');
+    expect(CATALOG_VERSION).toBe('0.4.0');
     expect(CATALOG.map((f) => f.familyId)).toEqual([
       'assume-role',
       'pass-role-run-instances',
@@ -135,7 +138,7 @@ describe('transition catalog seed (FR37)', () => {
 
 describe('M2b-R2: condition-key applicability rules', () => {
   it('is versioned and cited', () => {
-    expect(KEY_APPLICABILITY_VERSION).toBe('0.2.0');
+    expect(KEY_APPLICABILITY_VERSION).toBe('0.3.0');
     for (const r of SERVICE_KEY_RULES) for (const c of r.citations) expect(Object.keys(DOC_SOURCES)).toContain(c.source);
   });
 
@@ -161,6 +164,10 @@ describe('M2b-R2: condition-key applicability rules', () => {
     expect([iam('iam:PolicyARN', 'AttachRolePolicy'), iam('iam:PolicyARN', 'DetachUserPolicy', 'user'), iam('iam:PolicyARN', 'PutRolePolicy')]).toEqual(['may-be-present', 'may-be-present', 'not-established']);
     expect([iam('iam:PermissionsBoundary', 'DeleteRolePermissionsBoundary'), iam('iam:ResourceTag/team', 'DeleteRolePolicy'), iam('iam:PassedToService', 'PutRolePolicy')]).toEqual(['may-be-present', 'may-be-present', 'not-established']);
     expect([iam('iam:RoleTemplateARN', 'PutRolePolicy'), iam('iam:RoleTemplateARN', 'DetachRolePolicy'), iam('iam:RoleTemplateARN', 'PutUserPolicy', 'user')]).toEqual(['may-be-present', 'not-established', 'not-established']);
+    const pass = (key: string): string => keyApplicability(key, 'iam-pass-role', 'iam:PassRole').kind;
+    expect([pass('iam:PassedToService'), pass('iam:AssociatedResourceArn'), pass('iam:PolicyARN'), pass('iam:ResourceTag/team')]).toEqual(['may-be-present', 'may-be-present', 'not-established', 'not-established']);
+    const launch = (type: string, key: string): string => keyApplicability(key, `ec2-launch-${type}`, 'ec2:RunInstances').kind;
+    expect([launch('instance', 'ec2:InstanceType'), launch('subnet', 'ec2:InstanceType'), launch('subnet', 'ec2:Vpc'), launch('image', 'ec2:ResourceTag/team'), launch('instance', 'ec2:ResourceTag/team'), launch('volume', 'ec2:Region')]).toEqual(['may-be-present', 'not-established', 'may-be-present', 'may-be-present', 'not-established', 'may-be-present']);
   });
 });
 

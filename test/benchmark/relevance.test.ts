@@ -49,7 +49,7 @@ describe('the evidence a path may need', () => {
   });
 
   it('is everything for a family that is not covered as a whole', () => {
-    const bounded = ['assume-role', 'modify-iam-policy', 'remove-permissions-boundary'];
+    const bounded = ['assume-role', 'pass-role-run-instances', 'modify-iam-policy', 'remove-permissions-boundary'];
     expect(boundedFamilies()).toEqual(bounded);
     for (const family of [...FR37_FAMILIES.filter((f) => !bounded.includes(f)), 'something-else', 'iam-policy-modification', 'toString']) expect([family, relevantEvidence({ transitions: [step(family)] })]).toEqual([family, sorted(EVIDENCE_KINDS)]);
   });

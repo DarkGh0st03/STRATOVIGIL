@@ -12,8 +12,9 @@ boundary of one identity is decided. What the call then changes is in
 | `iam:AttachRolePolicy`, `iam:DetachRolePolicy` | `iam:AttachUserPolicy`, `iam:DetachUserPolicy` |
 | `iam:PutRolePermissionsBoundary`, `iam:DeleteRolePermissionsBoundary` | `iam:PutUserPermissionsBoundary`, `iam:DeleteUserPermissionsBoundary` |
 
-No other call of IAM has an entry. That includes `iam:PassRole`, the change of
-a trust policy, and every change of a managed policy or of a group.
+Of the other calls of IAM only `iam:PassRole` has an entry
+([LAUNCH_PERMISSIONS_MODEL.md](LAUNCH_PERMISSIONS_MODEL.md)). The change of a
+trust policy and every change of a managed policy or of a group have none.
 
 ## Who decides
 

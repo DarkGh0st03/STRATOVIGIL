@@ -121,7 +121,7 @@ describe('what stays open', () => {
     const far = `arn:aws:iam::${MEMBER2}:role/changed`;
     const owned = [`arn:aws:iam::${MEMBER}:role/aws-service-role/x.amazonaws.com/AWSServiceRoleForX`, `arn:aws:iam::${MEMBER}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_x`];
     for (const [target, code, why] of [
-      [far, 'target-in-another-account', 'a change of an identity of another account'],
+      [far, 'target-in-another-account', 'a call that acts on the account of its caller only'],
       [`arn:aws:iam::${MEMBER}:role/ghost`, 'target-not-current', 'the caller or the target is not current'],
       ...owned.map((o) => [o, 'target-not-modifiable', 'the account does not change a role of a service'] as const),
     ] as const) {
@@ -140,7 +140,7 @@ describe('what stays open', () => {
 
   it('other calls of IAM, and a change asked on the other kind of identity', async () => {
     const inline = { all: doc(on('Allow', 'iam:*')) };
-    for (const [action, target] of [['iam:PassRole', ROLE], ['iam:UpdateAssumeRolePolicy', ROLE], ['iam:DeleteUser', USER], ['iam:PutRolePolicy', USER], ['iam:PutUserPolicy', ROLE]] as const) {
+    for (const [action, target] of [['iam:PassRole', USER], ['iam:UpdateAssumeRolePolicy', ROLE], ['iam:DeleteUser', USER], ['iam:PutRolePolicy', USER], ['iam:PutUserPolicy', ROLE]] as const) {
       const r = await outcome({ action, target, inline });
       expect([r.outcome, r.reasons], action).toEqual(['UNKNOWN', ['no-registry-entry']]);
     }

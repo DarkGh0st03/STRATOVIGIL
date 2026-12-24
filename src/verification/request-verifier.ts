@@ -68,9 +68,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.14.0';
+export const REQUEST_VERIFIER_VERSION = '0.15.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.7.0', resolver: '0.7.0', contextBuilder: '0.5.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.7.0', resolver: '0.8.0', contextBuilder: '0.6.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -129,7 +129,8 @@ interface Actors {
   readonly callerArn: string;
   readonly session: boolean;
   readonly user: boolean;
-  readonly target: ScopedIdentity;
+  /** The role or the user the call names; null for a resource of Amazon EC2. */
+  readonly target: ScopedIdentity | null;
 }
 
 const ROLE_ARN = /^arn:[a-z-]+:iam::[0-9]{12}:role\/(?:[!-~]*\/)?[A-Za-z0-9+=,.@_-]+$/u;
@@ -140,26 +141,67 @@ const SESSION_ARN = /^arn:[a-z-]+:sts::[0-9]{12}:assumed-role\/([A-Za-z0-9+=,.@_
 interface Act {
   readonly entry: string;
   readonly target: RegExp;
-  /** Assuming a role needs its trust policy and may meet RCPs. A change of an identity has neither. */
+  /** Assuming a role needs its trust policy and may meet RCPs. No other call here has either. */
   readonly assumes: boolean;
+  /** The call changes its target, which a service may keep for itself. */
+  readonly changes: boolean;
 }
-const ASSUME: Act = { entry: 'sts-assume-role', target: ROLE_ARN, assumes: true };
-const [CHANGE_ROLE, CHANGE_USER]: readonly [Act, Act] = [{ entry: 'iam-role-write', target: ROLE_ARN, assumes: false }, { entry: 'iam-user-write', target: USER_ARN, assumes: false }];
+/** What the ARN of a resource of a launch says: its region, its owner, its type and its id. */
+interface Launched {
+  readonly region: string;
+  readonly owned: boolean;
+  readonly type: string;
+  readonly id: string;
+}
+const ASSUME: Act = { entry: 'sts-assume-role', target: ROLE_ARN, assumes: true, changes: false };
+const [CHANGE_ROLE, CHANGE_USER]: readonly [Act, Act] = [{ entry: 'iam-role-write', target: ROLE_ARN, assumes: false, changes: true }, { entry: 'iam-user-write', target: USER_ARN, assumes: false, changes: true }];
+const PASS: Act = { entry: 'iam-pass-role', target: ROLE_ARN, assumes: false, changes: false };
 /** The calls that change one role or one user, by their names in the IAM API. */
 const ACTS: ReadonlyMap<string, Act> = new Map([
   ['sts:AssumeRole', ASSUME],
+  ['iam:PassRole', PASS],
   ...['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_ROLE] as const),
   ...['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_USER] as const),
 ]);
+const EC2_ARN = /^arn:[a-z-]+:ec2:([a-z0-9-]+):([0-9]{12}|):([a-z-]+)\/([^/*?]+|\*)$/u;
+/** What a launch can name, with the key that holds its id, and what it makes: that has no id before the call. */
+const NAMED: ReadonlyMap<string, string | null> = new Map([
+  ['capacity-reservation', null],
+  ['image', 'ec2:imageid'],
+  ['key-pair', 'ec2:keypairname'],
+  ['launch-template', null],
+  ['network-interface', 'ec2:networkinterfaceid'],
+  ['placement-group', 'ec2:placementgroupname'],
+  ['security-group', 'ec2:securitygroupid'],
+  ['snapshot', 'ec2:snapshotid'],
+  ['subnet', 'ec2:subnetid'],
+]);
+const MADE: ReadonlySet<string> = new Set(['instance', 'network-interface', 'spot-instances-request', 'volume']);
+function launchedOf(spec: RequestSpec): Launched | null {
+  const m = spec.action === 'ec2:RunInstances' ? EC2_ARN.exec(spec.resourceArn) : null;
+  const [, region = '', account = '', type = '', id = ''] = m ?? [];
+  return m !== null && (id === '*' ? MADE.has(type) : NAMED.has(type)) ? { region, owned: account !== '', type, id } : null;
+}
+/** The act of a request, or null when the fragment does not know it. */
+function actOf(spec: RequestSpec): Act | null {
+  const launched = launchedOf(spec);
+  if (launched !== null) return { entry: `ec2-launch-${launched.type}`, target: EC2_ARN, assumes: false, changes: false };
+  const act = ACTS.get(spec.action);
+  return act?.target.test(spec.resourceArn) === true ? act : null;
+}
+/** What AWS says a policy that grants or denies `iam:PassRole` cannot rely on: a tag of the role. */
+const UNRELIABLE = /^(?:aws|iam):resourcetag\//u;
+
 /** Roles that belong to an AWS service: the account does not change them. */
 const SERVICE_OWNED = /:role\/aws-(?:service-role|reserved)\//u;
 
 function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
-  const act = ACTS.get(spec.action);
-  if (act?.target.test(spec.resourceArn) !== true) return no('only sts:AssumeRole on a role, and the changes of one role or user, are in the fragment');
-  if (!act.assumes && accountOf(spec.principalArn) !== spec.resourceAccountId) return no('a change of an identity of another account');
-  if (!act.assumes && SERVICE_OWNED.test(spec.resourceArn)) return no('the account does not change a role of a service');
-  if (accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not the account of the role');
+  const act = actOf(spec);
+  if (act === null) return no('only sts:AssumeRole and iam:PassRole on a role, the changes of one role or user, and ec2:RunInstances on one resource are in the fragment');
+  if (!act.assumes && accountOf(spec.principalArn) !== spec.resourceAccountId) return no('a call that acts on the account of its caller only');
+  if (act.changes && SERVICE_OWNED.test(spec.resourceArn)) return no('the account does not change a role of a service');
+  const launched = launchedOf(spec);
+  if (launched?.owned !== false && accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not that of the resource');
   let callerArn = spec.principalArn;
   const session = SESSION_ARN.exec(spec.principalArn);
   if (session !== null) {
@@ -177,8 +219,8 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   const partition = ev.snapshot.scope.partition;
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
   const caller = ev.current('principal', callerArn);
-  const target = ev.current('principal', spec.resourceArn);
-  if (caller === null || target === null) return no('the caller or the target is not current');
+  const target = launched === null ? ev.current('principal', spec.resourceArn) : null;
+  if (caller === null || (target === null && launched === null)) return no('the caller or the target is not current');
   return { ok: true, value: { act, caller, callerArn, session: session !== null, user, target } };
 }
 
@@ -275,6 +317,13 @@ function subjectOf(key: string, spec: RequestSpec): string {
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (!canHave(key, none ? [] : values, a.user, spec)) return false;
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  if (a.act === PASS && UNRELIABLE.test(key)) return false;
+  const launched = launchedOf(spec);
+  if (launched !== null) {
+    if (key === 'ec2:region') return values.every((v) => v === launched.region);
+    if (key === NAMED.get(launched.type) && launched.id !== '*') return values.every((v) => v === launched.id);
+    if (key === 'aws:resourceorgpaths' && !launched.owned) return true;
+  }
   // AWS STS puts nothing about a second factor in what it gives for a role.
   if (!a.user && SECOND_FACTOR.has(key)) return values.every((v) => SECOND_FACTOR.get(key) === v);
   if (supported(key, none ? [] : values, spec) === false) return false;
@@ -302,7 +351,11 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || (a.act === PASS && UNRELIABLE.test(key))) return true;
+  if (agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  const launched = launchedOf(spec);
+  if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
+  if (launched?.owned === false && key === 'aws:resourceorgpaths') return false;
   if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
   return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
 }
@@ -314,6 +367,10 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
     if (m.role === 'standalone') return single('D', null);
     return m.role === 'unknown' || m.organizationId === null ? `the organisation of ${accountId} is not established` : single('D', m.organizationId);
   };
+  const launched = launchedOf(spec);
+  if (launched !== null && key === 'aws:requestedregion') return single('D', launched.region);
+  // The ARN of an image or a snapshot names no owner.
+  if (launched?.owned === false && /^aws:resource(?:account|orgid|orgpaths)$/u.test(key)) return null;
   switch (key) {
     case 'aws:principalaccount':
       return single('D', accountOf(a.callerArn));
@@ -470,6 +527,9 @@ function calls(entryId: string, p: VPolicy, groupPolicies: number, numbers: Set<
   return true;
 }
 
+/** Stands for the `*` of an ARN in a call: the evaluator would ask about a set of resources. No policy may name it. */
+const STAND_IN = '!';
+
 /** The verifier's own call: policies by their place in the claim, no condition and so no context. */
 function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], held: ReadonlySet<string>): EvaluatorCall {
   const of = (policyClass: VPolicy['policyClass'], level: number | null = null): { name: string; document: unknown }[] =>
@@ -478,7 +538,7 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
   return {
     schema: EVALUATOR_CALL_SCHEMA,
     mode: 'Strict',
-    request: { principal: spec.principalArn, action: spec.action, resource: spec.resourceArn, resourceAccount: spec.resourceAccountId, context: [] },
+    request: { principal: spec.principalArn, action: spec.action, resource: launchedOf(spec)?.id === '*' ? spec.resourceArn.replace(/\*$/u, STAND_IN) : spec.resourceArn, resourceAccount: spec.resourceAccountId, context: [] },
     policies: {
       // The evaluator knows no group policies: they grant and deny as the user's own do.
       identity: [...of('identity'), ...of('identity-group')],
@@ -673,6 +733,10 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   if (!checks.clean()) return verdict();
 
   const documents = order.map((p) => p.document);
+  if (launchedOf(spec.data)?.id === '*' && documents.some((d) => statementsOf(d).some((s) => JSON.stringify([rec(s)?.['Resource'], rec(s)?.['NotResource']]).includes(STAND_IN)))) {
+    checks.add('fragment', 'inconclusive', 'a policy names a resource with the character that stands for one still to be made');
+    return verdict();
+  }
   const reading = readConditions(documents);
   const named = new Set([...reading.tests.map((t) => t.key), ...reading.unread.flatMap((u) => (u.key === null ? [] : [foldKey(u.key)]))]);
   const compared = (key: string) => reading.tests.filter((t) => t.key === key && t.type !== 'presence');
@@ -803,6 +867,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   // Every declaration the conclusion rests on is listed, and no other.
   const required = new Set(assumptions);
   if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(listing(spec.data.sessionPolicy.assumptionId, 'policy class session'));
+  if (launchedOf(spec.data)?.id === '*') required.add(listing('model-created-resource-name', 'a resource that the call creates is authorized under the ARN of its type that ends in /*'));
   if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
   for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));
   if (actors.value.act.assumes && decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);

@@ -29,11 +29,11 @@
  */
 import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
-import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
+import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource, unreliableKey, type KeyApplicability } from '../transitions/index.js';
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.5.0';
+export const CONTEXT_BUILDER_VERSION = '0.6.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -138,6 +138,10 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   for (const key of ['aws:PrincipalServiceName', 'aws:PrincipalServiceNamesList']) put(absentFor(key, principalRefs, 'only an AWS service principal has a service name (IAM-KEYS)'));
   put(absentFor('aws:AssumedRoot', principalRefs, 'only credentials of sts:AssumeRoot carry it (IAM-KEYS)'));
   put(orgKey('aws:PrincipalOrgID', resolution.principalAccount));
+  const launched = resolution.registryEntry?.launched === undefined ? null : launchedResource(facts.resource.arn);
+  if (launched !== null) put({ key: 'aws:RequestedRegion', value: { state: 'present', value: launched.region }, classification: 'D', justification: { kind: 'evidence', refs: [`request:resource:${facts.resource.arn}`], rule: 'a launch is sent to the region of its resources' } });
+  // The ARN of an image or a snapshot does not say who owns it.
+  if (launched?.owned === false) return out;
   put({ key: 'aws:ResourceAccount', value: { state: 'present', value: facts.resource.accountId }, classification: 'D', justification: { kind: 'evidence', refs: evidenceRefs(resolution.resourceAccount?.evidence ?? [], `request:resource:${facts.resource.arn}`), rule: 'account of the resource' } });
   put(orgKey('aws:ResourceOrgID', resolution.resourceAccount));
   for (const [key, account] of [['aws:PrincipalOrgPaths', resolution.principalAccount], ['aws:ResourceOrgPaths', resolution.resourceAccount]] as const) {
@@ -202,6 +206,8 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
 function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): readonly Bounds[] {
   const p = resolution.facts?.principal;
   if (p === undefined) return [];
+  const { registryEntry } = resolution;
+  if (unreliableKey(registryEntry, key)) return [{ absent: false, fits: () => false, rule: `AWS says that a policy of ${spec.action} cannot rely on this key` }];
   return [...documentedBounds(key, spec, p.kind === 'iam-user'), boundsWithFlag(key, spec), boundsBeside(key, spec, domain), fromEvidence(key, resolution, spec, p)].filter((b) => b !== null);
 }
 
@@ -211,6 +217,13 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
     return { absent: true, fits: (v) => key === 'aws:multifactorauthpresent' && v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
   }
   const direct = spec.network.state === 'not-via-vpc-endpoint';
+  const entry = resolution.registryEntry;
+  const launched = entry?.launched === undefined ? null : launchedResource(spec.resourceArn);
+  if (launched !== null) {
+    if (key === 'ec2:region') return { absent: true, fits: (v) => v === launched.region, rule: 'the region is that of the resource' };
+    if (key === entry?.launched?.idKey && !launched.created) return { absent: true, fits: (v) => v === launched.id, rule: 'the id is that of the resource' };
+    if (key === 'aws:resourceorgpaths' && !launched.owned) return null;
+  }
   switch (key) {
     case 'aws:userid': {
       const id = resolution.principalUniqueId;

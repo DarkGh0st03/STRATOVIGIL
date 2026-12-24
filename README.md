@@ -84,7 +84,9 @@ scope is narrow and deliberately conservative. Read it and the
   ([PATH_BINDING_MODEL.md](docs/phase-08/m4d/PATH_BINDING_MODEL.md)). Role
   assumption, and changes of the policies or the boundary of one role or user
   ([IDENTITY_CHANGE_MODEL.md](docs/phase-08/m4d/IDENTITY_CHANGE_MODEL.md)), can
-  be concluded; the other transition families stay `UNKNOWN`.
+  be concluded; of a launch only its single requests
+  ([LAUNCH_PERMISSIONS_MODEL.md](docs/phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md));
+  the other transition families stay `UNKNOWN`.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
   context key. A result counts only with its verification status; missing,

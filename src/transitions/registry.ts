@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.3.0';
+export const REGISTRY_VERSION = '0.4.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -88,8 +88,20 @@ export interface RegistryEntry {
    * resource has no entry: nothing is said about its policy sources.
    */
   readonly exact?: true;
-  /** The call names a resource of the account of the caller and cannot name another: a request that does has no decision. */
+  /** The entry is about a resource of the account of the caller: a request that names another has no decision. */
   readonly sameAccountOnly?: true;
+  /** The resource is an IAM identity that has to be current in the evidence. */
+  readonly targetInEvidence?: true;
+  /** The call changes the resource, which an AWS service may keep for itself. */
+  readonly changesTarget?: true;
+  /**
+   * The resource is one of Amazon EC2: its ARN has a region, the one the call
+   * is sent to, and its id. `creates` says whether the call makes it: always,
+   * or when it names none. What a call makes has no id yet.
+   */
+  readonly launched?: { readonly creates: 'always' | 'never' | 'unless-named'; readonly idKey: string | null };
+  /** Condition keys (lower case; one that ends in `/` stands for every key it begins) on which AWS says a policy of this action cannot rely. */
+  readonly unreliableKeys?: readonly string[];
   /** Whether the resource-based (or trust) policy must grant: always, or only cross-account. */
   readonly resourceGrantRequired: 'always' | 'cross-account';
   readonly classes: readonly ClassRule[];
@@ -176,6 +188,8 @@ const iamWrite = (kind: 'role' | 'user', actions: readonly string[]): RegistryEn
   resourceTypes: [kind],
   exact: true,
   sameAccountOnly: true,
+  targetInEvidence: true,
+  changesTarget: true,
   resourceGrantRequired: 'cross-account',
   classes: [IDENTITY, IDENTITY_GROUP, BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
   unmodelled: [],
@@ -184,6 +198,36 @@ const iamWrite = (kind: 'role' | 'user', actions: readonly string[]): RegistryEn
     { text: `whether the ${kind} can be modified, the quotas, and whether the policy exists and can be attached are not evaluated`, citations: [C('IAM-SLR', 'Service-linked roles: the service defines the permissions')] },
   ],
   citations: [C('SAR-IAM', `Actions on the ${kind} resource type`), C('IAM-EL', 'Policy evaluation logic'), C('IAM-BND', 'Permissions boundaries for IAM entities')],
+});
+
+/** The types of resource that a launch can name or create in Amazon EC2 itself. */
+export const LAUNCH_RESOURCES = Object.freeze(['capacity-reservation', 'image', 'instance', 'key-pair', 'launch-template', 'network-interface', 'placement-group', 'security-group', 'snapshot', 'spot-instances-request', 'subnet', 'volume'] as const);
+
+/**
+ * The authorization of a launch for one of its resources. A launch needs it
+ * for each resource it names or creates; no resource of these types has a
+ * policy, and Amazon EC2 is not among the services that support RCPs.
+ */
+const ID_KEYS: Readonly<Partial<Record<(typeof LAUNCH_RESOURCES)[number], string>>> = { image: 'ec2:imageid', 'key-pair': 'ec2:keypairname', 'network-interface': 'ec2:networkinterfaceid', 'placement-group': 'ec2:placementgroupname', 'security-group': 'ec2:securitygroupid', snapshot: 'ec2:snapshotid', subnet: 'ec2:subnetid' };
+const CREATED: ReadonlySet<string> = new Set(['instance', 'spot-instances-request', 'volume']);
+const launch = (type: (typeof LAUNCH_RESOURCES)[number]): RegistryEntry => ({
+  entryId: `ec2-launch-${type}`,
+  description: `ec2:RunInstances on one ${type}`,
+  service: 'ec2',
+  actions: ['RunInstances'],
+  resourceTypes: [type],
+  exact: true,
+  sameAccountOnly: true,
+  launched: { creates: CREATED.has(type) ? 'always' : type === 'network-interface' ? 'unless-named' : 'never', idKey: ID_KEYS[type] ?? null },
+  resourceGrantRequired: 'cross-account',
+  classes: [IDENTITY, IDENTITY_GROUP, BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+  unmodelled: [],
+  limitations: [
+    AUTHORIZATION_ONLY,
+    { text: 'one resource of the launch only: the launch also needs the authorization for every other resource, iam:PassRole for the role of an instance profile, and ec2:CreateTags for the tags it gives', citations: [C('EC2-RUN', 'Launch instances (RunInstances)'), C('IAM-PASSROLE', 'Granting a user permissions to pass a role to an AWS service')] },
+    { text: 'whether the account may use an image or a snapshot of another account is not evaluated', citations: [C('SAR-EC2', 'RunInstances: image, snapshot')] },
+  ],
+  citations: [C('SAR-EC2', `RunInstances: ${type}`), C('IAM-EL', 'Policy evaluation logic')],
 });
 
 export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
@@ -283,6 +327,26 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
   },
   iamWrite('role', ['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary']),
   iamWrite('user', ['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary']),
+  {
+    entryId: 'iam-pass-role',
+    description: 'iam:PassRole on an IAM role: the permission to give a role to an AWS service of the same account',
+    service: 'iam',
+    actions: ['PassRole'],
+    resourceTypes: ['role'],
+    exact: true,
+    sameAccountOnly: true,
+    targetInEvidence: true,
+    unreliableKeys: ['aws:resourcetag/', 'iam:resourcetag/'],
+    resourceGrantRequired: 'cross-account',
+    classes: [IDENTITY, IDENTITY_GROUP, BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+    unmodelled: [],
+    limitations: [
+      AUTHORIZATION_ONLY,
+      { text: 'whether the trust policy of the role lets the service assume it is not evaluated', citations: [C('IAM-PASSROLE', 'a trust policy for the role that allows the service to assume the role')] },
+    ],
+    citations: [C('IAM-PASSROLE', 'Granting a user permissions to pass a role to an AWS service'), C('SAR-IAM', 'PassRole'), C('IAM-EL', 'Policy evaluation logic')],
+  },
+  ...LAUNCH_RESOURCES.map(launch),
 ] satisfies readonly RegistryEntry[]);
 
 /**
@@ -323,6 +387,23 @@ export function registryContextFor(facts: Pick<RequestFacts, 'service' | 'action
 export function registryEntryFor(facts: Pick<RequestFacts, 'service' | 'action' | 'resource'>): RegistryEntry | null {
   const context = registryContextFor(facts);
   return context?.actionSupported === true ? context.entry : null;
+}
+
+/** Whether AWS says that a policy of this entry cannot rely on the key. */
+export function unreliableKey(entry: RegistryEntry | null, key: string): boolean {
+  const k = key.toLowerCase();
+  return entry?.unreliableKeys?.some((u) => (u.endsWith('/') ? k.startsWith(u) : k === u)) ?? false;
+}
+
+/** The assumption of every request about a resource that the call makes. AWS gives it an id only afterwards. */
+export const CREATED_NAME_ASSUMPTION = 'model-created-resource-name';
+export const CREATED_NAME_SUBJECT = 'a resource that the call creates is authorized under the ARN of its type that ends in /*';
+
+/** The region and the id in the ARN of a resource of Amazon EC2, and whether the ARN stands for one still to be made. */
+export function launchedResource(arn: string): { readonly region: string; readonly id: string; readonly created: boolean; readonly owned: boolean } | null {
+  const m = /^arn:[a-z-]+:ec2:([a-z0-9-]+):([0-9]{12})?:[a-z-]+\/([^/]+)$/u.exec(arn);
+  const id = m?.[3] ?? '';
+  return m === null || (id !== '*' && /[*?]/u.test(id)) ? null : { region: m[1] ?? '', id, created: id === '*', owned: m[2] !== undefined };
 }
 
 /** Documented RCP service applicability: whether the service is listed as supporting RCPs. */

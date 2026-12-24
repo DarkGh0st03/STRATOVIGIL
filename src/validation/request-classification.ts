@@ -58,7 +58,7 @@ import {
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
+import { CATALOG_VERSION, CREATED_NAME_ASSUMPTION, CREATED_NAME_SUBJECT, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, launchedResource } from '../transitions/index.js';
 import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
 import { extractAtoms, normalizeKey, readsAnotherForm, type Atom } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
@@ -190,6 +190,7 @@ function statusOf(cells: readonly ClassificationCell[]): ClassificationStatus {
 /** Declared assumptions, choices and environment variables the result rests on. */
 function assumptionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string>): Assumption[] {
   const out: Assumption[] = [];
+  if (launchedResource(resolved.facts?.resource.arn ?? '')?.created === true) out.push({ assumptionId: CREATED_NAME_ASSUMPTION, subject: CREATED_NAME_SUBJECT });
   for (const c of resolved.coverage) for (const e of c.evidence) if (e.startsWith('assumption:')) out.push({ assumptionId: e.slice('assumption:'.length), subject: `policy class ${c.policyClass}` });
   for (const e of resolved.context.entries) {
     if (!referenced.has(normalizeKey(e.key))) continue;

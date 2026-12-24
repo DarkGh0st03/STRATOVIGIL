@@ -60,9 +60,9 @@ import { EVALUATION_LIMITS } from '../domain/index.js';
 import { currentListingCompleteness, currentSlotStatus } from '../evidence/index.js';
 import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
-import { REGISTRY_VERSION, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
+import { REGISTRY_VERSION, launchedResource, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.7.0';
+export const RESOLVER_VERSION = '0.8.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -395,7 +395,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   const ownerArn = resourceArn.service === 's3' ? `arn:${ix.partition}:s3:::${resourceArn.resource.split('/')[0] ?? ''}` : spec.resourceArn;
   const ownerKind = resourceArn.service === 'iam' ? 'principal' : 'resource';
   const resourceOwner = ix.current(ownerKind, ownerArn);
-  if (resourceArn.account === '') {
+  if (resourceArn.account === '' && resourceArn.service !== 'ec2') {
     // No account in the ARN (S3): the account must come from the resource evidence.
     const identity = resourceOwner.id === null ? undefined : snapshot.identities.find((i) => i.identityId === resourceOwner.id);
     if (identity?.accountId !== spec.resourceAccountId) {
@@ -468,11 +468,18 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     return { ...empty(), facts, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence };
   }
 
-  // The target of a change of an IAM identity is one that exists, that its account can change, in the account of the caller.
   if (entry.sameAccountOnly === true) {
     if (!facts.sameAccount) blockers.push(blocker('target-in-another-account', `${spec.action} acts on the account of the caller only`, [spec.resourceArn]));
-    if (resourceOwner.id === null) blockers.push(blocker('target-not-current', resourceOwner.reason, [spec.resourceArn]));
+  }
+  if (entry.targetInEvidence === true && resourceOwner.id === null) blockers.push(blocker('target-not-current', resourceOwner.reason, [spec.resourceArn]));
+  if (entry.changesTarget === true) {
     if (/:role\/aws-(?:service-role|reserved)\//u.test(spec.resourceArn)) blockers.push(blocker('target-not-modifiable', 'the role belongs to an AWS service, which alone defines its permissions', [spec.resourceArn]));
+  }
+
+  if (entry.launched !== undefined) {
+    const { creates } = entry.launched;
+    const launched = launchedResource(spec.resourceArn);
+    if (launched === null || (creates !== 'unless-named' && launched.created !== (creates === 'always'))) blockers.push(blocker('launch-resource-name', creates === 'always' ? 'what a launch creates has no id yet: its ARN ends in /*' : 'the ARN does not name one resource of a region', [spec.resourceArn]));
   }
 
   // Policy classes ---------------------------------------------------------

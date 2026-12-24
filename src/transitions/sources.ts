@@ -31,6 +31,10 @@ export const DOC_SOURCES = Object.freeze({
   'SAR-STS': 'https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecuritytokenservice.html',
   /** The machine-readable form of the page for IAM, which the page itself is too long to be read whole. */
   'SAR-IAM': 'https://servicereference.us-east-1.amazonaws.com/v1/iam/iam.json',
+  /** The same form for Amazon EC2. */
+  'SAR-EC2': 'https://servicereference.us-east-1.amazonaws.com/v1/ec2/ec2.json',
+  'IAM-PASSROLE': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html',
+  'EC2-RUN': 'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ExamplePolicies_EC2.html',
   'SAR-S3': 'https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html',
   'STS-AR': 'https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html',
   'KMS-STATE': 'https://docs.aws.amazon.com/kms/latest/developerguide/key-state.html',
@@ -48,7 +52,7 @@ export const DOC_READ = Object.freeze({
   m2b: '2026-12-08',
   /** IAM-KEYS (cross-service keys), IAM-GROUPS, SAR-SQS, SAR-STS, SAR-S3, STS-AR, KMS-STATE, S3-SSEKMS, SQS-KMS, read for the M2b-R corrections. */
   m2bR: '2026-12-08',
-  /** SAR-IAM, and IAM-BND, IAM-SLR and ORG-RCP again, for the requests that change IAM policies. */
+  /** SAR-IAM, SAR-EC2, IAM-PASSROLE and EC2-RUN, and IAM-BND, IAM-SLR and ORG-RCP again, for the requests that change IAM policies, pass a role or launch an instance. */
   m4d: '2026-12-24',
 });
 

@@ -14,9 +14,10 @@
  * no family describes an operation to execute.
  */
 import type { EvidenceClass } from '../domain/index.js';
+import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const CATALOG_VERSION = '0.3.0';
+export const CATALOG_VERSION = '0.4.0';
 
 export type FamilyStatus =
   /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
@@ -90,16 +91,20 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   },
   {
     familyId: 'pass-role-run-instances',
-    version: '0.1.0',
+    version: '0.2.0',
     title: 'iam:PassRole with ec2:RunInstances',
-    status: 'unsupported',
-    inputs: [],
-    preconditions: [],
-    requiredEvidence: [...PRINCIPAL_EVIDENCE, 'resource'],
-    requestContexts: [],
+    status: 'request-context',
+    inputs: [
+      { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity' },
+      { name: 'passed role ARN', classification: 'D', note: 'must resolve to a current role of the account of the caller' },
+      { name: 'ARN of each resource of the launch', classification: 'D', note: 'supplied: the evidence does not hold it' },
+    ],
+    preconditions: ['caller and passed role exist at the analysis time', 'each call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
+    requiredEvidence: PRINCIPAL_EVIDENCE,
+    requestContexts: [{ registryEntry: 'iam-pass-role', action: 'iam:PassRole', resource: 'passed role ARN' }, ...LAUNCH_RESOURCES.map((type) => ({ registryEntry: `ec2-launch-${type}`, action: 'ec2:RunInstances', resource: `${type} ARN` }))],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['no registry entry for iam:PassRole or ec2:RunInstances in v0.1'],
-    citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
+    unsupported: ['the launch as a whole: each request is about one resource', 'ec2:CreateTags for the tags of a launch', 'resources that another account shares'],
+    citations: [{ source: 'IAM-PASSROLE', section: 'Granting a user permissions to pass a role to an AWS service' }, { source: 'EC2-RUN', section: 'Launch instances (RunInstances)' }],
   },
   {
     familyId: 'instance-credentials',

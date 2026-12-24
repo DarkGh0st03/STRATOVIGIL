@@ -312,12 +312,13 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
   return { ok: true, policies: out, levels };
 }
 
-export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
   const identity = await identityPolicies(ev, read, caller, attached);
   if (!identity.ok) return no(identity.reason);
   const pb = await boundary(ev, read, caller, attached);
   if (!pb.ok) return no(pb.reason);
-  const t = takesPart.trust ? await trust(ev, read, target, caller) : { ok: true as const, policies: [] };
+  if (takesPart.trust && target === null) return no('the role has no identity in the evidence');
+  const t = takesPart.trust && target !== null ? await trust(ev, read, target, caller) : { ok: true as const, policies: [] };
   if (!t.ok) return no(t.reason);
   const scp = await orgPolicies(ev, read, callerAccount, 'scp');
   if (!scp.ok) return no(scp.reason);
