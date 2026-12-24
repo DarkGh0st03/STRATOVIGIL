@@ -12,60 +12,41 @@ actions it models, and it never contacts AWS.
 scope is narrow and deliberately conservative. Read it and the
 [known limitations](docs/LIMITATIONS.md) before relying on any output.
 
+## Try it
+
+With Node.js 26.14.0 and npm 11.21.3:
+
+```sh
+git clone https://github.com/DarkGh0st03/STRATOVIGIL.git
+cd STRATOVIGIL
+npm ci --ignore-scripts
+npm run demo:report
+```
+
+This goes from bundled synthetic evidence to seven reports and shows every
+outcome. [GETTING_STARTED.md](docs/GETTING_STARTED.md) says what they mean and
+how to do the same by hand.
+
 ## Current scope
 
 - **Input:** synthetic fixtures in the project's own format only
   (`test/fixtures/`). There is no AWS acquisition, no credential handling and
-  no import of third-party tool output.
+  no reader for the output of another tool. One thing that another tool found
+  can be stored, in the project's format: which resources it reported as exposed
+  to the internet. No outcome depends on it.
 - **Evidence model:** snapshot, coverage, provenance, freshness and conflicts
   ([INFORMATION_MODEL.md](docs/phase-08/m1/INFORMATION_MODEL.md)); IAM group
-  evidence ([IAM_GROUP_EVIDENCE_MODEL.md](docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md));
-  an evidence-state foundation
-  ([EVIDENCE_STATE_MODEL.md](docs/phase-08/m4a/EVIDENCE_STATE_MODEL.md)) and
-  hypothetical state overlays over it
-  ([STATE_OVERLAY_MODEL.md](docs/phase-08/m4a/STATE_OVERLAY_MODEL.md)), with a
-  defensive adapter from M1 policy-slot and listing evidence
-  ([M1_OVERLAY_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_OVERLAY_ADAPTER_MODEL.md))
-  and a verifier of its lineage to the ingest run it translates
-  ([M1_ADAPTER_LINEAGE.md](docs/phase-08/m4a/M1_ADAPTER_LINEAGE.md)), and an
-  informational adapter of IAM group evidence (memberships and group policy
-  slots, no permission derived) with a group-evidence manifest and its lineage
-  ([M1_GROUP_ADAPTER_MODEL.md](docs/phase-08/m4a/M1_GROUP_ADAPTER_MODEL.md)),
-  and which group policies apply to one user, with membership, applicability
-  and authorization kept apart and every gap reported
-  ([GROUP_APPLICABILITY_MODEL.md](docs/phase-08/m4a/GROUP_APPLICABILITY_MODEL.md)),
-  and a verifier that replays the write sets of an overlay from a verified seed
-  ([OVERLAY_ANCESTRY_MODEL.md](docs/phase-08/m4a/OVERLAY_ANCESTRY_MODEL.md)),
-  and abstract variable environments that record which facts of a modelled
-  request are determined, chosen, environmental or unknown
-  ([VARIABLE_ENVIRONMENT_MODEL.md](docs/phase-08/m4a/VARIABLE_ENVIRONMENT_MODEL.md)),
-  with a verifier that ties a stored environment to a verified overlay history
-  and a named freshness policy
-  ([ENVIRONMENT_DERIVATION_MODEL.md](docs/phase-08/m4a/ENVIRONMENT_DERIVATION_MODEL.md)),
-  and a checker of supplied abstract transitions over those environments that
-  reports unidentified effects as unknown
-  ([ABSTRACT_TRANSITION_MODEL.md](docs/phase-08/m4a/ABSTRACT_TRANSITION_MODEL.md)),
-  joined read-only in an assessment of stored transitions
-  ([TRANSITION_ASSESSMENT_MODEL.md](docs/phase-08/m4a/TRANSITION_ASSESSMENT_MODEL.md)),
-  and a checker of supplied operation claims against a versioned catalog of
-  documented IAM operation effects
-  ([OPERATIONAL_TRANSITION_MODEL.md](docs/phase-08/m4a/OPERATIONAL_TRANSITION_MODEL.md)),
-  and a checker of supplied transition histories: bindings between steps,
-  principal and session, and persistent session constraints
-  ([TRANSITION_HISTORY_MODEL.md](docs/phase-08/m4a/TRANSITION_HISTORY_MODEL.md)),
-  recorded by the engine and reconstructed by an independent verifier, with a
-  history exposed as modelled only when the verification succeeds
-  ([HISTORY_VERIFICATION_MODEL.md](docs/phase-08/m4a/HISTORY_VERIFICATION_MODEL.md)).
-- **Condition fragments (M4b, one request at a time):** one-variable
-  condition atoms extracted from policies with every unsupported construct
-  named, an exact algebra of their value sets, wildcard patterns and set
-  operators included, checked against brute force and the pinned evaluator, partitions of the keys of one request into disjoint
-  covering regions with provenance, declared budgets, and a semantic profile
-  digest ([FRAGMENT_ALGEBRA_MODEL.md](docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md)).
-  Residuals of condition blocks, in which missing information is never a
-  conclusion, over contexts read from a verified environment and bound to it
-  ([CONDITION_RESIDUAL_MODEL.md](docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md)).
-  It decides no request.
+  evidence ([IAM_GROUP_EVIDENCE_MODEL.md](docs/phase-08/iam-group/IAM_GROUP_EVIDENCE_MODEL.md)),
+  from which alone no permission is derived.
+- **States and histories (M4a):** hypothetical states over the evidence, and
+  supplied histories of steps, recorded by the engine and reconstructed by an
+  independent verifier. Missing information stays unknown
+  ([list of the documents](docs/README.md#evidence-state-foundation-and-state-overlays-m4a-increments)).
+- **Conditions (M4b):** the values of each context key are split into regions on
+  which every condition has one truth value. Every construct that is not
+  supported is named. This part alone decides no request
+  ([FRAGMENT_ALGEBRA_MODEL.md](docs/phase-08/m4b/FRAGMENT_ALGEBRA_MODEL.md),
+  [CONDITION_RESIDUAL_MODEL.md](docs/phase-08/m4b/CONDITION_RESIDUAL_MODEL.md)).
 - **Request classification (M4c, one supplied request):** the decision of the
   model over every state the context may have, exposed only when an
   independent verifier obtains it again, with what stays uncertain
@@ -88,8 +69,7 @@ scope is narrow and deliberately conservative. Read it and the
   ([LAUNCH_PERMISSIONS_MODEL.md](docs/phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md))
   and the reading of an object of Amazon S3
   ([OBJECT_ACCESS_MODEL.md](docs/phase-08/m4d/OBJECT_ACCESS_MODEL.md))
-  can be concluded;
-  the other transition families stay `UNKNOWN`.
+  can be concluded; the other transition families stay `UNKNOWN`.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
   context key. A result counts only with its verification status; missing,
@@ -107,9 +87,9 @@ stratovigil validate --workspace <dir> --run <ingest-run-id> --spec <file>
 stratovigil verify --workspace <dir> --run <validate-run-id or classify-run-id>
 stratovigil inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]
 stratovigil report --workspace <dir> --run <validate-run-id or classify-run-id> [--verification <verify-run-id>]
-            --format json|html --output <new file>
+            [--exposure <import-run-id>] --format json|html --output <new file>
 stratovigil explain --workspace <dir> --run <validate-run-id or classify-run-id> [--verification <verify-run-id>]
-            [--step <n>]
+            [--exposure <import-run-id>] [--step <n>]
 stratovigil import-exposure --workspace <dir> --run <ingest-run-id> --exposure <file>
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]
@@ -149,9 +129,7 @@ characters that change the reading direction and unusual spaces are written as
 JSON escapes, so an imported name can neither move nor hide text.
 
 After `npm run build`, run them as `node dist/application/main.js <command>`.
-`npm run demo:report` goes from bundled synthetic evidence to seven reports and
-shows every outcome; [GETTING_STARTED.md](docs/GETTING_STARTED.md) walks through
-it. `npm run demo:ingest` and `npm run demo:m3` show single parts.
+`npm run demo:ingest` and `npm run demo:m3` show single parts.
 
 ## Build and check
 

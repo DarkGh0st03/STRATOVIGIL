@@ -1,18 +1,22 @@
 # Getting started
 
 Everything here runs on your computer with synthetic data. Nothing contacts
-AWS, and no credentials are needed. Only `npm ci` uses the network.
+AWS, and no credentials are needed. Only `git clone` and `npm ci`
+use the network.
 
 ## Install
 
-Node.js 26.14.0 and npm 11.21.3, as `.nvmrc` and `package.json` name them.
+Node.js 26.14.0 and npm 11.21.3, as `.nvmrc` and `package.json` name them. With
+another Node.js, `npm ci` stops with `EBADENGINE`.
 
 ```sh
+git clone https://github.com/DarkGh0st03/STRATOVIGIL.git
+cd STRATOVIGIL
 npm ci --ignore-scripts
 npm run demo:report
 ```
 
-The second command builds the program and prints a new directory below
+The last command builds the program and prints a new directory below
 `.stratovigil/`, with a workspace and seven reports. Open the `.html` files in
 a browser: they have no script and load nothing.
 
@@ -40,22 +44,39 @@ by line.
 
 ## The same by hand
 
+In the same directory, after `npm run demo:report` or `npm run build`. The lines
+are for a shell such as `bash` or `zsh`.
+
 ```sh
 F=test/fixtures/m5
 W=.stratovigil/by-hand
-G="--group-fixture $F/groups --group-config $F/groups/group-config.json"
 node dist/application/main.js ingest --fixture $F/snapshot --config $F/snapshot/ingest-config.json --workspace $W
-node dist/application/main.js classify-path --workspace $W --run <ingest-run-id> --path $F/paths/analyst-to-reader.json $G
+node dist/application/main.js classify-path --workspace $W --run <ingest-run-id> --path $F/paths/analyst-to-reader.json --group-fixture $F/groups --group-config $F/groups/group-config.json
 node dist/application/main.js verify --workspace $W --run <classify-run-id>
 node dist/application/main.js explain --workspace $W --run <classify-run-id> --verification <verify-run-id>
 ```
 
-Each command prints the `runId` that the next one needs. For one request,
-`classify --request <file> --output run` takes the place of `classify-path`.
+Each command prints the `runId` that takes the place of `<...>` in the next
+one. `explain` prints the report. For a page, use `report` with the same options
+and `--format html --output <new file>`: the file must not exist, and it cannot
+be in the workspace.
+
+For one request, `classify` takes the place of `classify-path`:
+
+```sh
+node dist/application/main.js classify --workspace $W --run <ingest-run-id> --request $F/requests/deploy-to-reader.json --output run
+```
+
+A request or a path that begins with a user also needs the two options for the
+groups, as above. Without them its outcome may be `UNKNOWN`, because what is
+missing could decide it.
 
 To ask something else, copy a file of `requests/` or `paths/` and change it:
 [CLASSIFICATION_COMMANDS.md](phase-08/m4c/CLASSIFICATION_COMMANDS.md) and
-[PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md) describe the fields. For another
+[PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md) describe the fields. When the
+outcome depends on a context key that the request does not mention, it is
+`UNKNOWN`, and `uncertainty` says why. `requests/deploy-to-office.json` shows how
+to declare a key that can vary. For another
 environment write a bundle in the same format
 ([INFORMATION_MODEL.md](phase-08/m1/INFORMATION_MODEL.md)). There is no import
 from an AWS account.

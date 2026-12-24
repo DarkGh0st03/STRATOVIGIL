@@ -1,9 +1,11 @@
 # How to get a report and how to read it
 
 An example from evidence to a page, with the synthetic fixtures of this
-repository. Nothing in it contacts AWS.
+repository. Nothing in it contacts AWS. The commands are for a clone of the
+repository, with the versions of Node.js and npm that
+[GETTING_STARTED.md](../../GETTING_STARTED.md) names.
 
-```
+```sh
 npm ci --ignore-scripts && npm run build
 F=test/fixtures/m3/t1a
 W=/tmp/stratovigil-example
@@ -13,7 +15,8 @@ node dist/application/main.js verify --workspace $W --run <validate-run-id>
 node dist/application/main.js report --workspace $W --run <validate-run-id> --verification <verify-run-id> --format html --output /tmp/report.html
 ```
 
-Each command prints the id of the run that the next one needs. `explain` with
+Each command prints the id of the run that the next one needs. The file of a
+report must not exist: a report never replaces one. `explain` with
 the same ids prints the report as text. For a supplied request, `classify
 --output run` takes the place of `validate`.
 
@@ -51,9 +54,9 @@ The same input, configuration and build give an equal report except for the
 three run ids, which depend on the times of the runs. This holds for `validate`.
 With group evidence or a declared path, a second ingest of the same evidence
 also changes the digests in the provenance and the digest of the run. Compare
-such reports without their provenance: everything else is equal. Of one run the report is
-equal byte for byte. A copy of the workspace is enough to run `verify`,
-`report` and `explain` elsewhere, without a network.
+such reports without their provenance: everything else is equal. Of one run the
+report is equal byte for byte. A copy of the workspace is enough to run
+`verify`, `report` and `explain` elsewhere, without a network.
 
 ## Before you pass a report on
 

@@ -18,10 +18,10 @@ stratovigil report   --base <W> --base <A> --base <B> --run <classify-run-id> --
 
 `--base` names an existing workspace that is only read; 1 to 8 of them, in the
 order in which they are searched. `--into` names the directory to write in. It
-is for `validate`, `verify`, `classify-path` and `classify --output run`;
-without it they end with exit code 74 before any evaluation. `--workspace` is
-one directory for both, as before. The two forms exclude each other. `ingest`
-has no run to read and takes `--workspace` only.
+is for `validate`, `verify`, `classify-path`, `import-exposure` and
+`classify --output run`; without it they end with exit code 74 before any
+evaluation. `--workspace` is one directory for both, as before. The two forms
+exclude each other. `ingest` has no run to read and takes `--workspace` only.
 
 The form does not change a result: the digests of what was concluded are equal.
 
@@ -44,9 +44,10 @@ The form does not change a result: the digests of what was concluded are equal.
 
 ## Records of operations
 
-`ingest`, `validate`, `verify`, `classify-path` and `classify --output run`
-leave two new files in `operations/` of the directory they write in: `started`
-before any work, and `ended` afterwards, also when nothing was published.
+`ingest`, `validate`, `verify`, `classify-path`, `import-exposure` and
+`classify --output run` leave two new files in `operations/` of the directory
+they write in: `started` before any work, and `ended` afterwards, also when
+nothing was published.
 
 | Field | Content |
 | --- | --- |
@@ -59,8 +60,8 @@ before any work, and `ended` afterwards, also when nothing was published.
 
 - A start without an end is a command that was stopped.
 - A command whose start cannot be recorded does not run, and leaves no part of
-  a record. When only the end
-  cannot be, it says so on standard error and the run stands.
+  a record. When only the end cannot be, it says so on standard error and the
+  run stands.
 - The digests are of the files as they were at the start. The command reads
   them again; what it used is in the run.
 - Arguments that are not understood, an output that is refused and commands that
