@@ -38,9 +38,10 @@ documents named here have the details; each of them ends with its own limits.
 - **Steps:** only the assumption of a role. Every other family stays `UNKNOWN`,
   changes of IAM policies included: their effect on later steps is computed, and
   whether they are allowed is not ([PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md)).
-- **Services of a single request:** STS role assumption, SQS and KMS as the
-  matrix says, S3 only for an explicit denial
-  ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)).
+- **Services of a single request:** the assumption of a role. The engine also
+  reads the policies of SQS, KMS and S3
+  ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)), but the verifier does
+  not rebuild those requests, so their outcome is `UNKNOWN`.
 - **Principals:** IAM users, roles and role sessions. No federated principal, no
   root user, no anonymous request. A request by a user needs evidence about its
   groups.

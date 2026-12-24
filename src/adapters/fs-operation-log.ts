@@ -2,10 +2,11 @@
 /**
  * The records of operations of one output directory (M6; SEC06): one new file
  * each in `operations/`, next to the objects and the runs and outside both.
- * Nothing is replaced or deleted. At the bound the directory takes no more
+ * No record is replaced or deleted, and one that cannot be written whole leaves
+ * no file. At the bound the directory takes no more
  * commands.
  */
-import { mkdir, open, readdir, realpath } from 'node:fs/promises';
+import { mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
 import { confine } from './fs-common.js';
 
 export const OPERATION_DIRECTORY = 'operations';
@@ -31,12 +32,17 @@ export async function openOperationLog(output: string): Promise<OperationLog> {
   return {
     write: async (name, bytes) => {
       if (!/^[0-9a-z.-]{1,128}$/u.test(name) || bytes.byteLength > OPERATION_LIMITS.maxRecordBytes) throw new Error('not a record of an operation');
-      const handle = await open(await place([OPERATION_DIRECTORY, name]), 'wx', 0o600);
+      const file = await place([OPERATION_DIRECTORY, name]);
+      const handle = await open(file, 'wx', 0o600);
+      let whole = false;
       try {
         await handle.writeFile(bytes);
         await handle.sync();
+        whole = true;
       } finally {
-        await handle.close();
+        await handle.close().catch(() => undefined);
+        // The name was free, so the file is the one that this call made. That it stays does not hide why the write failed.
+        if (!whole) await unlink(file).catch(() => undefined);
       }
     },
   };

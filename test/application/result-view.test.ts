@@ -398,12 +398,14 @@ describe('a record that does not count', () => {
   });
 
   it('of a history: a step has no other outcome than its claim', () => {
-    const question = (outcome: string, engineStatus: string | null, steps = 's1'): unknown => {
+    const question = (outcome: string, engineStatus: string | null, steps = 's1', status: 'VERIFIED' | 'FAILED' | 'INCONCLUSIVE' = 'VERIFIED', end: 'VALIDATED' | 'UNKNOWN' = 'VALIDATED'): unknown => {
       const digest = 'a'.repeat(64);
-      return recordAgrees({ engineStatus: 'allowed-at-every-position', positions: [{ stepId: 's1', engineStatus: engineStatus as never }] }, { classificationDigest: digest, engineStatus: 'allowed-at-every-position', verificationStatus: 'VERIFIED', outcome: 'VALIDATED', positions: [{ stepId: steps, status: 'VERIFIED', outcome: outcome as never, detail: '' }] }, digest, 'VALIDATED');
+      return recordAgrees({ engineStatus: 'allowed-at-every-position', positions: [{ stepId: 's1', engineStatus: engineStatus as never }] }, { classificationDigest: digest, engineStatus: 'allowed-at-every-position', verificationStatus: status, outcome: end, positions: [{ stepId: steps, status: 'VERIFIED', outcome: outcome as never, detail: '' }] }, digest, end);
     };
     expect([question('VALIDATED', 'allowed-in-every-region'), question('UNKNOWN', 'allowed-in-every-region'), question('UNKNOWN', null)]).toEqual([true, true, true]);
     expect([question('VALIDATED', 'denied-in-every-region'), question('VALIDATED', null), question('REJECTED', 'depends-on-context'), question('VALIDATED', 'allowed-in-every-region', 's2')]).toEqual([false, false, false, false]);
+    // With every outcome unknown only the status of the stored verification tells them apart.
+    expect((['VERIFIED', 'FAILED', 'INCONCLUSIVE'] as const).map((status) => question('UNKNOWN', null, 's1', status, 'UNKNOWN'))).toEqual([true, false, false]);
     expect(bindClassificationRecord({} as never, null)).toEqual({ state: 'pending', reasons: ['malformed-record'] });
   });
 

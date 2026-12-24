@@ -115,6 +115,23 @@ describe('operational failures are errors, never decisions', () => {
     await evaluator.dispose();
   });
 
+  it('stops watching the memory with the call, however it ended', async () => {
+    const [started, stopped] = [vi.spyOn(globalThis, 'setInterval'), vi.spyOn(globalThis, 'clearInterval')];
+    try {
+      for (const body of [`parentPort.postMessage({ id: m.id, ok: true, response: ${JSON.stringify(VALID)} });`, 'process.exit(3);']) {
+        const evaluator = new WorkerEvaluator({ workerUrl: fakeWorker(body) });
+        await evaluator.evaluate(call([ALLOW]));
+        await evaluator.dispose();
+      }
+      const watches = started.mock.results.map((r) => r.value as unknown);
+      expect(watches).toHaveLength(2);
+      expect(stopped.mock.calls.map(([handle]) => handle)).toEqual(watches);
+    } finally {
+      started.mockRestore();
+      stopped.mockRestore();
+    }
+  });
+
   it.each(cases)('%s', async (_name, body, options, code) => {
     const evaluator = new WorkerEvaluator({ workerUrl: fakeWorker(body), ...options });
     const run = await evaluator.evaluate(call([ALLOW]));

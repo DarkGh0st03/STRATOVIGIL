@@ -51,14 +51,15 @@ in `operations/` of the directory they write in: `started` before any work, and
 | Field | Content |
 | --- | --- |
 | `command`, `startedAt`, `finishedAt` | the name and the times, not the arguments |
-| `run`, `files` | the run it was given, and the digest of each file it was given |
+| `run`, `files` | the run it was given, and the digest of each file it was given by name. For `ingest` these are the configuration, the bundle and the candidates; the snapshot of the run has the digest of each policy document |
 | `ending`, `stage`, `codes` | how and where it ended; codes only, no message |
 | `published` | the id of the new run, or null |
 | `build` | the product and the digest of its built modules |
 | `declaredConfinement` | see below |
 
 - A start without an end is a command that was stopped.
-- A command whose start cannot be recorded does not run. When only the end
+- A command whose start cannot be recorded does not run, and leaves no part of
+  a record. When only the end
   cannot be, it says so on standard error and the run stands.
 - The digests are of the files as they were at the start. The command reads
   them again; what it used is in the run.
