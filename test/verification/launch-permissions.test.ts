@@ -216,6 +216,7 @@ describe('what stays open', () => {
       [`arn:aws:iam::${MEMBER2}:role/passed`, 'target-in-another-account', { resourceAccountId: MEMBER2 }],
       [arn('subnet', 'subnet-1', MEMBER2), 'target-in-another-account', { resourceAccountId: MEMBER2 }],
       [arn('image'), 'target-in-another-account', { resourceAccountId: MEMBER2 }],
+      [arn('subnet', 'subnet-1', MEMBER2), 'input:resource-account-mismatch', {}],
       [`arn:aws:iam::${MEMBER}:role/ghost`, 'target-not-current', {}],
       [arn('instance', 'i-1'), 'launch-resource-name', {}],
       [arn('volume', 'vol-1'), 'launch-resource-name', {}],

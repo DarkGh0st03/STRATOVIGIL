@@ -14,6 +14,7 @@ import { classifySuppliedRequest } from '../../src/application/request-classific
 import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { DeclaredKeyDomain, HistoryClassification, RequestSpec } from '../../src/domain/index.js';
 import { canonicalDigest } from '../../src/foundation/index.js';
+import { extractAtoms, readsAnotherForm } from '../../src/validation/atoms.js';
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import type { MemoryStore } from '../validation/memory-store.js';
@@ -248,7 +249,7 @@ describe('a key that is said to vary', () => {
 });
 
 describe('a key that varies and is compared with what it never holds', () => {
-  const outcome = async (condition: object, inline?: object, declared: Pick<Situation, 'declaredContext' | 'domains'> = {}): Promise<unknown[]> => {
+  const outcome = async (condition: object, inline?: object, declared: Partial<Pick<Situation, 'who' | 'declaredContext' | 'domains'>> = {}): Promise<unknown[]> => {
     const keys = [...new Set(Object.values(condition).flatMap((c) => Object.keys(c as object)))];
     const r = await classifySuppliedRequest(request({ who: 'role', known: true, trust: doc(trusts(condition)), declaredContext: keys.map((k) => environment(k)), ...(inline === undefined ? {} : { inline: { a: inline } }), ...declared }));
     if (!r.ok) throw new Error(r.issues.join('; '));
@@ -273,7 +274,9 @@ describe('a key that varies and is compared with what it never holds', () => {
     ['StringEquals', 'aws:MultiFactorAuthPresent', 'True'],
     ['StringLike', 'aws:MultiFactorAuthPresent', 't*'],
     ['NumericEquals', 'AWS:MultiFactorAuthPresent', '1'],
+    ['StringLike', 'aws:MultiFactorAuthPresent', 'true*'],
     ['StringEquals', 'aws:SecureTransport', 'yes'],
+    ['StringEquals', 'aws:ViaAWSService', 'yes'],
     ['StringNotEquals', 'aws:SourceIp', '203.0.113.0/24'],
   ])('%s on %s with %s', async (operator, key, value) => {
     expect(await outcome({ [operator]: { [key]: value } })).toEqual(OPEN);
@@ -293,6 +296,15 @@ describe('a key that varies and is compared with what it never holds', () => {
   ])('%s on %s with %s is a condition it can meet', async (operator, key, value) => {
     const r = await outcome({ [operator]: { [key]: value } });
     expect(r).toEqual(key === 'aws:SourceVpc' ? OPEN : ['VERIFIED', 'CONDITIONAL', key.toLowerCase()]);
+  });
+
+  it('a condition on whether the key is there reads no value, and a set of a key that is always there is not empty', async () => {
+    // Only a user can have a second factor.
+    expect(await outcome({ Null: { 'aws:MultiFactorAuthAge': 'false' }, NumericLessThan: { 'aws:MultiFactorAuthAge': '300' } }, undefined, { who: 'user' })).toEqual(['VERIFIED', 'CONDITIONAL', 'aws:multifactorauthage']);
+    const { atoms } = extractAtoms(doc(allow({ Null: { 'aws:MultiFactorAuthAge': 'false' }, NumericLessThan: { 'aws:MultiFactorAuthAge': '300' } })));
+    expect([atoms.length, readsAnotherForm('aws:multifactorauthage', atoms)]).toEqual([2, false]);
+    // The address is one value, and a set operator is not read on it.
+    for (const operator of ['ForAnyValue:IpAddress', 'ForAllValues:IpAddress']) expect(await outcome({ [operator]: { 'aws:SourceIp': '10.0.0.0/8' } }), operator).toEqual(OPEN);
   });
 
   it('also when two conditions together name both booleans, or read the key in two ways', async () => {
@@ -341,6 +353,14 @@ describe('a supplied path', () => {
     const v = await verify(claim, input);
     return [v.status, v.outcome];
   };
+
+  it('has the source identity that the step names, whatever the session has', async () => {
+    const began = (sourceIdentity: string): HistoryCase => ({ begins: { origin: { kind: 'assume-role' }, sessionName: 'at-work', sourceIdentity: 'alice', transitiveTagKeys: [], sessionPolicy: false }, last: { sourceIdentity }, requests: { s2: { declaredContext: [assumed('sts:SourceIdentity', sourceIdentity)] } } });
+    // No consistent record has the two apart: this one is written by hand.
+    const { conclusion } = historyCase(began('alice'), evaluator);
+    const r = await classifyHistory({ ...historyCase(began('bob'), evaluator), conclusion });
+    expect(r.ok ? r.value.positions.map((p) => [p.stepId, p.reasons.map((x) => x.code)]) : r.issues).toEqual([['s2', []], ['s2.set-source-identity', ['no-request']]]);
+  });
 
   it('fixes the unique id of the session it opened', async () => {
     const only = (userid: string): object => doc(trusts({ StringEquals: { 'aws:userid': userid } }));

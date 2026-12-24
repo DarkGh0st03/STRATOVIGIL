@@ -312,6 +312,11 @@ describe('an object read through a VPC endpoint', () => {
     expect((await outcome({ own: inVpc, spec: through() })).outcome).toBe('UNKNOWN');
     expect(await short({ own: inVpc, spec: { ...through(), declaredContext: [assumed('aws:SourceVpc', 'vpc-1')] } })).toEqual(VALIDATED);
     expect((await outcome({ own: inVpc, owner: ENFORCED, spec: { ...through(), declaredContext: [environment('aws:SourceVpc')] } })).dependsOn).toBe('aws:sourcevpc');
+    // An address is never written as a block of them: the key does not decide this one, and both sides say so.
+    for (const [operator, dependsOn] of [['StringEquals', null], ['IpAddress', 'aws:vpcsourceip']] as const) {
+      const r = await outcome({ own: doc(on('Allow', { [operator]: { 'aws:VpcSourceIp': '10.0.0.0/8' } })), owner: ENFORCED, spec: { ...through(), declaredContext: [environment('aws:VpcSourceIp')] } });
+      expect([r.verification, r.dependsOn], operator).toEqual(['VERIFIED', dependsOn]);
+    }
   });
 
   it('comes from one VPC, which its id and its ARN name', async () => {
