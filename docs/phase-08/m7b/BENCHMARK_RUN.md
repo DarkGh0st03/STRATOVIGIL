@@ -25,6 +25,14 @@ the group evidence below `groups/`, and the configurations and paths beside
 them. Every file has to be the one its scenario names. A file that nobody names,
 a field named like a label, or a name with a word for a result, refuses the set.
 
+`check` also gives `notices`, which refuse nothing. A
+`contradicted-source-identity` names a request that declares another source
+identity than the steps before it give its session. Such a request can never be
+made. The product answers `UNKNOWN` and the
+[baseline](ISOLATED_STEP_BASELINE.md) may answer `REJECTED`, so the difference
+would come from the declaration and not from composition. Unless it is there on
+purpose, it has to be corrected before the set is closed.
+
 ## Protocol
 
 It fixes the digest of the scenario set, the image, the build that confines and

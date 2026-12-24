@@ -9,7 +9,7 @@
  */
 import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { endOf, placeOfPass, placeOfStep, planOf, stepBefore, type PlannedPass, type PlannedStep } from '../../benchmark/index.js';
+import { contradictedIdentities, endOf, placeOfPass, placeOfStep, planOf, stepBefore, type PlannedPass, type PlannedStep } from '../../benchmark/index.js';
 import { ARTEFACT_JSON_LIMITS, BENCHMARK_JOURNAL_SCHEMA, BenchmarkJournal, ConfinedStepRecord, JOURNAL_FILE, type BenchmarkProtocol } from '../../domain/index.js';
 import { decodeJson } from '../../foundation/index.js';
 import type { ContainerRuntime } from '../../ports/container-runtime.js';
@@ -131,11 +131,16 @@ export function bench(options: BenchOptions, dependencies: BenchDependencies): P
   });
 }
 
-/** `check`: whether a scenario set can be used, and its digest, for whoever wrote it and is about to close it. */
+/**
+ * `check`: whether a scenario set can be used, and its digest, for whoever
+ * wrote it and is about to close it. A notice refuses nothing: it is about
+ * what may be there by mistake.
+ */
 export function check({ scenarios: directory }: { readonly scenarios: string }): Promise<CommandOutcome> {
   return commandOutcome(async () => {
-    const { set, setDigest } = await loadScenarios(directory);
-    return { result: 'scenario-set-usable', command: 'check', setId: set.setId, scenarios: set.scenarios.length, scenarioSetDigest: setDigest };
+    const { set, setDigest, scenarios } = await loadScenarios(directory);
+    const notices = scenarios.flatMap(({ scenario: { scenarioId }, paths }) => paths.flatMap(({ name, spec }) => contradictedIdentities(spec).map((n) => ({ code: 'contradicted-source-identity', scenarioId, path: name, ...n }))));
+    return { result: 'scenario-set-usable', command: 'check', setId: set.setId, scenarios: set.scenarios.length, scenarioSetDigest: setDigest, notices };
   });
 }
 

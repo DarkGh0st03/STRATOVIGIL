@@ -519,6 +519,14 @@ describe('the commands on the host', () => {
     const checked = await call(['check', '--scenarios', at.scenarios]);
     const { scenarioSetDigest: set } = JSON.parse(checked.out) as { scenarioSetDigest: string };
     expect([checked.code, set]).toEqual([0, digest(readJson(path.join(at.scenarios, 'set.json')))]);
+    expect(JSON.parse(checked.out)).toMatchObject({ notices: [] });
+    // A request that no session of the path can make is named, and refuses nothing.
+    const [a] = drafts;
+    if (a === undefined) throw new Error('no scenario');
+    const declared = [{ key: 'sts:SourceIdentity', value: { state: 'present', value: CANARY }, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }];
+    const mistaken = await call(['check', '--scenarios', freeze([{ ...a, paths: { ...a.paths, 'path-app.json': chain(BOB, [FIRST, second(APP, { context: declared })]) } }])]);
+    expect([mistaken.code, mistaken.out.includes(CANARY)]).toEqual([0, false]);
+    expect(JSON.parse(mistaken.out)).toMatchObject({ notices: [{ code: 'contradicted-source-identity', scenarioId: 'a-two-paths', path: 'path-app.json', stepId: 's2', key: 'sts:SourceIdentity' }] });
     expect((await call(['check', '--scenarios', SCRATCH.fresh('absent')])).code).toBe(65);
     const output = SCRATCH.fresh('protocol.json');
     const args = ['protocol', '--image', imageFile(), '--scenario-set', set, '--id', 'invented', '--repetitions', '3', '--output', output];
