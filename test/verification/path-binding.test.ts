@@ -62,9 +62,9 @@ interface Bound {
   readonly claim: PathBinding;
   readonly verify: (claim: unknown, over?: { readonly candidate?: unknown; readonly requests?: readonly unknown[]; readonly outcome?: PathBindingVerdict['outcome']; readonly dependsOn?: string }) => PathBindingVerdict;
 }
-function bind(candidate: unknown, h: Pick<HistoryInput, 'history' | 'snapshot' | 'requests' | 'm1'>, start?: HistoryContextBinding['startOverlay']): Bound {
+function bind(candidate: unknown, h: Pick<HistoryInput, 'history' | 'snapshot' | 'requests' | 'm1'> & Partial<Pick<HistoryInput, 'documents'>>, start?: HistoryContextBinding['startOverlay']): Bound {
   const startOverlay = start ?? { overlayDigest: h.m1.overlay.overlayDigest, generation: 0 };
-  const common = { candidate, history: h.history, suppliedHistory: REF, startOverlay, snapshot: h.snapshot, requests: h.requests };
+  const common = { candidate, history: h.history, suppliedHistory: REF, startOverlay, snapshot: h.snapshot, requests: h.requests, documents: h.documents ?? [] };
   const r = bindPath(common);
   if (!r.ok) throw new Error(r.issues.join('; '));
   return {
@@ -85,7 +85,7 @@ const wellFormed = (v: PathBindingVerdict): boolean =>
   PathBindingVerification.safeParse({ schema: 'stratovigil.path-binding-verification/v0.1', bindingDigest: 'a'.repeat(64), classificationDigest: 'a'.repeat(64), verifierVersion: '0.1.0', ...v, authorization: 'not-established' }).success;
 
 /** Both sides name exactly these differences, and hiding them fails. */
-function expectDifferences(candidate: unknown, h: Pick<HistoryInput, 'history' | 'snapshot' | 'requests' | 'm1'>, differences: readonly string[], start?: HistoryContextBinding['startOverlay']): void {
+function expectDifferences(candidate: unknown, h: Pick<HistoryInput, 'history' | 'snapshot' | 'requests' | 'm1' | 'documents'>, differences: readonly string[], start?: HistoryContextBinding['startOverlay']): void {
   const b = bind(candidate, h, start);
   expect(named(b.claim)).toEqual([...differences].sort());
   const v = b.verify(b.claim);
@@ -315,12 +315,22 @@ describe('one change of the history or of its requests', () => {
     expectDifferences(chain(), historyCase({ domains: { s2: [{ key: 'aws:MultiFactorAuthPresent', valued: 'single', absent: true, empty: false, values: [], assumptionId: 'mfa' }] } }, evaluator), ['assumption s2']);
   });
 
-  it('the document a step writes is not in the candidate, whatever it says', () => {
+  it('the document a step writes, unless the candidate says its text', () => {
     const h = historyCase({ changes: [{ op: 'put', name: 'old', document: doc(allow()) }] }, evaluator);
     expectDifferences(withDelete(), h, ['parameter o1']);
-    const c = withDelete();
-    c.transitions[1]?.parameters.push({ name: 'PolicyDocument', value: JSON.stringify(doc(allow())) });
-    expectDifferences(c, h, ['parameter o1']);
+    const says = (...texts: string[]): CandidatePath => {
+      const c = withDelete();
+      for (const value of texts) c.transitions[1]?.parameters.push({ name: 'PolicyDocument', value });
+      return c;
+    };
+    const text = JSON.stringify(doc(allow()));
+    expectDifferences(says(text), h, []);
+    // Another text, also of the same document; the text twice; no document supplied, or another one.
+    for (const c of [says(JSON.stringify(doc(deny()))), says(` ${text}`), says(text, text)]) expectDifferences(c, h, ['parameter o1']);
+    const other = historyCase({ changes: [{ op: 'put', name: 'old', document: doc(deny()) }] }, evaluator);
+    for (const documents of [[], other.documents]) expectDifferences(says(text), { ...h, documents }, ['parameter o1']);
+    // The text of a document that is supplied and that the step does not write.
+    expectDifferences(says(JSON.stringify(doc(deny()))), { ...h, documents: [...h.documents, ...other.documents] }, ['parameter o1']);
   });
 
   it('a history that starts after a change is not the path of the snapshot', () => {
@@ -368,7 +378,8 @@ describe('a claim that is not the one of these inputs', () => {
 
   it('what does not follow its contract is refused, and nothing is thrown', () => {
     const h = historyCase(two, evaluator);
-    const common = { history: h.history, suppliedHistory: REF, startOverlay: { overlayDigest: h.m1.overlay.overlayDigest, generation: 0 }, snapshot: h.snapshot };
+    const common = { history: h.history, suppliedHistory: REF, startOverlay: { overlayDigest: h.m1.overlay.overlayDigest, generation: 0 }, snapshot: h.snapshot, documents: [] };
+    expect(bindPath({ ...common, documents: [{}], candidate: chain(), requests: [] })).toMatchObject({ ok: false });
     expect(bindPath({ ...common, candidate: {}, requests: [] })).toMatchObject({ ok: false });
     expect(bindPath({ ...common, candidate: chain(), requests: [{}] })).toMatchObject({ ok: false });
     expect(bind(chain(), h).verify(null).checks).toEqual([{ id: 'structure', status: 'fail', detail: 'the binding, the candidate and the requests follow their contracts' }]);

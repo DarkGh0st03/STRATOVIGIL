@@ -6,6 +6,7 @@
  * completes neither side. Pure.
  */
 import {
+  AbstractTransition,
   AssumeRoleStep,
   CandidatePath,
   DeclaredKeyDomain,
@@ -18,6 +19,8 @@ import {
   PositionRequest,
   RequestSpec,
   STEP_FAMILY,
+  StateWriteSet,
+  WrittenDocument,
   type CanonicalRef,
   type EntityRef,
   type HistoryContextBinding,
@@ -26,7 +29,8 @@ import {
   type Snapshot,
   type TransitionHistory,
 } from '../domain/index.js';
-import { canonicalDigest } from '../foundation/index.js';
+import { m1ContentValue } from '../evidence/index.js';
+import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
 export interface BindPathInput {
@@ -37,6 +41,8 @@ export interface BindPathInput {
   readonly startOverlay: HistoryContextBinding['startOverlay'];
   readonly snapshot: Snapshot;
   readonly requests: readonly unknown[];
+  /** The documents that steps of the history write. What a step writes says which of them it is. */
+  readonly documents: readonly unknown[];
 }
 export type BindPathResult = { readonly ok: true; readonly value: PathBinding } | { readonly ok: false; readonly issues: readonly string[] };
 
@@ -47,6 +53,8 @@ interface Act {
   readonly targetId: string;
   /** Text the step gives for a parameter; null: it has the parameter and this contract cannot compare it. */
   readonly parameters: ReadonlyMap<string, string | null>;
+  /** What the step writes and no parameter of the claim says, by the name of its parameter: a value of the state. */
+  readonly written: readonly [name: string, value: unknown] | null;
 }
 
 function actOf(raw: unknown): Act | null {
@@ -58,14 +66,19 @@ function actOf(raw: unknown): Act | null {
     if (s.sessionTags.length > 0) parameters.set('Tags', null);
     if (s.transitiveTagKeys.length > 0) parameters.set('TransitiveTagKeys', null);
     if (s.sessionPolicy) parameters.set('Policy', null);
-    return { family: STEP_FAMILY['assume-role'], action: 'sts:AssumeRole', targetId: s.target.identityId, parameters };
+    return { family: STEP_FAMILY['assume-role'], action: 'sts:AssumeRole', targetId: s.target.identityId, parameters, written: null };
   }
   const claim = OperationClaim.safeParse(OperationStep.safeParse(raw).data?.claim);
   if (!claim.success) return null;
   const entry = operationEntry(claim.data.operation);
   const parameters = new Map<string, string | null>(Object.entries(claim.data.parameters));
-  for (const name of Object.keys(claim.data.values)) if (!parameters.has(name)) parameters.set(name, null);
-  return { family: entry === null ? null : STEP_FAMILY[entry.family], action: claim.data.operation, targetId: claim.data.target.identityId, parameters };
+  const writes = Object.keys(claim.data.values).filter((name) => !parameters.has(name));
+  for (const name of writes) parameters.set(name, null);
+  const [only] = writes;
+  const effect = StateWriteSet.safeParse(AbstractTransition.safeParse(claim.data.transition).data?.writeSet).data?.writes;
+  const [write] = effect ?? [];
+  const written = writes.length === 1 && only !== undefined && effect?.length === 1 && write?.op === 'put' ? ([only, write.value] as const) : null;
+  return { family: entry === null ? null : STEP_FAMILY[entry.family], action: claim.data.operation, targetId: claim.data.target.identityId, parameters, written };
 }
 
 const isPrincipal = (e: EntityRef, arn: string | null): boolean => e.kind === 'principal' && e.arn === arn;
@@ -108,6 +121,11 @@ function unlikeOperation(act: Act, spec: RequestSpec, domains: readonly Declared
   return [...spec.declaredContext.filter((c) => !same(c)), ...domains].map((c) => c.key).filter((k) => /^iam:/iu.test(k));
 }
 
+function isText({ document }: WrittenDocument, text: string): boolean {
+  const bytes = new TextEncoder().encode(text);
+  return document.raw.sha256 === sha256Hex(bytes) && document.raw.size === bytes.byteLength;
+}
+
 /** The regions a request says its call may name. */
 function regionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
   const about = (c: { readonly key: string }): boolean => c.key.toLowerCase() === 'aws:requestedregion';
@@ -117,8 +135,10 @@ function regionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): st
 export function bindPath(input: BindPathInput): BindPathResult {
   const candidate = CandidatePath.safeParse(input.candidate);
   const requests = PositionRequest.array().safeParse(input.requests);
+  const documents = WrittenDocument.array().safeParse(input.documents);
   if (!candidate.success) return { ok: false, issues: candidate.error.issues.slice(0, 16).map((i) => `candidate/${i.path.join('/')}: ${i.message}`) };
   if (!requests.success) return { ok: false, issues: requests.error.issues.slice(0, 16).map((i) => `requests/${i.path.join('/')}: ${i.message}`) };
+  if (!documents.success) return { ok: false, issues: documents.error.issues.slice(0, 16).map((i) => `documents/${i.path.join('/')}: ${i.message}`) };
   const c = candidate.data;
   const { history, snapshot } = input;
   const digests = [c, snapshot, requests.data].map((v) => canonicalDigest(v));
@@ -174,6 +194,10 @@ export function bindPath(input: BindPathInput): BindPathResult {
     const said = new Map<string, string | null>(act.parameters);
     const external = act.action === 'sts:AssumeRole' && spec.success && domains.success ? externalIdOf(spec.data, domains.data) : undefined;
     if (external !== undefined) said.set('ExternalId', external);
+    // A document is compared by its text: the bytes of what the candidate says are those of the document that the step writes.
+    const [name, value] = act.written ?? [];
+    const text = t.parameters.find((p) => p.name === name)?.value;
+    if (name !== undefined && text !== undefined && documents.data.some((d) => m1ContentValue(d) === value && isText(d, text))) said.set(name, text);
     if (spec.success && domains.success) for (const key of unlikeOperation(act, spec.data, domains.data)) open('parameter', key, stepId);
     compareParameters(t.parameters, said, (name) => {
       open('parameter', name, stepId);

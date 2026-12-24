@@ -41,8 +41,7 @@ documents named here have the details; each of them ends with its own limits.
 - **Steps:** the assumption of a role, and the calls that write, attach or
   remove an inline policy, a managed policy or the boundary of one role or user
   ([IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md)). Every
-  other family stays `UNKNOWN`. A declared path that writes a policy document
-  is refused ([PATH_COMMAND.md](phase-08/m5/PATH_COMMAND.md)).
+  other family stays `UNKNOWN`.
 - **Services of a single request:** these calls. The engine also reads the
   policies of SQS, KMS and S3
   ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)), but the verifier does

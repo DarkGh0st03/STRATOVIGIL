@@ -46,6 +46,7 @@ export async function exposeOpenedPath(binding: unknown, classification: unknown
     seedOverlayDigest: context.m1.overlay.overlayDigest,
     snapshot: o.snapshot,
     requests: p.requests,
+    documents: p.documents,
     classified: { outcome: history.value.outcome, dependsOn: history.value.dependsOn },
   });
   const verification = PathBindingVerification.parse({ schema: PATH_BINDING_VERIFICATION_SCHEMA, bindingDigest: bindingDigest.value, classificationDigest: classificationDigest.value, verifierVersion: PATH_BINDING_VERIFIER_VERSION, ...verdict, authorization: 'not-established' });

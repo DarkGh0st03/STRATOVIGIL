@@ -24,7 +24,7 @@ that is missing. It performs nothing.
 | `historyId` | a name for the history |
 | `candidate` | the declared path, by the `CandidatePath` contract |
 | `start` | ARN of the user who acts first, with its long-term credentials |
-| `steps` | 1 to 16 steps, in order: `assume-role` with the role and the parameters of the call, or `operation` with a documented IAM operation, its target and its identifying parameters |
+| `steps` | 1 to 16 steps, in order: `assume-role` with the role and the parameters of the call, or `operation` with a documented IAM operation, its target, its identifying parameters and, for a call that writes a policy document, the exact text of the document as `PolicyDocument`, up to 4,096 characters |
 | `requests` | one request for each step, with its declared key domains |
 
 The candidate and the steps say the same path twice. This is on purpose:
@@ -84,11 +84,14 @@ them under what is missing. They name a part of the path, such as
 | `malformed-path` | the file does not follow the contract |
 | `unknown-principal` | an ARN does not name one current identity |
 | `unsupported-operation` | the catalog has no documented effect for the operation |
-| `parameters` | the parameters are not exactly the identifying ones, in their documented form |
-| `written-document` | the operation writes a policy document. Its text cannot be compared with the candidate, so the path could not be bound |
+| `parameters` | the parameters are not exactly the identifying ones and the written document, in their documented form |
+| `policy-document` | the text that a step writes is not a JSON document within the bounds |
 
 ## Limits
 
+- A written document that is JSON and not a policy that can be read is not
+  refused. The steps that depend on it are `UNKNOWN`.
+- The size that AWS allows for a policy is not checked.
 - The request of an IAM operation is decided by the policies of the caller
   ([IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md)). Whether the
   call would succeed is not asked.

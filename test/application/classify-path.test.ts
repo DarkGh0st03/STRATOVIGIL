@@ -310,6 +310,29 @@ describe('a declared operation in a path', () => {
       expect(await both(await world(next, free({ Action: 'iam:AttachRolePolicy' })), pathSpec(MEMBER, BOB, [START, FREES, LAST]))).toEqual([true, 'REJECTED', 'VERIFIED', 'REJECTED']);
     });
 
+    it('the policy that a step writes takes the place of the one of that name', async () => {
+      const where = await worldRun({
+        principals: [
+          { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
+          { arn: TARGET, type: 'role', uniqueId: 'AROATARGETTARGETTAR1', trust: doc(trusts()), inline: { ask: doc(next, free()), stop: doc(deny(undefined, { Resource: APP })) }, boundary: null },
+          { arn: APP, type: 'role', uniqueId: 'AROAAPPAPPAPPAPPAPP1', trust: doc(trusts()), inline: {}, boundary: null },
+        ],
+      });
+      const put = (name: string, document: object): Json => pathSpec(MEMBER, BOB, [START, itself('iam:PutRolePolicy', 'modify-iam-policy', { PolicyName: name, PolicyDocument: JSON.stringify(document) }), LAST]);
+      const harmless = doc({ Effect: 'Deny', Action: 's3:*', Resource: '*' });
+      expect(await both(where, put('stop', harmless))).toEqual([true, 'VALIDATED', 'VERIFIED', 'VALIDATED']);
+      expect(await both(where, put('other', harmless))).toEqual([true, 'REJECTED', 'VERIFIED', 'REJECTED']);
+      const said = put('stop', harmless);
+      const [, step] = candidateOf(said)['transitions'] as { parameters: { name: string; value: string }[] }[];
+      for (const p of step?.parameters ?? []) if (p.name === 'PolicyDocument') p.value = JSON.stringify(doc({ Effect: 'Deny', Action: 'sqs:*', Resource: '*' }));
+      const r = printed(await classified(where, said, groups));
+      expect([r['bound'], r['outcome'], r['differences']]).toEqual([false, 'UNKNOWN', [{ code: 'parameter', stepId: 'o1', subject: 'PolicyDocument' }]]);
+      const v = await verified(where, r['runId']);
+      expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'UNKNOWN']);
+      // A document that is JSON and no policy decides nothing.
+      expect((await both(where, put('stop', { a: 1 })))[1]).toBe('UNKNOWN');
+    });
+
     it('the policy that the request declares is the one that the step names, or the path is not bound', async () => {
       const where = await world(next, free({ Condition: { ArnEquals: { 'iam:PolicyARN': LIMIT } } }));
       const attach = itself('iam:AttachRolePolicy', 'modify-iam-policy', { PolicyArn: LIMIT });
@@ -359,10 +382,11 @@ describe('a declared operation in a path', () => {
     expect(policies.map((o) => o['defaultMaxAgeSeconds'])).toEqual([6 * 86_400]);
   });
 
-  it('is refused when its effect is not documented, its text cannot be compared or its parameters are not its own', async () => {
+  it('is refused when its effect is not documented, its policy cannot be read or its parameters are not its own', async () => {
     const of1 = (moves: readonly Move[]) => refusal(operations, pathSpec(A1, inA1('user/bob'), moves));
     expect(await of1(change('iam:CreateRole', 'modify-iam-policy'))).toEqual(['path: unsupported-operation']);
-    expect(await of1(change('iam:PutRolePolicy', 'modify-iam-policy', { PolicyName: 'x', PolicyDocument: '{}' }))).toEqual(['path: written-document']);
+    for (const text of ['{', '{"a":1,"a":2}']) expect(await of1(change('iam:PutRolePolicy', 'modify-iam-policy', { PolicyName: 'x', PolicyDocument: text }))).toEqual(['path: policy-document']);
+    expect(await of1(change('iam:PutRolePolicy', 'modify-iam-policy', { PolicyName: 'x' }))).toEqual(['path: parameters']);
     expect(await of1(change('iam:DetachRolePolicy', 'modify-iam-policy'))).toEqual(['path: parameters']);
     expect(await of1(change('iam:DetachRolePolicy', 'modify-iam-policy', { PolicyArn: POLICY_ARN, PolicyName: 'x' }))).toEqual(['path: parameters']);
     expect(await of1(change('iam:DetachRolePolicy', 'modify-iam-policy', { PolicyArn: 'not an arn' }))).toEqual(['path: parameters']);

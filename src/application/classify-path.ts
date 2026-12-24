@@ -37,20 +37,20 @@ async function publish({ input, ingest, groupManifest, about }: ClassificationIn
   if (!parsed.success) return fail('input-error', 'path', ...parsed.error.issues.slice(0, 20).map((i) => ({ code: 'malformed-path', message: `${i.path.map(String).join('/').slice(0, 256)}: ${i.code}` })));
   const spec = parsed.data;
   const snapshot = input.snapshot;
-  const history = await storeDeclaredHistory({ store, runId: ingest.runId, spec, m1: await ingestSource(store, ingest.manifest, snapshot) });
+  const { history, documents } = await storeDeclaredHistory({ store, runId: ingest.runId, spec, m1: await ingestSource(store, ingest.manifest, snapshot) });
 
   const historyBuild = options.historyBuild ?? (await historyBuildIdentity());
   const v = await verifySuppliedHistory({ store, suppliedHistory: history.ref, record: recordTransitionHistory(history.history, history.context), build: historyBuild });
   if (!v.ok) return fail('input-error', 'history', { code: v.issue.code, message: v.issue.message });
 
-  const supplied = { store, evaluator, suppliedHistory: history.ref, verification: v.value.ref, profile: profileOfThisBuild(), build: historyBuild, snapshot, requests: spec.requests, documents: [], groupEvidence: input.groupEvidence };
+  const supplied = { store, evaluator, suppliedHistory: history.ref, verification: v.value.ref, profile: profileOfThisBuild(), build: historyBuild, snapshot, requests: spec.requests, documents, groupEvidence: input.groupEvidence };
   // Refuses a history whose record is not VERIFIED now.
   const c = await publishHistoryClassification({ ...supplied, classificationBuild: options.build ?? (await classificationBuildIdentity()) });
   if (!c.ok) return fail(c.issue.code === 'store' || c.issue.code === 'object' ? 'store-error' : 'input-error', 'classification', c.issue);
   const { ref, manifest } = c.value;
 
   const { candidate } = spec;
-  const bound = bindPath({ candidate, history: history.history, suppliedHistory: history.ref, startOverlay: history.manifest.context.startOverlay, snapshot, requests: spec.requests });
+  const bound = bindPath({ candidate, history: history.history, suppliedHistory: history.ref, startOverlay: history.manifest.context.startOverlay, snapshot, requests: spec.requests, documents });
   if (!bound.ok) return fail('input-error', 'path', ...bound.issues.map((message) => ({ code: 'not-bound', message })));
   const e = await exposePath(bound.value, await readJson(store, manifest.classification, 'classification'), { ...supplied, candidate });
   if (!e.ok) return fail('input-error', 'path', ...e.issues.map((message) => ({ code: 'not-classified', message })));

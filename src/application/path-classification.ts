@@ -14,7 +14,7 @@ export async function classifySuppliedPath(p: SuppliedPath): Promise<ExposePathR
   const o = await openHistory(p);
   if (!o.ok) return o;
   const { history, snapshot } = o.value;
-  const bound = bindPath({ candidate: p.candidate, history: history.history, suppliedHistory: history.record.suppliedHistory, startOverlay: history.record.context.startOverlay, snapshot, requests: p.requests });
+  const bound = bindPath({ candidate: p.candidate, history: history.history, suppliedHistory: history.record.suppliedHistory, startOverlay: history.record.context.startOverlay, snapshot, requests: p.requests, documents: p.documents });
   if (!bound.ok) return bound;
   const c = await classifyOpened(o.value, p);
   return c.ok ? exposeOpenedPath(bound.value, c.value, o.value, p) : c;

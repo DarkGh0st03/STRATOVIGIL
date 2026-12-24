@@ -60,7 +60,14 @@ path uses.
 
 For a role assumption: `RoleSessionName`, `SourceIdentity` when the history
 passes one, and `ExternalId` when the request states `sts:ExternalId`. For an
-operation: the parameters of its claim, such as `PolicyName` or `PolicyArn`.
+operation: the parameters of its claim, such as `PolicyName` or `PolicyArn`,
+and `PolicyDocument` for a call that writes one.
+
+A document is compared by its text. The step holds a digest of the content it
+writes, and the document with that content is supplied beside the history. The
+`PolicyDocument` of the candidate has to be that document byte for byte: the
+same policy with other spaces is a `parameter` issue, and so is a step whose
+document is not supplied.
 
 The request of an operation may state `iam:PolicyARN` once, as the text of
 `PolicyArn` of its step. Whatever else it states of a key of IAM, such as the
@@ -73,11 +80,9 @@ domain of values speaks of an identifier without saying which: that is a
 `parameter` issue, whether or not the candidate names one. A request that
 declares it absent has no such parameter.
 
-Four things have no text in a history and cannot be compared: session tags,
-transitive tag keys, a session policy, and a document that an operation
-writes. A step that has one of them gives a `parameter` issue, whatever the
-candidate says of it. So a path that writes a policy document is never bound
-in this version. A path that removes a policy or a boundary can be.
+Three things have no text in a history and cannot be compared: session tags,
+transitive tag keys and a session policy. A step that has one of them gives a
+`parameter` issue, whatever the candidate says of it.
 
 ## How it is verified
 

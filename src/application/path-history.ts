@@ -34,8 +34,9 @@ import {
   type Snapshot,
   type StateOverlay,
   type VariableEnvironment,
+  type WrittenDocument,
 } from '../domain/index.js';
-import { adaptM1Snapshot, applyEnvironmentStep, applyWriteSet, assessStateFreshness, createVariableEnvironment, encodeM1SlotKey, encodeM1Subject, listRequests, readSubject, serializeVariableEnvironment, type EnvironmentSupport } from '../evidence/index.js';
+import { adaptM1Snapshot, applyEnvironmentStep, applyWriteSet, assessStateFreshness, classifyDocument, createVariableEnvironment, encodeM1SlotKey, encodeM1Subject, listRequests, m1ContentValue, readSubject, serializeVariableEnvironment, type EnvironmentSupport } from '../evidence/index.js';
 import type { ArtifactStore } from '../ports/index.js';
 import { OPERATION_CATALOG_VERSION, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf } from '../transitions/index.js';
 import { profileOfThisBuild } from './classification-objects.js';
@@ -60,27 +61,39 @@ interface Change {
   readonly step: Extract<PathSpecStep, { kind: 'operation' }>;
   readonly identityId: string;
   readonly slot: SlotRef;
+  /** The policy that the call writes. */
+  readonly document: WrittenDocument | null;
   /** Null: the position is emptied. */
   readonly value: { readonly parameter: string; readonly text: string } | null;
 }
-function changeOf(snapshot: Snapshot, step: Change['step']): Change {
+/** The policy document that a step writes, stored as it was given, in the form a snapshot has for a document. */
+async function documentOf(store: ArtifactStore, step: Change['step'], text: string): Promise<WrittenDocument> {
+  const bytes = new TextEncoder().encode(text);
+  const read = classifyDocument(bytes);
+  if (read.state === 'rejected') return fail('input-error', 'path', { code: 'policy-document', message: `step ${step.stepId}: the policy is not a JSON document within the bounds (${read.error.code})` });
+  const [raw, canonical] = [await store.putRaw(bytes), await store.putCanonical(read.value)];
+  if (!raw.ok || !canonical.ok) return fail('store-error', 'path', { code: 'store', message: 'the policy of a step cannot be stored' });
+  return { state: 'document', document: { state: 'accepted', file: `${step.stepId}.json`, raw: raw.value, canonical: canonical.value, grammar: 'not-validated' } };
+}
+async function changeOf(store: ArtifactStore, snapshot: Snapshot, step: Change['step']): Promise<Change> {
   const refused = (code: string, message: string): never => fail('input-error', 'path', { code, message: `step ${step.stepId}: ${message}` });
   const entry = operationEntry(step.operation);
   if (entry === null) return refused('unsupported-operation', 'the operation is not one this version has a documented effect for');
-  // Its document has no text to compare with the candidate, so the path could not be bound.
-  if (entry.value?.parameter === 'PolicyDocument') return refused('written-document', 'an operation that writes a policy document cannot be part of a declared path');
   const names = [...new Set(requiredParameters(entry).identifying)].sort();
-  if (Object.keys(step.parameters).sort().join() !== names.join()) return refused('parameters', `the parameters are exactly: ${names.join(', ') || 'none'}`);
+  const writes = entry.value !== null && !names.includes(entry.value.parameter) ? entry.value.parameter : null;
+  if (Object.keys(step.parameters).sort().join() !== [...names, ...(writes === null ? [] : [writes])].sort().join()) return refused('parameters', `the parameters are exactly: ${[...names, ...(writes === null ? [] : [writes])].join(', ') || 'none'}`);
   for (const name of names) {
     const domain = parameterDomain(entry, name);
     if (domain === null || !inParameterDomain(domain, step.parameters[name] ?? '')) return refused('parameters', `${name} is not in its documented form`);
   }
+  const document = writes === null ? null : await documentOf(store, step, step.parameters[writes] ?? '');
   const identityId = identityOf(snapshot, step.targetArn, `the target of step ${step.stepId}`);
   return {
     step,
     identityId,
     slot: { subjectKind: M1_SUBJECT_KIND, subject: encodeM1Subject(identityId), slotClass: entry.slotClass, slotKey: encodeM1SlotKey(slotKeyOf(entry, step.parameters)) },
-    value: entry.value === null ? null : { parameter: entry.value.parameter, text: step.parameters[entry.value.parameter] ?? '' },
+    document,
+    value: entry.value === null ? null : { parameter: entry.value.parameter, text: document === null ? (step.parameters[entry.value.parameter] ?? '') : m1ContentValue(document) },
   };
 }
 
@@ -138,7 +151,7 @@ function claimOf(c: Change, i: number, env: VariableEnvironment, support: Enviro
     catalogVersion: OPERATION_CATALOG_VERSION,
     operation: c.step.operation,
     target: { identityId: c.identityId },
-    parameters: c.step.parameters,
+    parameters: c.document === null ? c.step.parameters : Object.fromEntries(Object.entries(c.step.parameters).filter(([name]) => name !== c.value?.parameter)),
     values: c.value === null ? {} : { [c.value.parameter]: variableId },
     transition: {
       schema: ABSTRACT_TRANSITION_SCHEMA,
@@ -161,10 +174,11 @@ export interface DeclaredHistoryInput {
 }
 
 /** Stores the declared history and everything it rests on, and opens it again with the context rebuilt from the store. */
-export async function storeDeclaredHistory({ store, runId, spec, m1: source }: DeclaredHistoryInput): Promise<OpenedSuppliedHistory> {
+export async function storeDeclaredHistory({ store, runId, spec, m1: source }: DeclaredHistoryInput): Promise<{ readonly history: OpenedSuppliedHistory; readonly documents: readonly WrittenDocument[] }> {
   const { snapshot } = source;
   const start = identityOf(snapshot, spec.start, 'the first principal');
-  const changes = spec.steps.flatMap((s) => (s.kind === 'operation' ? [changeOf(snapshot, s)] : []));
+  const changes: Change[] = [];
+  for (const s of spec.steps) if (s.kind === 'operation') changes.push(await changeOf(store, snapshot, s));
   const output = valueOf('path', adaptM1Snapshot(source));
   const { overlays, writeSets } = changedStates(output, changes);
   const policy = freshnessPolicy(source.config);
@@ -210,5 +224,5 @@ export async function storeDeclaredHistory({ store, runId, spec, m1: source }: D
   const published = await publishSuppliedHistory({ store, history, derivation, profile: profileOfThisBuild(), allowUnavailableDocuments: true });
   if (!published.ok) return fail(published.issue.code === 'store' ? 'store-error' : 'input-error', 'path', { code: published.issue.code, message: published.issue.message });
   const opened = await openSuppliedHistory({ store, suppliedHistory: published.value.ref });
-  return opened.ok ? opened.value : fail('input-error', 'path', { code: opened.issue.code, message: opened.issue.message });
+  return opened.ok ? { history: opened.value, documents: changes.flatMap((c) => c.document ?? []) } : fail('input-error', 'path', { code: opened.issue.code, message: opened.issue.message });
 }

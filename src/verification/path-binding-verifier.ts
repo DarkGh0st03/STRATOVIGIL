@@ -14,6 +14,7 @@
  * outcome, whatever its history has.
  */
 import {
+  AbstractTransition,
   AssumeRoleStep,
   CandidatePath,
   DeclaredKeyDomain,
@@ -24,6 +25,8 @@ import {
   PathBinding,
   PositionRequest,
   RequestSpec,
+  StateWriteSet,
+  WrittenDocument,
   type CanonicalRef,
   type ExposedOutcome,
   type HistoryContextBinding,
@@ -32,10 +35,11 @@ import {
   type Snapshot,
   type TransitionHistory,
 } from '../domain/index.js';
-import { canonicalDigest } from '../foundation/index.js';
+import { m1ContentValue } from '../evidence/index.js';
+import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.3.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.4.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -48,6 +52,8 @@ export interface PathBindingVerificationInput {
   readonly seedOverlayDigest: string;
   readonly snapshot: Snapshot;
   readonly requests: readonly unknown[];
+  /** The documents that steps of the history write. */
+  readonly documents: readonly unknown[];
   /** What the classification of the history was verified as, now and for the same inputs. */
   readonly classified: { readonly outcome: ExposedOutcome; readonly dependsOn: string | null };
 }
@@ -65,6 +71,8 @@ interface Described {
   /** Name and value of every parameter; `complete` is false when the step has one whose value is not known as text. */
   readonly parameters: readonly Parameter[];
   readonly complete: boolean;
+  /** The parameters whose text only a document has, and the content of the state after the step. */
+  readonly documents: ReadonlyMap<string, string>;
 }
 
 /** The path of the history, with the acting principal followed from the first one. */
@@ -80,14 +88,18 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       const named: Parameter[] = [['RoleSessionName', sessionName]];
       if (sourceIdentity !== null) named.push(['SourceIdentity', sourceIdentity]);
       for (const v of external) if (v !== null) named.push(['ExternalId', v]);
-      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null) };
+      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null), documents: new Map() };
     }
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
     const claim = OperationClaim.safeParse(operation.data?.claim);
     const entry = claim.success ? operationEntry(claim.data.operation) : null;
-    if (!claim.success) return { stepId, family: null, actor, target: null, action: null, parameters: [], complete: false };
-    const { parameters, values } = claim.data;
+    if (!claim.success) return { stepId, family: null, actor, target: null, action: null, parameters: [], complete: false, documents: new Map() };
+    const { parameters, values, transition } = claim.data;
+    const unnamed = Object.keys(values).filter((n) => !Object.hasOwn(parameters, n));
+    // The one write of a verified claim is the documented effect of its call.
+    const writes = StateWriteSet.safeParse(AbstractTransition.safeParse(transition).data?.writeSet).data?.writes ?? [];
+    const contents = writes.flatMap((w) => (w.op === 'put' && typeof w.value === 'string' ? [w.value] : []));
     return {
       stepId,
       family: entry?.effect === undefined ? null : entry.family === 'boundary-removal' ? 'remove-permissions-boundary' : 'modify-iam-policy',
@@ -95,7 +107,8 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       target: arn(claim.data.target.identityId),
       action: claim.data.operation,
       parameters: Object.entries(parameters),
-      complete: Object.keys(values).every((n) => Object.hasOwn(parameters, n)),
+      complete: unnamed.length === 0 || (unnamed.length === 1 && writes.length === 1 && contents.length === 1),
+      documents: new Map(unnamed.flatMap((n) => contents.map((v) => [n, v] as const))),
     };
   });
 }
@@ -133,6 +146,13 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     const [policy, ...more] = stated(d.stepId, 'iam:policyarn');
     return keys.length === 1 && more.length === 0 && typeof policy === 'string' && d.parameters.some(([name, value]) => name === 'PolicyArn' && value === policy);
   };
+  const written = WrittenDocument.array().safeParse(p.documents).data ?? [];
+  /** The state content of every supplied document that has this text. */
+  const contentsOf = (text: string): string[] => {
+    const bytes = new TextEncoder().encode(text);
+    const sha256 = sha256Hex(bytes);
+    return written.filter((d) => d.document.raw.sha256 === sha256 && d.document.raw.size === bytes.length).map((d) => m1ContentValue(d));
+  };
   const path = describe(p.history, arn, (stepId) => stated(stepId, 'sts:externalid'));
 
   check(p.startOverlay.overlayDigest === p.seedOverlayDigest && c.initialState.abstractState.length === 0, 'initial-state');
@@ -165,7 +185,9 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     check(t.family === d.family, 'family', d.stepId);
     check(t.actor.kind === 'principal' && t.actor.arn === d.actor, 'actor', d.stepId);
     check(t.target.kind === 'principal' && t.target.arn === d.target, 'target', d.stepId);
-    check(d.complete && fits(d) && listed(t.parameters.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
+    const [texts, others] = [t.parameters.filter((x) => d.documents.has(x.name)), t.parameters.filter((x) => !d.documents.has(x.name))];
+    const same = texts.length === d.documents.size && texts.every((x) => contentsOf(x.value).includes(d.documents.get(x.name) ?? ''));
+    check(d.complete && fits(d) && same && listed(others.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
   }
   check(
     requests.every((r) => path.some((d) => d.stepId === r.stepId)),

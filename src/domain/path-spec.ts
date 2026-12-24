@@ -20,8 +20,8 @@ const { sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPoli
 
 export const PathSpecStep = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('assume-role'), stepId: LocalId, roleArn: Arn, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy }),
-  /** One documented call on a role or a user, with the parameters that identify what it changes. */
-  z.strictObject({ kind: z.literal('operation'), stepId: LocalId, operation: z.string().regex(/^iam:[A-Za-z]{1,64}$/u), targetArn: Arn, parameters: z.record(z.string().min(1).max(64), z.string().min(1).max(2048)) }),
+  /** One documented call on a role or a user, with the parameters that identify what it changes, and the text of the policy that it writes. */
+  z.strictObject({ kind: z.literal('operation'), stepId: LocalId, operation: z.string().regex(/^iam:[A-Za-z]{1,64}$/u), targetArn: Arn, parameters: z.record(z.string().min(1).max(64), z.string().min(1).max(4096)) }),
 ]);
 
 export const PathSpec = z.strictObject({
