@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.6.1, context
-builder 0.4.1, verifier 0.12.1.
+`stratovigil.classification-verification/v0.2`. Classifier 0.6.2, context
+builder 0.4.2, verifier 0.12.2.
 
 ## What it answers
 
@@ -59,9 +59,17 @@ classifier 0.6.1):
   of `aws:CalledVia`. The three are there together or not at all.
 - `iam:ResourceTag/<key>` and `aws:ResourceTag/<key>` of a role or a user are
   one tag.
+- The three `aws:CalledVia` keys are there only in a request that a service
+  makes for the caller, where `aws:ViaAWSService` is
+  [`true`](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html).
+- `aws:MultiFactorAuthAge` is there only when a second factor was used, so with
+  `aws:MultiFactorAuthPresent` `true`.
 
-Where the request declares one of them, the other has to agree, and does not
-vary. Where a condition reads both, and one has a domain while the other has one
+The last two hold in one direction: AWS does not say in those words that the
+first key is there whenever the other is `true`, and such a request is accepted.
+
+A declared time that names no zone agrees with nothing. Where the request
+declares one of them, the other has to agree, and does not vary. Where a condition reads both, and one has a domain while the other has one
 too or varies, the request is `unknown` with `domain-against-evidence`: the
 pairs of their values would hold some that no request has. So it is for a domain
 of `aws:CalledVia` beside a declared first or last value.

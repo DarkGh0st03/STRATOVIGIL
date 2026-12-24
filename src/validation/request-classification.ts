@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.6.1';
+export const REQUEST_CLASSIFIER_VERSION = '0.6.2';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -245,7 +245,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   const entries = new Map(resolved.context.entries.map((e) => [normalizeKey(e.key), e]));
   const referenced = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [normalizeKey(u.key)]))]));
   parts.assumptions = assumptionsOf(resolved, referenced);
-  // A domain says nothing of what another name of the same thing can be with each of its values. One that is certain is compared with it below.
+  // A domain says nothing of what another key about the same thing can be with each of its values. One that is certain is compared with it below.
   const open = [...referenced].filter((key) => declared.has(key) || entries.get(key)?.classification === 'V');
   for (const [key, d] of declared) {
     const other = open.includes(key) ? open.find((k) => sayOneThing(key, k, prepared.spec)) : undefined;

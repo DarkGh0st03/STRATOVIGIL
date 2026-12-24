@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * What a request says under two keys about one thing: the time, a tag of a
- * role, the services that call. A request that says it in two ways does not
+ * role, the services that call, a second factor. A request that says it in two ways does not
  * exist, and nothing is concluded about it. The engine and the verifier are
  * asked alone. Synthetic evidence only.
  */
@@ -80,6 +80,9 @@ describe('a tag of a role under its two names', () => {
       // One that varies says nothing certain of the other.
       expect(await outcome({ StringEquals: { [a]: 'a' } }, { said: [assumed(a, 'a'), varying(b, 'b')] })).toBe('VALIDATED');
     }
+    // A list is no value of a tag.
+    await refused(red(TAG, SAME_TAG), { said: [assumed(TAG, 'a'), assumed(SAME_TAG, ['a', 'b'])] }, one);
+    for (const [a, b] of [[TAG, SAME_TAG], [SAME_TAG, TAG]] as const) await refused({ StringEquals: { [a]: 'a' } }, { said: [assumed(b, ['a', 'b'])], domains: [among(a, ['a'])] }, one);
     // The tag of another name.
     expect(await outcome({ StringEquals: { [TAG]: 'a' } }, { said: [assumed(TAG, 'a'), assumed(`${SAME_TAG}/x`, 'b')] })).toBe('VALIDATED');
   });
@@ -110,7 +113,7 @@ describe('the time under its two names', () => {
     // The seconds are whole in one of them.
     expect(await outcome(wants, { said: [assumed(DATE, '2026-12-10T00:00:00.500Z'), assumed(EPOCH, seconds(LATE))] })).toBe('VALIDATED');
     expect(await outcome(window, one)).toBe('REJECTED');
-    for (const said of [[assumed(DATE, LATE), assumed(EPOCH, seconds(EARLY))], [assumed(EPOCH, seconds(EARLY)), assumed(DATE, LATE)], [assumed(DATE, LATE), assumed(EPOCH, null)], [assumed(DATE, null), assumed(EPOCH, seconds(LATE))], [assumed(DATE, 'later'), assumed(EPOCH, 'later')]]) await refused(window, { said }, one);
+    for (const said of [[assumed(DATE, LATE), assumed(EPOCH, seconds(EARLY))], [assumed(EPOCH, seconds(EARLY)), assumed(DATE, LATE)], [assumed(DATE, LATE), assumed(EPOCH, null)], [assumed(DATE, null), assumed(EPOCH, seconds(LATE))], [assumed(DATE, 'later'), assumed(EPOCH, 'later')], [assumed(DATE, LATE.slice(0, -1)), assumed(EPOCH, seconds(LATE))]]) await refused(window, { said }, one);
   });
 
   it('and cannot go through a domain beside another one', async () => {
@@ -133,6 +136,7 @@ describe('the services that call', () => {
 
   it('begin and end the list of them', async () => {
     expect(await outcome(wants, one)).toBe('VALIDATED');
+    expect(await outcome({ Null: { [FIRST]: 'true', [LAST]: 'true' } }, { said: [assumed(FIRST, null), assumed(LAST, null)] })).toBe('VALIDATED');
     for (const said of [
       [assumed(ALL, [a, b]), assumed(FIRST, b), assumed(LAST, b)],
       [assumed(ALL, [a, b]), assumed(FIRST, a), assumed(LAST, a)],
@@ -150,5 +154,43 @@ describe('the services that call', () => {
     await refused(wants, { said: [assumed(FIRST, a)], domains: [among(LAST, [b], { absent: true })] }, one);
     expect(await outcome({ StringEquals: { [FIRST]: a } }, { said: [assumed(ALL, [a, b])], domains: [among(FIRST, [a])] })).toBe('VALIDATED');
     await decidesNothing({ 'ForAnyValue:StringEquals': { [ALL]: a } }, ALL, assumed(FIRST, a));
+  });
+});
+
+describe('a key that is there only when another one is true', () => {
+  const [VIA, FIRST, ALL] = ['aws:ViaAWSService', 'aws:CalledViaFirst', 'aws:CalledVia'];
+  const [MFA, AGE] = ['aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
+  const service = 'athena.amazonaws.com';
+  it.each<[string, string, string | string[], object]>([
+    [VIA, FIRST, service, { StringEquals: { [FIRST]: service } }],
+    [VIA, ALL, [service], { 'ForAnyValue:StringEquals': { [ALL]: service } }],
+    [MFA, AGE, '10', { NumericLessThan: { [AGE]: '3600' } }],
+  ])('%s and %s', async (flag, key, value, has) => {
+    const one: Said = { said: [assumed(flag, 'true'), assumed(key, value)] };
+    const not = { ...has, BoolIfExists: { [flag]: 'true' } };
+    const [single] = [value].flat() as [string];
+    const of: Partial<DeclaredKeyDomain> = { valued: Array.isArray(value) ? 'multi' : 'single' };
+    expect(await outcome(not, one)).toBe('VALIDATED');
+    // Its text does not count here, where no condition reads it.
+    expect(await outcome(has, { said: [assumed(flag, 'True'), assumed(key, value)] })).toBe('VALIDATED');
+    for (const other of ['false', null]) {
+      await refused(not, { said: [assumed(flag, other), assumed(key, value)] }, one);
+      await refused(not, { said: [assumed(flag, other)], domains: [among(key, [single], of)] }, one);
+      // Without the one there is not the other.
+      expect(await outcome({ Null: { [key]: 'true' }, BoolIfExists: { [flag]: 'false' } }, { said: [assumed(flag, other), assumed(key, null)] })).toBe('VALIDATED');
+    }
+    // AWS does not say that the key is always there with it.
+    expect(await outcome({ Null: { [key]: 'true' }, Bool: { [flag]: 'true' } }, { said: [assumed(flag, 'true'), assumed(key, null)] })).toBe('VALIDATED');
+    await refused(not, { said: [assumed(key, value)], domains: [among(flag, ['true', 'false'])] }, one);
+    await refused(not, { said: [assumed(key, value)], domains: [among(flag, ['true'], { absent: true })] }, one);
+    await refused(not, { domains: [among(key, [single], of), among(flag, ['false'])] }, one);
+    await refused(not, { said: [environment(key)], domains: [among(flag, ['false'])] }, one);
+    await refused(not, { said: [environment(flag)], domains: [among(key, [single], of)] }, one);
+    expect(await outcome(has, { said: [assumed(flag, 'true')], domains: [among(key, [single], of)] })).toBe('VALIDATED');
+    await decidesNothing({ Bool: { [flag]: 'true' } }, flag, assumed(key, value));
+    await decidesNothing(has, key, assumed(flag, 'false'));
+    const free = await classified(has, { said: [environment(key), assumed(flag, 'true')] });
+    expect([free.outcome, free.dependsOn]).toEqual(['CONDITIONAL', key.toLowerCase()]);
+    expect(await outcome({ Bool: { [flag]: 'false' } }, { said: [assumed(flag, 'false'), varying(key, value)] })).toBe('VALIDATED');
   });
 });

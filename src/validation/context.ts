@@ -30,9 +30,10 @@
 import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
+import { parseIsoDate } from './atoms.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.4.1';
+export const CONTEXT_BUILDER_VERSION = '0.4.2';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -167,19 +168,38 @@ function aboutOneThing(key: string, spec: RequestSpec): readonly string[] {
 const TIME: readonly string[] = ['aws:currenttime', 'aws:epochtime'];
 const VIA: readonly string[] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
 
-/** Whether two keys say one thing of a request, so that they cannot vary each on its own. */
-export const sayOneThing = (a: string, b: string, spec: RequestSpec): boolean => a !== b && aboutOneThing(a, spec).includes(b);
+/** Keys that a request has only when another one is `true`: a service makes it, or a second factor was used. */
+const ONLY_WITH: ReadonlyMap<string, string> = new Map([...VIA.map((key) => [key, 'aws:viaawsservice'] as const), ['aws:multifactorauthage', 'aws:multifactorauthpresent']]);
+
+/** Whether two keys say one thing of a request, or one of them needs the other, so that they cannot vary each on its own. */
+export const sayOneThing = (a: string, b: string, spec: RequestSpec): boolean => a !== b && (aboutOneThing(a, spec).includes(b) || ONLY_WITH.get(a) === b || ONLY_WITH.get(b) === a);
 
 /** The second that a value of a key of the time names, or null. */
 function secondOf(value: string): number | null {
-  const at = /^[0-9]+$/u.test(value) ? Number(value) : Math.floor(Date.parse(value) / 1000);
-  return Number.isNaN(at) ? null : at;
+  if (/^[0-9]+$/u.test(value)) return Number(value);
+  const at = parseIsoDate(value);
+  return at === null ? null : Math.floor(at / 1000);
+}
+
+/** What the request says for certain of these keys, without values when one is absent. */
+const certain = (spec: RequestSpec, keys: readonly string[]): ReadonlyMap<string, readonly string[]> =>
+  new Map(spec.declaredContext.filter((d) => keys.includes(d.key.toLowerCase()) && d.justification.kind !== 'environment').map((d) => [d.key.toLowerCase(), d.value.state === 'present' ? [d.value.value].flat() : []]));
+
+/** What is known of a key that needs another one, or that others need. */
+function boundsWithFlag(key: string, spec: RequestSpec): Bounds | null {
+  const flag = ONLY_WITH.get(key);
+  if (flag !== undefined) {
+    const said = certain(spec, [flag]).get(flag);
+    return said === undefined || said[0]?.toLowerCase() === 'true' ? null : { absent: true, fits: () => false, rule: `${flag} is not declared as true, and the key is not there without it` };
+  }
+  const there = [...certain(spec, [...ONLY_WITH].flatMap(([k, f]) => (f === key ? [k] : [])))].find(([, values]) => values.length > 0);
+  return there === undefined ? null : { absent: false, fits: (v) => v.toLowerCase() === 'true', rule: `${there[0]} is declared, and is not there unless this key is true` };
 }
 
 /** What the request says for certain of a key by the others that say the same thing. `domain`: the values are those of a domain. */
 function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds | null {
   const names = aboutOneThing(key, spec);
-  const said = new Map(spec.declaredContext.filter((d) => d.key.toLowerCase() !== key && names.includes(d.key.toLowerCase()) && d.justification.kind !== 'environment').map((d) => [d.key.toLowerCase(), d.value.state === 'present' ? [d.value.value].flat() : []]));
+  const said = certain(spec, names.filter((name) => name !== key));
   const [other] = said;
   if (other === undefined) return null;
   const rule = `${other[0]} is declared, and says the same thing`;
@@ -190,8 +210,10 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
     if (key === 'aws:calledvia' && domain) return { absent: false, fits: () => false, rule };
     return { absent: none, fits: (v) => !none && (list === undefined || v === list.at(key === 'aws:calledviafirst' ? 0 : -1)), rule };
   }
-  const [, [value]] = other;
+  const [, [value, ...more]] = other;
   if (value === undefined) return { absent: true, fits: () => false, rule };
+  // A tag and the time have one value, and a list of several agrees with none.
+  if (more.length > 0) return { absent: false, fits: () => false, rule };
   // One of the two keys of the time counts whole seconds.
   return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
 }
@@ -199,7 +221,7 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
 function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): Bounds | null {
   const p = resolution.facts?.principal;
   if (p === undefined) return null;
-  const beside = boundsBeside(key, spec, domain);
+  const beside = boundsWithFlag(key, spec) ?? boundsBeside(key, spec, domain);
   if (beside !== null) return beside;
   const direct = spec.network.state === 'not-via-vpc-endpoint';
   switch (key) {

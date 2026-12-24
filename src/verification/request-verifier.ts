@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.12.1';
+export const REQUEST_VERIFIER_VERSION = '0.12.2';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.6.1', resolver: '0.6.0', contextBuilder: '0.4.1', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.6.2', resolver: '0.6.0', contextBuilder: '0.4.2', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -210,7 +210,23 @@ function saidFor(key: string, spec: RequestSpec): readonly string[] | undefined 
 
 const TIMES = ['aws:currenttime', 'aws:epochtime'];
 /** The second that a text about the time names; NaN when none. */
-const secondOf = (text: string): number => (/^\d+$/u.test(text) ? Number(text) : Math.floor(new Date(text).getTime() / 1000));
+function secondOf(text: string): number {
+  if (/^\d+$/u.test(text)) return Number(text);
+  // A text without its zone names another time on each machine.
+  return /^\d{4}-\d\d-\d\d(?:T.*(?:Z|[+-]\d\d:\d\d))?$/u.test(text) ? Math.floor(new Date(text).getTime() / 1000) : Number.NaN;
+}
+
+/** What has to be `true` for a request to have the key: that a service makes it, or that a second factor was used. */
+const neededBy = (key: string): string | null => (CALLED_VIA.test(key) ? 'aws:viaawsservice' : key === 'aws:multifactorauthage' ? 'aws:multifactorauthpresent' : null);
+
+/** Whether a key can have these values beside a key that it needs, or beside those that need it; null when they say nothing. */
+function supported(key: string, values: readonly string[], spec: RequestSpec): boolean | null {
+  const isTrue = (said: readonly string[]): boolean => said.length > 0 && said.every((v) => /^true$/iu.test(v));
+  const needed = neededBy(key);
+  const said = needed === null ? undefined : saidFor(needed, spec);
+  if (said !== undefined) return isTrue(said) ? null : values.length === 0;
+  return spec.declaredContext.some((d) => neededBy(foldKey(d.key)) === key && (saidFor(foldKey(d.key), spec) ?? []).length > 0) ? isTrue(values) : null;
+}
 
 /**
  * What the other keys about the same thing leave to a key of the time or of
@@ -245,6 +261,7 @@ function subjectOf(key: string, spec: RequestSpec): string {
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  if (supported(key, none ? [] : values, spec) === false) return false;
   const beside = agrees(key, none ? [] : values, spec);
   if (beside !== null) return beside;
   const same = otherName(key, spec);
@@ -268,7 +285,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
-  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
   return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
 }
@@ -394,7 +411,7 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, stra
   for (const key of open.filter((k) => given.has(k))) {
     // Each value of a domain of the list stands for a list, whose first and last are not read.
     if (key === 'aws:calledvia' && agrees(key, [], spec) !== null) return no('the domain of aws:calledvia contradicts the request');
-    if (open.some((k) => k !== key && subjectOf(k, spec) === subjectOf(key, spec))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
+    if (open.some((k) => k !== key && (subjectOf(k, spec) === subjectOf(key, spec) || neededBy(k) === key || neededBy(key) === k))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
   }
   return { ok: true, value: { all, fixed, assumptions } };
 }
