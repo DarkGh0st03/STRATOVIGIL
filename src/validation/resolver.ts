@@ -60,9 +60,10 @@ import { EVALUATION_LIMITS } from '../domain/index.js';
 import { classifyDocument, currentListingCompleteness, currentSlotStatus } from '../evidence/index.js';
 import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
+import { SUBNET_REF, deriveNetwork, type DerivedNetwork } from './network.js';
 import { REGISTRY_VERSION, launchedResource, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.11.0';
+export const RESOLVER_VERSION = '0.12.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -90,6 +91,10 @@ export interface PolicyResolution {
   readonly facts: RequestFacts | null;
   readonly registryEntry: RegistryEntry | null;
   readonly policies: readonly PolicyEntry[];
+  /** What the evidence says of the way of the request, when it declares its subnet and can go through an endpoint; else null. */
+  readonly network: DerivedNetwork | null;
+  /** The account of the endpoint that the evidence gives; else null. */
+  readonly endpointAccount: AccountFacts | null;
   /** The documents that the request itself holds, by entry id: no store has them. */
   readonly given: ReadonlyMap<string, unknown>;
   readonly coverage: readonly SourceCoverage[];
@@ -359,6 +364,8 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     facts: null,
     registryEntry: null,
     policies: [],
+    network: null,
+    endpointAccount: null,
     given: new Map(),
     coverage: [],
     blockers,
@@ -498,7 +505,9 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   const awsManagedRcps: { level: string; policyId: string }[] = [];
   const orgLevels: { scp: OrgLevel[]; rcp: OrgLevel[] } = { scp: [], rcp: [] };
   const given = new Map<string, unknown>();
-  const ctx: ClassContext = { ix, groups, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels, given, entry };
+  const network = spec.network.state === 'from-vpc-subnet' && entry.throughEndpoint === true ? deriveNetwork(snapshot, spec.network, spec.resourceArn) : null;
+  if (network?.state === 'unknown') blockers.push(network.contradicted ? blocker('network-evidence-contradicted', network.reason, network.evidence) : blocker('network-not-derived', network.reason, network.evidence));
+  const ctx: ClassContext = { ix, groups, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels, given, entry, network };
   for (const rule of entry.classes) {
     const result = resolveClass(ctx, rule);
     policies.push(...result.policies);
@@ -517,7 +526,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
   const targetBoundary = entry.changesTarget === true && resourceOwner.id !== null ? boundaryOf(ix, resourceOwner.id) : undefined;
-  return { facts, registryEntry: entry, policies, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, targetBoundary, awsManagedRcps, orgLevels };
+  return { facts, registryEntry: entry, policies, network, endpointAccount: network?.state === 'gateway' ? accountFacts(ix, network.accountId) : null, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, targetBoundary, awsManagedRcps, orgLevels };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -557,6 +566,7 @@ interface ClassContext {
   readonly orgLevels: { scp: OrgLevel[]; rcp: OrgLevel[] };
   readonly given: Map<string, unknown>;
   readonly entry: RegistryEntry;
+  readonly network: DerivedNetwork | null;
 }
 
 function resolveClass(ctx: ClassContext, rule: ClassRule): ClassResult {
@@ -832,7 +842,7 @@ function sessionPolicy(ctx: ClassContext): ClassResult {
 }
 
 /** Whether a statement is about every caller, in the one form the evaluator reads. */
-const aboutEveryone = (statement: unknown): boolean => (statement as { readonly Principal?: unknown } | null | undefined)?.Principal === '*';
+export const aboutEveryone = (statement: unknown): boolean => (statement as { readonly Principal?: unknown } | null | undefined)?.Principal === '*';
 
 /**
  * The policy of the VPC endpoint that the request declares. It only filters:
@@ -850,6 +860,7 @@ function endpointPolicy(ctx: ClassContext): ClassResult {
     return notApplicable(`request declared to be made by Amazon S3 for the caller, which uses no VPC endpoint of the caller (assumption ${n.assumptionId})`, [assumption]);
   }
   if (ctx.entry.throughEndpoint !== true) return unknownApplicability(`how the policy of a VPC endpoint takes part in ${ctx.spec.action} is not modelled`);
+  if (n.state === 'from-vpc-subnet') return derivedEndpointPolicy(ctx, [assumption, `${SUBNET_REF}${n.subnetArn}`]);
   const c = new Collector();
   c.evidence.push(assumption);
   const reason = `the request goes through ${n.endpointId}, whose policy it declares (assumption ${n.assumptionId})`;
@@ -875,6 +886,36 @@ function endpointPolicy(ctx: ClassContext): ClassResult {
     documentSources: [{ observationId: null, raw }],
     evidence: [assumption],
   });
+  return c.result(reason);
+}
+
+/** The policy of the endpoint that the evidence gives, from its own slot. One that is not there is not known: AWS attaches one to every endpoint. */
+function derivedEndpointPolicy(ctx: ClassContext, declared: readonly string[]): ClassResult {
+  const { network } = ctx;
+  if (network === null || network.state === 'unknown') return unknownApplicability(`the way of the request is not derived: ${network?.reason ?? 'nothing was read'}`, [...declared, ...(network?.evidence ?? [])]);
+  if (network.state === 'direct') return notApplicable('the evidence has the request leave by an internet gateway, and through no VPC endpoint', [...declared, ...network.evidence]);
+  const reason = `the evidence has the request go through ${network.endpointId}`;
+  const c = new Collector();
+  c.evidence.push(...declared, ...network.evidence);
+  const owner = ctx.ix.current('resource', network.endpointArn);
+  const [slot, ...others] = owner.id === null ? [] : ctx.ix.slotsOf(owner.id, 'resource-policy');
+  if (slot === undefined || others.length > 0) c.incomplete(`the policy of ${network.endpointId} is not evidenced`);
+  else if (currentSlotStatus(slot) !== 'present') c.incomplete(`${slot.slotId}: current status ${currentSlotStatus(slot)}`, slot.slotId);
+  else {
+    const found = slotDocument(ctx, slot, c);
+    if (found !== null) {
+      c.evidence.push(slot.slotId);
+      c.policies.push({
+        entryId: ENDPOINT_ENTRY,
+        policyClass: 'vpc-endpoint',
+        level: null,
+        source: { kind: 'resource-slot', slotId: slot.slotId.slice(0, 8192), owner: slot.owner.slice(0, 4096) },
+        document: found.ref,
+        documentSources: found.sources,
+        evidence: slot.evidence.slice(0, 256),
+      });
+    }
+  }
   return c.result(reason);
 }
 

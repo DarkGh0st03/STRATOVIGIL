@@ -65,11 +65,14 @@ documents named here have the details; each of them ends with its own limits.
   [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context)
   says. A value that cannot be true gives `UNKNOWN`. One that can is an
   assumption, and an outcome is as good as that assumption.
-- **VPC endpoints** are not in the evidence. A request has to declare that it
-  does not pass through one or, for `s3:GetObject` only, which one and with
-  what policy
-  ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint)).
-  The network path is not derived from subnets, routes or endpoints.
+- **VPC endpoints:** a request has to declare that it does not pass through
+  one or, for `s3:GetObject` only, which one and with what policy. For that
+  action it can declare its subnet instead: the evidence then gives a gateway
+  endpoint or a way out by an internet gateway, or the outcome is `UNKNOWN`
+  ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet)).
+  An interface endpoint is never derived.
+- **Network:** no path through a network is followed, and nobody says whether
+  security groups, network ACLs or a firewall let a request pass.
 - **Internet exposure** is not analysed. What another tool reported can be
   imported and repeated in a report. It is not validated and changes no outcome
   ([IMPORTED_EXPOSURE_MODEL.md](phase-08/network/IMPORTED_EXPOSURE_MODEL.md)).

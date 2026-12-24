@@ -87,7 +87,10 @@ export interface ResourceSpec {
   readonly region?: string | null;
   /** Resource-based policy; null evidenced absent; the string 'unknown' not observed. */
   readonly policy?: Doc | null;
-  readonly attributes?: readonly { readonly name: string; readonly value: string }[];
+  /** A value null is an attribute observed to be absent, unless its state is given. */
+  readonly attributes?: readonly { readonly name: string; readonly value: string | boolean | null; readonly state?: 'present' | 'present-unknown-value' }[];
+  /** Observation time (default fresh). */
+  readonly at?: string;
 }
 
 export interface SessionSpec {
@@ -250,8 +253,9 @@ export function buildWorld(spec: WorldSpec): World {
         service,
         account: r.account,
         region,
+        at: r.at ?? AT,
         subject: { kind: 'resource', resourceType: r.type, arn: r.arn },
-        content: { region, attributes: (r.attributes ?? []).map((a) => ({ name: a.name, state: 'present', value: a.value })), networkAssociations: [] },
+        content: { region, attributes: (r.attributes ?? []).map((a) => (a.state === 'present-unknown-value' ? { name: a.name, state: a.state } : a.value === null && a.state === undefined ? { name: a.name, state: 'absent' } : { name: a.name, state: 'present', value: a.value })), networkAssociations: [] },
       }),
     );
     const owner = { kind: 'resource', resourceType: r.type, arn: r.arn };

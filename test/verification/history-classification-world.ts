@@ -16,7 +16,7 @@ import { writeSetDoc } from '../evidence/overlay-world.js';
 import { LONG_TERM, assumeStep, historyDoc, opStep, type Assume } from '../validation/history-world.js';
 import { MemoryStore } from '../validation/memory-store.js';
 import { claimDoc, removeOf, setOf, slotOf, transitionDoc } from '../validation/operation-world.js';
-import { MEMBER, buildWorld, type WorldSpec } from '../validation/world.js';
+import { MEMBER, buildWorld, type ResourceSpec, type WorldSpec } from '../validation/world.js';
 import { CALLER, TARGET, allow, doc, trusts } from './request-world.js';
 
 export const BOB_ARN = `arn:aws:iam::${MEMBER}:user/bob`;
@@ -50,7 +50,7 @@ export interface HistoryCase {
   /** `s2` launches an instance with the role `target`, in place of assuming it. */
   readonly launch?: Partial<Pick<LaunchInstanceStep, 'instanceProfile' | 'resources'>>;
   /** After that the session of `target`, or that of `app` when it assumed nothing, reads an object (`r1`). `own` is a policy of `target`, `bucket` that of the bucket and `key` that of the key, when the step has one: its request (`r1.decrypt`) is then there unless it is left out. */
-  readonly reads?: { readonly own?: object; readonly bucket?: object; readonly key?: object; readonly step?: Partial<Pick<ReadObjectStep, 'objectArn' | 'encryption'>> };
+  readonly reads?: { readonly own?: object; readonly bucket?: object; readonly key?: object; /** The network of the request. */ readonly from?: readonly ResourceSpec[]; readonly step?: Partial<Pick<ReadObjectStep, 'objectArn' | 'encryption'>> };
   /** After that the session of `target` assumes `app` again (`s3`). */
   readonly returns?: true;
   /** Changes of the requests, by step; null leaves the request out. That of a permission beside the step (`s2.tag-session`) is there only when it is named here. */
@@ -100,7 +100,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: c.appTrust ?? roleTrust, inline: { ...(c.inline ?? { ask: doc(allow()) }), itself: doc(CHANGES_ITSELF) }, boundary: null },
       { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })), ...(c.reads?.own === undefined ? {} : { read: c.reads.own }) }, boundary: null },
     ],
-    ...(c.reads === undefined ? {} : { resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: null, policy: c.reads.bucket ?? null }, ...(c.reads.key === undefined ? [] : [{ arn: KEY, type: 'key', account: MEMBER, policy: c.reads.key }])] }),
+    ...(c.reads === undefined ? {} : { resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: c.reads.from === undefined ? null : 'eu-west-1', policy: c.reads.bucket ?? null }, ...(c.reads.from ?? []), ...(c.reads.key === undefined ? [] : [{ arn: KEY, type: 'key', account: MEMBER, policy: c.reads.key }])] }),
     ...c.world,
   });
   const evidence = world(built.observations, built.files, built.config);

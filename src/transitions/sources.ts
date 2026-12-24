@@ -21,6 +21,11 @@ export const DOC_SOURCES = Object.freeze({
   'ORG-RCP': 'https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html',
   'ORG-RCPSYN': 'https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps_syntax.html',
   VPCE: 'https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html',
+  'VPC-GATEWAY': 'https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html',
+  'VPC-S3': 'https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html',
+  'VPC-ROUTES': 'https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html',
+  'ROUTE53-PRIVATE': 'https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html',
+  'ROUTE53-PROFILES': 'https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/profiles.html',
   'KMS-KP': 'https://docs.aws.amazon.com/kms/latest/developerguide/key-policies.html',
   'S3-OBJECT-AUTH': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-auth-workflow-object-operation.html',
   'S3-ACL': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html',
@@ -59,6 +64,8 @@ export const DOC_READ = Object.freeze({
   m2bR: '2026-12-08',
   /** SAR-IAM, SAR-EC2, IAM-PASSROLE and EC2-RUN, and IAM-BND, IAM-SLR and ORG-RCP again, for the requests that change IAM policies, pass a role or launch an instance; KMS-KEYS, IAM-FAS and S3-SSEKMS for the use of a key. */
   m4d: '2026-12-24',
+  /** VPC-GATEWAY, VPC-S3, VPC-ROUTES, ROUTE53-PRIVATE, ROUTE53-PROFILES, and IAM-KEYS (network keys) again, for the way of a request to Amazon S3. */
+  fr41: '2026-12-24',
 });
 
 export interface Citation {

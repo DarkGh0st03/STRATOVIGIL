@@ -42,6 +42,7 @@ import type { Evaluator } from '../ports/index.js';
 import { operationEntry, slotKeyOf } from '../transitions/index.js';
 import { foldKey, readInstant } from './condition-reading.js';
 import { EvidenceView } from './evidence-view.js';
+import { wayFrom } from './network-reading.js';
 import { HOURS } from './possible-values.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { accountOf, serviceOpensSession } from './reconstruct.js';
@@ -266,7 +267,7 @@ function inOneSession(mine: PositionRequest, its: PositionRequest, renewed: bool
  * network when a service makes one of them (`served`). Requests about the
  * same role (`oneRole`) say the same of it too.
  */
-function oneCall(a: PositionRequest, b: PositionRequest, served: boolean, oneRole: boolean): boolean {
+function oneCall(a: PositionRequest, b: PositionRequest, served: boolean, oneRole: boolean, snapshot: Snapshot): boolean {
   const [mine, its] = [a, b].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
   if (mine?.spec === undefined || its?.spec === undefined) return true;
   const text = (v: unknown): string | null => {
@@ -274,8 +275,8 @@ function oneCall(a: PositionRequest, b: PositionRequest, served: boolean, oneRol
     return d.ok ? d.value : null;
   };
   if (text(mine.spec.sessionPolicy) !== text(its.spec.sessionPolicy) || (!served && text(mine.spec.network) !== text(its.spec.network))) return false;
-  // A service that acts for the caller keeps the address of a request to a public endpoint, and is the first to do so.
-  const sameAddress = its.spec.network.state === 'not-via-vpc-endpoint';
+  // A service that acts for the caller keeps the address of a request to a public endpoint, and is the first to do so. One whose way is not known may be such a request.
+  const sameAddress = its.spec.network.state === 'not-via-vpc-endpoint' || (its.spec.network.state === 'from-vpc-subnet' && wayFrom(new EvidenceView(snapshot), its.spec.network.subnetArn, its.spec.resourceArn).kind !== 'endpoint');
   if (served && ((sameAddress && !hasAddress(mine.spec, mine.domains)) || !madeByCaller(its.spec, its.domains))) return false;
   const about = (r: typeof mine, key: string): string | null => saidOf(r.spec?.declaredContext ?? [], r.domains, key);
   const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => timeless(d.key)).filter((k) => (oneRole ? ['aws', 'sts', 'iam'].includes(k.split(':')[0] ?? '') : ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k)) && !(served && HOW_IT_CAME.has(k) && !(k === 'aws:sourceip' && sameAddress))));
@@ -583,7 +584,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       const { stepId, documented, trusted } = place.of;
       const [mine] = own;
       const sameCall = walked.places.slice(0, i).filter((p) => p.stepId === stepId || p.of?.stepId === stepId).flatMap((p) => requests.data.filter((r) => r.stepId === p.stepId));
-      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r, place.encrypts !== undefined, trusted))) {
+      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r, place.encrypts !== undefined, trusted, state.value.snapshot))) {
         at('FAILED', 'UNKNOWN', 'the requests of the step are not about one call');
         continue;
       }

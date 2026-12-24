@@ -67,6 +67,7 @@ import { CONTEXT_BUILDER_VERSION, contradiction, referencedConditionKeys, sayOne
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
+import { classSubject } from './network.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
@@ -201,7 +202,7 @@ function assumptionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string
   if (owner !== undefined) out.push({ assumptionId: owner.assumptionId, subject: OBJECT_OWNER_SUBJECT[owner.state] });
   const grants = resolved.facts?.resource.keyGrants;
   if (grants !== undefined) out.push({ assumptionId: grants.assumptionId, subject: KEY_GRANTS_SUBJECT });
-  for (const c of resolved.coverage) for (const e of c.evidence) if (e.startsWith('assumption:')) out.push({ assumptionId: e.slice('assumption:'.length), subject: `policy class ${c.policyClass}` });
+  for (const c of resolved.coverage) for (const e of c.evidence) if (e.startsWith('assumption:')) out.push({ assumptionId: e.slice('assumption:'.length), subject: classSubject(c) });
   for (const e of resolved.context.entries) {
     if (!referenced.has(normalizeKey(e.key))) continue;
     if (e.justification.kind === 'declared-assumption') out.push({ assumptionId: e.justification.assumptionId, subject: `context key ${e.key}` });

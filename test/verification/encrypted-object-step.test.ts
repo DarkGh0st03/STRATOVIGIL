@@ -14,6 +14,7 @@ import { bindPath, classifyHistory, fragmentProfile, fragmentProfileDigest } fro
 import { verifyHistoryClassification, verifyPathBinding } from '../../src/verification/index.js';
 import { MEMBER, MEMBER2 } from '../validation/world.js';
 import { BUCKET, ENCRYPTED, KEY, OBJECT, historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
+import { FROM_SUBNET, NO_ROUTE, network, type Network } from './network-world.js';
 import { CALLER, assumed, doc, environment } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -166,6 +167,24 @@ describe('the permission on the key', () => {
     const endpoint = { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId: 'vpce-0a1b', policy: JSON.stringify(doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' })) } as const;
     expect(await outcome({ ...c([same], []), requests: { [PART]: { declaredContext: [same] }, r1: { network: endpoint } } })).toEqual(VALIDATED);
     expect(await outcome({ ...base, requests: { [PART]: { declaredContext: [at('aws:SourceIp', null)] }, r1: { network: endpoint } } })).toEqual(VALIDATED);
+  });
+
+  it('keeps it too after a request from a subnet, whose way the evidence gives', async () => {
+    const same = assumed('aws:SourceIp', '198.51.100.7');
+    const c = (net: Network, part: (typeof same)[], read: (typeof same)[]): HistoryCase => ({ ...base, reads: { ...base.reads, from: network({ policy: doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' }), ...net }) }, requests: { [PART]: { declaredContext: part }, r1: { network: FROM_SUBNET, declaredContext: read } } });
+    expect(await outcome(c({}, [], []))).toEqual(VALIDATED);
+    expect(await outcome(c({ table: NO_ROUTE }, [same], [same]))).toEqual(VALIDATED);
+    // After one through an endpoint nothing is known of it, and it may be absent.
+    expect(await outcome(c({}, [assumed('aws:SourceIp', null)], []))).toEqual(VALIDATED);
+    expect(await outcome(c({}, [same], []))).toEqual(VALIDATED);
+    const without = c({ table: NO_ROUTE }, [assumed('aws:SourceIp', null)], []);
+    for (const other of [without, c({ table: NO_ROUTE }, [assumed('aws:SourceIp', '203.0.113.7')], [same])]) {
+      const { input, claim } = await classify(other);
+      expect(reasons(claim)).toEqual([`${PART} request-mismatch: the source address is not that of the request before it`]);
+      const donor = await classify(c({ table: NO_ROUTE }, [], []));
+      const f = await verify({ ...structuredClone(donor.claim), binding: claim.binding }, input);
+      expect([f.status, f.positions.at(-1)?.detail]).toEqual(['FAILED', 'the requests of the step are not about one call']);
+    }
   });
 
   it('follows a request that the caller makes, and at one time', async () => {

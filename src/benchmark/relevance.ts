@@ -15,7 +15,7 @@ import { CATALOG, REGISTRY, type ApplicabilityRule, type RegistryEntry, type Tra
 export const RELEVANCE_VERSION = '0.2.0';
 
 const ORGANIZATION: readonly EvidenceClass[] = ['account-membership', 'organization', 'organizational-unit', 'org-policy', 'slot-listing'];
-/** What says whether a policy class applies and what it holds. A session policy and an endpoint policy come with the request. */
+/** What says whether a policy class applies and what it holds. A session policy comes with the request, and so does an endpoint policy; for an object it can also come from the evidence, and there every class is relevant already. */
 const EVIDENCE_OF: Readonly<Record<ApplicabilityRule, readonly EvidenceClass[]>> = Object.freeze({
   'principal-identity': ['identity-inline', 'identity-managed-attachment', 'managed-policy', 'slot-listing'],
   'identity-group': [],

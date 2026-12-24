@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.8.0';
+export const REGISTRY_VERSION = '0.9.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -94,7 +94,7 @@ export interface RegistryEntry {
   readonly sameAccountOnly?: true;
   /** The resource is an object of Amazon S3. The policies of the account of its bucket grant access to it only when that account owns it, which the request has to declare. */
   readonly ownerDeclared?: true;
-  /** A request can be made through a VPC endpoint whose policy is declared. Of the others it is not modelled how one takes part. */
+  /** A request can be made through a VPC endpoint whose policy is declared, or that the evidence gives for the subnet of the request. Of the others it is not modelled how one takes part. */
   readonly throughEndpoint?: true;
   /** The resource is a key of AWS KMS. A request can declare that the key has no grants, and that Amazon S3 makes the call for the caller. */
   readonly key?: true;
@@ -358,6 +358,16 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
       AUTHORIZATION_ONLY,
       { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key, which is a request of its own', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
       { text: 'whether a declared VPC endpoint exists, has that policy and reaches the bucket is not evaluated', citations: [C('VPCE', 'Control access to VPC endpoints using endpoint policies')] },
+      {
+        text: 'for a request that declares its subnet, the evidence has to give a gateway endpoint or a way out by an internet gateway; whether security groups and network ACLs let the traffic pass is not evaluated',
+        citations: [
+          C('VPC-GATEWAY', 'Gateway endpoints: routing; the most specific route that matches the traffic is used'),
+          C('VPC-S3', 'Private DNS: an interface endpoint can take the name of the service'),
+          C('VPC-ROUTES', 'A subnet without an explicit association uses the main route table'),
+          C('ROUTE53-PRIVATE', 'A private hosted zone or a Resolver rule can answer for the name'),
+          C('ROUTE53-PROFILES', 'A Profile associates zones, rules and interface endpoints with a VPC'),
+        ],
+      },
       { text: 'object existence and versions are not evaluated, and who owns the object is what the request declares', citations: [C('S3-OBJECT-AUTH', 'Object context: the requester must have permissions from the object owner')] },
     ],
     citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon S3 (s3) supports RCPs')],

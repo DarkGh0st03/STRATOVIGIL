@@ -51,7 +51,7 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
 | `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint. For a request [through one](../m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint), or [made by Amazon S3](../m4d/KEY_USE_MODEL.md#a-call-that-amazon-s3-makes), see its own table |
 | `aws:RequestedRegion` | for a change of a policy in the partition `aws`, `us-east-1`, where [every request to IAM is made](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_examples_aws_deny-requested-region.html). For `iam:PassRole` and in other partitions AWS does not say it, and a request that declares it is unknown |
-| `aws:SourceIp` | present when the request is declared to use no VPC endpoint, absent when it is declared to go through one |
+| `aws:SourceIp` | present when the request is declared to use no VPC endpoint, absent when it is declared to go through one. For a request [from a subnet](../m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet), as the evidence has it |
 
 Some keys are about one thing, and a request cannot say it in two ways (from
 classifier 0.6.1):
@@ -321,7 +321,7 @@ itself. The case of a resource policy is in the
 The verifier covers `sts:AssumeRole` on a role, asked by a user, a role or a
 role session, without VPC endpoint policy, session policy or service-linked
 role, and the calls of the pages about one family. A read of an object can go
-through a VPC endpoint.
+through a VPC endpoint, declared or derived from the evidence.
 A permissions boundary and managed policies of the caller are read as
 [CALLER_POLICIES_MODEL.md](CALLER_POLICIES_MODEL.md) says.
 From the inputs, and without the resolver, context builder, partition builder

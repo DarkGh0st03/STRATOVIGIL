@@ -21,7 +21,7 @@ import { concludeRequest } from './conclusion.js';
 import { buildRequestContext } from './context.js';
 import type { GroupSources } from './group-sources.js';
 import { assembleResolvedRequest } from './resolved.js';
-import { resolvePolicies, type PolicyResolution } from './resolver.js';
+import { aboutEveryone, resolvePolicies, type PolicyResolution } from './resolver.js';
 
 export type EvaluationOutcome =
   | { readonly kind: 'rejected'; readonly issues: readonly string[] }
@@ -133,7 +133,10 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
   const built = buildRequestContext({ spec, resolution, documents });
   const assembled = assembleResolvedRequest(input.snapshot, spec, resolution, built);
   const open = uncertainPrincipals(resolution, input.snapshot, documents);
+  // Whom another principal is about depends on the kind of endpoint. The policy that a request gives is read before.
+  const endpoint = resolution.policies.filter((p) => p.policyClass === 'vpc-endpoint' && !resolution.given.has(p.entryId) && documents.has(p.entryId) && ![(documents.get(p.entryId) as { readonly Statement?: unknown } | null)?.Statement].flat().every(aboutEveryone));
   const blockers = [
+    { code: 'endpoint-principal-not-read', message: 'a statement of the policy of the endpoint does not have the Principal "*"', evidence: endpoint.map((p) => p.entryId) },
     { code: 'principal-id-not-established', message: 'a policy names a principal by a unique id that is, or may be, the one of the caller; the evaluator compares ARNs only', evidence: open.ids.slice(0, 64) },
     { code: 'principal-arn-not-established', message: 'a policy names a principal with the name of the caller and not its ARN; no other principal of the account can have that name', evidence: open.paths.slice(0, 64) },
   ].filter((b) => b.evidence.length > 0);
@@ -146,7 +149,8 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
     }
     return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents, preEvaluationError: { code: loaded.code, message: loaded.message } }) };
   }
-  if (resolved.inputErrors.length > 0 || resolved.facts === null || resolved.registry.entryId === null) {
+  // The evaluator does not take every endpoint policy that is valid: one whose principals are not read is not given to it.
+  if (resolved.inputErrors.length > 0 || resolved.facts === null || resolved.registry.entryId === null || endpoint.length > 0) {
     return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents }) };
   }
   return { kind: 'ready', spec, resolution, resolved, documents };

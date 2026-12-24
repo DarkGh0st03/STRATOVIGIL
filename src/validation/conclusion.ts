@@ -85,9 +85,10 @@ import { addedPermissions } from './added-permissions.js';
 import { lacksSetOperator } from './atoms.js';
 import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
+import { classSubject } from './network.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.9.0';
+export const CONCLUSION_RULES_VERSION = '0.10.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -178,7 +179,7 @@ function conditionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string>
     for (const e of c.evidence) {
       if (!e.startsWith('assumption:')) continue;
       const assumptionId = e.slice('assumption:'.length);
-      assumptions.set(`${assumptionId}\u0000${c.policyClass}`, { assumptionId, subject: `policy class ${c.policyClass}` });
+      assumptions.set(`${assumptionId}\u0000${c.policyClass}`, { assumptionId, subject: classSubject(c) });
     }
   }
   const owner = resolved.facts?.resource.objectOwner;

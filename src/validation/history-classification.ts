@@ -52,6 +52,7 @@ import { normalizeKey, parseIsoDate } from './atoms.js';
 import { apartTogether } from './context.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
+import { deriveNetwork } from './network.js';
 import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { LIFE, originOf } from './request-values.js';
@@ -337,12 +338,13 @@ function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains
 /**
  * Why the call that a service makes for the caller cannot come from the
  * request before it, or null. After a request to a public endpoint it has the
- * same source address (IAM-FAS). It names the services from the first one on,
+ * same source address (IAM-FAS), and so it may (`keepsAddress`) when the way
+ * of that request is not known. It names the services from the first one on,
  * and here the caller asks Amazon S3 without another between them.
  */
-function notServed(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains']): string | null {
+function notServed(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], keepsAddress: boolean): string | null {
   const domainsOf = (raw: PositionRequest['domains']): DeclaredKeyDomain[] => raw.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []);
-  if (b.network.state === 'not-via-vpc-endpoint') {
+  if (keepsAddress) {
     const without = a.declaredContext.some((d) => normalizeKey(d.key) === 'aws:sourceip' && (d.value.state !== 'present' || d.justification.kind === 'environment')) || domainsOf(da).some((d) => normalizeKey(d.key) === 'aws:sourceip' && d.absent);
     const [mine, other] = [sharedDeclarations(a, da), sharedDeclarations(b, db)].map((m) => m.get('aws:sourceip'));
     if (without || (mine !== undefined && other !== undefined && mine !== other)) return 'the source address is not that of the request before it';
@@ -356,10 +358,10 @@ const SERVED = /^aws:(?:viaawsservice|calledvia(?:first|last)?)$/u;
 const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce(?:account|orgid|orgpaths)|securetransport|useragent|referer|viaawsservice|calledvia(?:first|last)?)$/u;
 
 /** In what two requests of one step contradict each other, or null. For a reading a service makes the first one because of the other. */
-function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], step: Step['kind']): string | null {
+function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], step: Step['kind'], snapshot: Snapshot): string | null {
   const [byService, oneResource] = [step === 'read-object', step === 'assume-role'];
   if (digestOf([a.sessionPolicy, byService ? null : a.network]) !== digestOf([b.sessionPolicy, byService ? null : b.network])) return 'the session policy or the network is not that of the other request of the step';
-  const unserved = byService ? notServed(a, da, b, db) : null;
+  const unserved = byService ? notServed(a, da, b, db, b.network.state === 'not-via-vpc-endpoint' || (b.network.state === 'from-vpc-subnet' && deriveNetwork(snapshot, b.network, b.resourceArn).state !== 'gateway')) : null;
   if (unserved !== null) return unserved;
   const other = sharedDeclarations(b, db, oneResource);
   for (const [key, what] of sharedDeclarations(a, da, oneResource)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
@@ -541,7 +543,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       else {
         const { data } = spec;
         const apart = time.apart(data, request.domains);
-        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind)).find((w) => w !== null) ?? session.apart(caller, instance !== null, data, request.domains) ?? apart;
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind, state.snapshot)).find((w) => w !== null) ?? session.apart(caller, instance !== null, data, request.domains) ?? apart;
         together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));

@@ -30,12 +30,13 @@
 import type { ContextEntry, DeclaredContextEntry, DeclaredKeyDomain, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS, LAUNCHED_SESSION_NAME } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource, unreliableKey, type KeyApplicability } from '../transitions/index.js';
+import { inBlocks, isPublicAddress } from './network.js';
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
 export const CONTEXT_BUILDER_VERSION = '0.10.0';
 
-/** Keys describing the network path: only declared assumptions may determine them (FR41). */
+/** Keys describing the network path: only what the request declares, or what the evidence says of its subnet, may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
 
 /**
@@ -140,6 +141,23 @@ function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network
     put({ key: 'aws:SourceVpce', value: { state: 'present', value: network.endpointId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the endpoint that the request is declared to go through' } });
     put(absentFor('aws:SourceIp', refs, 'a request through a VPC endpoint has no public source address (IAM-KEYS)'));
   }
+  if (network.state === 'from-vpc-subnet' && resolution.network !== null && resolution.network.state !== 'unknown') {
+    const refs = [`assumption:${network.assumptionId}`, ...resolution.network.evidence];
+    put({ key: 'aws:RequestedRegion', value: { state: 'present', value: resolution.network.region }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the regional name of Amazon S3 is that of the region of the subnet (FR41)' } });
+    put({ key: 'aws:ViaAWSService', value: { state: 'present', value: 'false' }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the caller itself sends the request (IAM-KEYS)' } });
+    for (const key of ONLY_FROM_A_SERVICE) put(absentFor(key, refs, 'the caller itself sends the request, and only one that a service sends has the key (IAM-KEYS)'));
+  }
+  if (network.state === 'from-vpc-subnet' && resolution.network?.state === 'gateway') {
+    const { endpointId, vpcId, evidence } = resolution.network;
+    const refs = [`assumption:${network.assumptionId}`, ...evidence];
+    put({ key: 'aws:SourceVpce', value: { state: 'present', value: endpointId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the endpoint that the evidence has the request go through (FR41)' } });
+    put({ key: 'aws:SourceVpc', value: { state: 'present', value: vpcId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the VPC of that endpoint (IAM-KEYS)' } });
+    put(absentFor('aws:SourceIp', refs, 'a request through a VPC endpoint has no public source address (IAM-KEYS)'));
+  }
+  if (network.state === 'from-vpc-subnet' && resolution.network?.state === 'direct') {
+    const refs = [`assumption:${network.assumptionId}`, ...resolution.network.evidence];
+    for (const key of VPC_ENDPOINT_KEYS) put(absentFor(key, refs, 'the evidence has the request leave by an internet gateway, through no VPC endpoint (FR41)'));
+  }
   if (resolution.registryEntry?.key === true) {
     put({ key: 'kms:CallerAccount', value: { state: 'present', value: p.accountId }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'account of the caller (KMS-KEYS)' } });
     if (network.state === 'by-amazon-s3') {
@@ -165,6 +183,8 @@ function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network
   return out;
 }
 
+/** Keys of a request that a service sends: with the permissions of the caller, or for one of its own resources. */
+const ONLY_FROM_A_SERVICE = ['aws:CalledVia', 'aws:CalledViaFirst', 'aws:CalledViaLast', 'aws:SourceArn', 'aws:SourceAccount', 'aws:SourceOrgID', 'aws:SourceOrgPaths'] as const;
 const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths']);
 
 const ONE_CONTEXT = 'kms:encryptioncontext:';
@@ -315,7 +335,15 @@ function regionOfIam(spec: RequestSpec): Bounds {
   return { absent: false, fits: (v) => known && v === 'us-east-1', rule: known ? 'every request to IAM is made to us-east-1' : 'AWS does not say which region this request to IAM has' };
 }
 
-const NOT_THROUGH: Bounds = { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' };
+const NOT_THROUGH: Bounds = { absent: true, fits: () => false, rule: 'the request does not use a VPC endpoint' };
+
+/** What is known of the organisation paths of an account; null when its membership is not evidenced. */
+function pathsOf(account: AccountFacts | null): Bounds | null {
+  if (account === null || account.role === 'unknown') return null;
+  if (account.role === 'standalone') return { absent: true, fits: () => false, rule: 'the account is not a member of an organisation' };
+  const root = account.organizationId === null ? 'o-' : `${account.organizationId}/`;
+  return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
+}
 
 /** Every rule about a key in this request: the documented ones, those of the other keys that it declares, and that of the evidence. */
 function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): readonly Bounds[] {
@@ -332,11 +360,24 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
 
 /** What the evidence says of a key whose value it does not give. */
 function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSpec, p: NonNullable<PolicyResolution['facts']>['principal']): Bounds | null {
+  const { network } = resolution;
+  const direct = spec.network.state === 'not-via-vpc-endpoint' || network?.state === 'direct';
+  const through = spec.network.state === 'via-vpc-endpoint';
+  if (network?.state === 'gateway') {
+    // AWS gives these keys for some services only: each may be absent, and a value is the one of the endpoint.
+    const { vpcArn, accountId, blocks } = network;
+    const organization = pathsOf(resolution.endpointAccount);
+    const id = resolution.endpointAccount?.organizationId ?? null;
+    const rule = 'the evidence has the VPC and the endpoint, and whose they are';
+    if (key === 'aws:sourcevpcarn') return { absent: true, fits: (v) => v === vpcArn, rule };
+    if (key === 'aws:vpceaccount') return { absent: true, fits: (v) => v === accountId, rule };
+    if (key === 'aws:vpceorgpaths' && organization !== null) return { ...organization, absent: true };
+    if (key === 'aws:vpceorgid' && organization !== null) return { absent: true, fits: (v) => (id === null ? organization.fits(v) : v === id), rule };
+    if (key === 'aws:vpcsourceip') return { absent: false, fits: (v) => inBlocks(v, blocks), rule: 'the address of the caller is one of the VPC' };
+  }
   if (p.kind !== 'iam-user' && (key === 'aws:multifactorauthpresent' || key === 'aws:multifactorauthage')) {
     return { absent: true, fits: (v) => v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
   }
-  const direct = spec.network.state === 'not-via-vpc-endpoint';
-  const through = spec.network.state === 'via-vpc-endpoint';
   const entry = resolution.registryEntry;
   if (key === 'iam:permissionsboundary' && entry?.changesTarget === true && !/^iam:put(?:role|user)permissionsboundary$/iu.test(spec.action) && resolution.targetBoundary !== undefined) {
     const { targetBoundary } = resolution;
@@ -365,13 +406,8 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
     case 'aws:tokenissuetime':
       return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, values: 'any', rule: 'a role acts with temporary credentials, which have an issue time' };
     case 'aws:principalorgpaths':
-    case 'aws:resourceorgpaths': {
-      const account = key === 'aws:principalorgpaths' ? resolution.principalAccount : resolution.resourceAccount;
-      if (account === null || account.role === 'unknown') return null;
-      if (account.role === 'standalone') return { absent: true, fits: () => false, rule: 'the account is not a member of an organisation' };
-      const root = account.organizationId === null ? 'o-' : `${account.organizationId}/`;
-      return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
-    }
+    case 'aws:resourceorgpaths':
+      return pathsOf(key === 'aws:principalorgpaths' ? resolution.principalAccount : resolution.resourceAccount);
     case 'aws:sourcevpc':
     case 'aws:sourcevpcarn':
       if (through) return boundsOfVpc(key, spec);
@@ -380,6 +416,8 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
       if (through) return { absent: false, fits: () => true, values: 'any', rule: 'a request through a VPC endpoint comes from a VPC' };
       return direct ? NOT_THROUGH : null;
     case 'aws:sourceip':
+      // Known in part: a state in which it is a private address cannot occur.
+      if (network?.state === 'direct') return { absent: false, fits: isPublicAddress, rule: 'a request that leaves by an internet gateway has a public IPv4 address' };
       return direct ? { absent: false, fits: () => true, values: 'any', rule: 'a request that uses no VPC endpoint has a source address' } : null;
     default:
       return direct && VPC_ENDPOINT_KEYS.has(key) ? NOT_THROUGH : null;
@@ -430,6 +468,11 @@ function sameValue(a: DeclaredContextEntry['value'], b: ContextEntry['value']): 
   const left = Array.isArray(a.value) ? [...a.value].sort() : [a.value];
   const right = Array.isArray(b.value) ? [...b.value].sort() : [b.value];
   return left.length === right.length && left.every((v, i) => v === right[i]);
+}
+
+/** What the way out of the subnet settles does not vary: a declaration that says so is about another request. */
+function restsOnSubnet({ justification }: ContextEntry, network: RequestSpec['network']): boolean {
+  return network.state === 'from-vpc-subnet' && (justification.kind === 'evidence' || justification.kind === 'known-absent') && justification.refs[0] === `assumption:${network.assumptionId}`;
 }
 
 const unknownEntry = (key: string, reason: string): ContextEntry => ({
@@ -491,7 +534,7 @@ export function buildRequestContext(input: ContextInput): BuiltContext {
     declaredSeen.add(lower);
     const evidenced = derived.get(lower);
     if (evidenced !== undefined && evidenced.classification === 'D') {
-      if (!sameValue(declaration.value, evidenced.value)) {
+      if (!sameValue(declaration.value, evidenced.value) || (declaration.justification.kind === 'environment' && restsOnSubnet(evidenced, input.spec.network))) {
         blockers.push({
           code: 'context-inconsistent-with-evidence',
           message: `declared ${declaration.key} contradicts the evidence (${JSON.stringify(evidenced.value)})`.slice(0, EVALUATION_LIMITS.maxMessageLength),
