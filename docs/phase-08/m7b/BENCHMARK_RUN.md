@@ -15,7 +15,7 @@ exists.
 
 The three commands of the host are in a program of their own,
 `node dist/application/benchmark/main.js`, because they start containers. None of
-the five reads a label. Scoring a run is not implemented.
+the five reads a label. A valid run is then [scored](BENCHMARK_SCORE.md).
 
 ## Scenario directory
 
@@ -94,7 +94,8 @@ below them is the id of the ingest run, which hashes times.
 
 - Confinement records are not signed. Whoever can write the results, the records
   and the seal can make a run that never happened. The digest of the seal has to
-  be fixed somewhere else, by someone else, right after the run.
+  be fixed somewhere else, by someone else, right after the run: see the
+  [anchor](BENCHMARK_ANCHOR.md).
 - A run says nothing about runs before it. A repeated or abandoned run leaves no
   trace here.
 - Wall time is that of the wrapper around the command, with the start of the

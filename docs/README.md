@@ -200,6 +200,12 @@ these. `validate`, for one candidate of one step, does not use them.
   path may need, and when a scenario can be evaluated on what was found.
 - [BENCHMARK_RUN.md](phase-08/m7b/BENCHMARK_RUN.md): the protocol of a run, its
   plan, the seal over what it left, and the gate that judges it.
+- [BENCHMARK_ANCHOR.md](phase-08/m7b/BENCHMARK_ANCHOR.md): the two commits that
+  fix a run and its labels, how they are checked, and what they do not show.
+- [BENCHMARK_SCORE.md](phase-08/m7b/BENCHMARK_SCORE.md): when a run is scored,
+  when it is refused, and what the report says.
+- [BENCHMARK_REHEARSAL.md](phase-08/m7b/BENCHMARK_REHEARSAL.md): the whole order
+  from closed archives to a score, tried on invented scenarios and random labels.
 
 ## Confined profile (M6)
 

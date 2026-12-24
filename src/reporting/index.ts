@@ -3,3 +3,4 @@ export { reportDocument, stepDocument, type Block, type ReportDocument, type Sec
 export { renderHtml } from './html.js';
 export { REPORT_RENDERER_VERSION, renderJson } from './json.js';
 export { renderText, visible } from './text.js';
+export { renderScore } from './score.js';

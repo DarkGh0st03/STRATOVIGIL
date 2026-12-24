@@ -53,3 +53,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Baseline of isolated steps (M7b):** `benchmark/baseline.ts`, `baseline` (the requests of a path file, each asked and verified on its own on the initial snapshot, in one new file; the workspace is only read). See `docs/phase-08/m7b/ISOLATED_STEP_BASELINE.md`.
 
 **Benchmark run (M7b):** `benchmark/scenarios.ts` (reads a frozen scenario set), `benchmark/protocol.ts` (the protocol of what is there), `benchmark/bench.ts` with `benchmark/host.ts` and `benchmark/main.ts` (`protocol` and `bench`, on the host), `benchmark/results.ts` (`seal`) and `benchmark/gate.ts` (`gate`). None reads a label. See `docs/phase-08/m7b/BENCHMARK_RUN.md`.
+
+**Score of a benchmark (M7b):** `scoring/score.ts` with `scoring/host.ts` and `scoring/main.ts` (`pre-run`, `post-run` and `score`), a program of its own and the only directory here that reads labels. See `docs/phase-08/m7b/BENCHMARK_ANCHOR.md` and `BENCHMARK_SCORE.md`.

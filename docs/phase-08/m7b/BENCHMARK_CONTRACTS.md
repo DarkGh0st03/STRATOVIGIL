@@ -2,8 +2,9 @@
 
 **Status:** implemented as contracts (`src/domain/benchmark-scenario.ts`,
 `src/domain/label-set.ts`). `bench` and `gate` read scenario sets
-([BENCHMARK_RUN.md](BENCHMARK_RUN.md)); no command reads labels yet. No scenario
-set and no label set exists.
+([BENCHMARK_RUN.md](BENCHMARK_RUN.md)), and only `score` reads labels
+([BENCHMARK_SCORE.md](BENCHMARK_SCORE.md)). No scenario set and no label set
+exists.
 
 What is run and what the result should be are two files that never meet before
 the run is sealed.

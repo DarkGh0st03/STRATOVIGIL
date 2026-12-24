@@ -1,7 +1,7 @@
 # Metrics of a benchmark
 
 **Status:** implemented as pure functions (`src/scoring/metrics.ts`, version
-0.1.0). No command uses them yet, and no result exists.
+0.1.0), used by [`score`](BENCHMARK_SCORE.md). No result exists.
 
 The input is what was decided before a label was read: for each scenario
 whether it is evaluable, and the outcomes of the product (`sv`) and of the

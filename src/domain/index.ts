@@ -45,3 +45,5 @@ export * from './benchmark-scenario.js';
 export * from './label-set.js';
 export * from './evidence-profile.js';
 export * from './benchmark-run.js';
+export * from './benchmark-anchor.js';
+export * from './score-report.js';
