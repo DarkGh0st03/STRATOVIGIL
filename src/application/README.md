@@ -51,3 +51,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Separate inputs and outputs (M6):** `workspace.ts`, `openWorkspace` (one workspace, or bases with an output), `operation-record.ts`, `recorded` (the start and the end of a command that publishes), `declared-confinement.ts`. See `docs/phase-08/m6/STORE_LAYERS.md`.
 
 **Baseline of isolated steps (M7b):** `benchmark/baseline.ts`, `baseline` (the requests of a path file, each asked and verified on its own on the initial snapshot, in one new file; the workspace is only read). See `docs/phase-08/m7b/ISOLATED_STEP_BASELINE.md`.
+
+**Benchmark run (M7b):** `benchmark/scenarios.ts` (reads a frozen scenario set), `benchmark/protocol.ts` (the protocol of what is there), `benchmark/bench.ts` with `benchmark/host.ts` and `benchmark/main.ts` (`protocol` and `bench`, on the host), `benchmark/results.ts` (`seal`) and `benchmark/gate.ts` (`gate`). None reads a label. See `docs/phase-08/m7b/BENCHMARK_RUN.md`.

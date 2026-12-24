@@ -44,3 +44,4 @@ export * from './benchmark-baseline.js';
 export * from './benchmark-scenario.js';
 export * from './label-set.js';
 export * from './evidence-profile.js';
+export * from './benchmark-run.js';

@@ -16,6 +16,8 @@ import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION, visibleJson } from '../
 import { accessReview } from './access-review.js';
 import type { ClassificationInputOptions } from './classification-inputs.js';
 import { baseline } from './benchmark/baseline.js';
+import { gate } from './benchmark/gate.js';
+import { seal } from './benchmark/results.js';
 import { classify } from './classify.js';
 import { classifyPath } from './classify-path.js';
 import { GROUP_BUNDLE_FILE } from './group-input.js';
@@ -94,6 +96,12 @@ const USAGE = [
   '              the requests of the same file, each asked on its own on the initial',
   '              state, in one new file outside the workspace. For the benchmark: what',
   '              the steps give without composition, and no result about the path.',
+  '  seal --protocol <file> --results <dir> --output <new file>',
+  '              the list of every file a benchmark run left, with its digest.',
+  '  gate --protocol <file> --scenarios <dir> --results <dir> --sealed <file>',
+  '           --output <new file>',
+  '              whether a sealed run can be used and which scenarios can be',
+  '              evaluated. Reads no label and changes no outcome.',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file>',
   '           --classification <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>]',
@@ -112,7 +120,7 @@ const USAGE = [
   'refused; 70 internal failure; 74 store failure; 76 a verification completed',
   'with status FAILED. No exit code says anything about risk.',
   '',
-  'Other analysis commands (gate, bench, score) are not implemented yet;',
+  'The command `score` of the benchmark is not implemented yet;',
   'see docs/README.md for the current scope.',
 ];
 
@@ -166,6 +174,8 @@ function parseLocated(args: readonly string[], mode: 'read' | 'write', known: re
 const MAX_BASES = 8;
 
 const CLASSIFICATION_FLAGS = ['--run', '--request', '--domains', '--group-fixture', '--group-config'];
+const SEAL_FLAGS = ['--protocol', '--results', '--output'];
+const GATE_FLAGS = [...SEAL_FLAGS, '--scenarios', '--sealed'];
 const CLASSIFICATION_REQUIRED = ['--run', '--request'];
 
 /** The inputs both classification commands take; null when only one of the two group options is given. */
@@ -205,7 +215,7 @@ function reportVerification(outcome: CommandOutcome | IngestOutcome, io: CliIo):
   return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
 }
 
-const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'classify-path', 'baseline', 'verify-classification', 'report', 'explain'];
+const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'classify-path', 'baseline', 'seal', 'gate', 'verify-classification', 'report', 'explain'];
 
 /** Names a known command only: arguments may hold paths, or a secret pasted by mistake. */
 function unsupported(args: readonly string[], io: CliIo): number {
@@ -291,6 +301,16 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     if (at === null || inputs === null) return unsupported(args, io);
     const { workspace, run: from, groups } = inputs;
     return report(await baseline({ workspace, run: from, groups, path: at.flags.get('--path') ?? '', output: at.flags.get('--output') ?? '' }), io);
+  }
+  if (command === 'seal') {
+    const at = parseFlags(rest, SEAL_FLAGS, SEAL_FLAGS);
+    if (at === null) return unsupported(args, io);
+    return report(await seal({ protocol: at.get('--protocol') ?? '', results: at.get('--results') ?? '', output: at.get('--output') ?? '' }), io);
+  }
+  if (command === 'gate') {
+    const at = parseFlags(rest, GATE_FLAGS, GATE_FLAGS);
+    if (at === null) return unsupported(args, io);
+    return report(await gate({ protocol: at.get('--protocol') ?? '', scenarios: at.get('--scenarios') ?? '', results: at.get('--results') ?? '', sealed: at.get('--sealed') ?? '', output: at.get('--output') ?? '' }), io);
   }
   if (command === 'verify-classification') {
     const at = parseLocated(rest, 'read', [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);

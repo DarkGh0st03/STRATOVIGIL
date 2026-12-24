@@ -2,7 +2,7 @@
 
 **Status:** implemented as functions (`src/benchmark/relevance.ts`,
 `src/benchmark/evidence-gate.ts`, contract in `src/domain/evidence-profile.ts`).
-No command uses them yet.
+`gate` uses them ([BENCHMARK_RUN.md](BENCHMARK_RUN.md)).
 
 A benchmark may count a scenario only when its evidence is what its author
 meant it to be. Otherwise a mistake in a fixture looks like a result.

@@ -198,6 +198,8 @@ these. `validate`, for one candidate of one step, does not use them.
   over what, and what is never summed up.
 - [EVIDENCE_RELEVANCE.md](phase-08/m7b/EVIDENCE_RELEVANCE.md): which evidence a
   path may need, and when a scenario can be evaluated on what was found.
+- [BENCHMARK_RUN.md](phase-08/m7b/BENCHMARK_RUN.md): the protocol of a run, its
+  plan, the seal over what it left, and the gate that judges it.
 
 ## Confined profile (M6)
 

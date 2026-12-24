@@ -1,8 +1,8 @@
 # Confined profile
 
 Status: for every command of the product: `ingest`, `validate`, `verify`,
-`inspect`, `report`, `explain`, `classify`, `classify-path`,
-`baseline`, `verify-classification` and `access-review`. It is a separate entry point,
+`inspect`, `report`, `explain`, `classify`, `classify-path`, `baseline`, `seal`,
+`gate`, `verify-classification` and `access-review`. It is a separate entry point,
 `node dist/application/confinement/main.js`; the native commands are unchanged
 and stay limited to controlled synthetic input. Verified on Linux with Docker
 Engine 29. **Docker Desktop has not been tried.**
@@ -88,12 +88,19 @@ record.
 Characters that direct a terminal or hide text are printed as `\u` escapes. In
 JSON the value stays the same.
 
-The record (`stratovigil.confinement-record/v0.1`) holds the profile and its
+The record (`stratovigil.confinement-record/v0.2`) holds the profile and its
 digest, the image with the digest of its files as the image build read them,
 the settings the engine reported and their digest, the
 engine, the digests of the inputs, the published run, the ending and the time. A
 refusal has a schema of its own and lists the differences. The file name is the
 digest of its content.
+
+It also names the computer and, as `resources`, the processor time and the
+largest resident set that the process counted for itself, with its threads and
+the start of Node. Inside the profile the program writes them as one last line on
+its error stream, and the wrapper takes the line out. They are the word of the
+measured program. They are null when the line is missing, for example after a
+kill, and they never change an ending. The wall time is measured by the wrapper.
 
 Confinement is not part of a semantic digest. A confined and a native run of the
 same input give the same one; the proof checks this for the four T1 scenarios.

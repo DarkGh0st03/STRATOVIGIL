@@ -2,6 +2,7 @@
 /** Process entry point: node dist/application/main.js <command> */
 import process from 'node:process';
 import { runCli } from './cli.js';
+import { resourcesLine } from './resources.js';
 
 process.exitCode = await runCli(process.argv.slice(2), {
   out: (line) => {
@@ -11,3 +12,6 @@ process.exitCode = await runCli(process.argv.slice(2), {
     process.stderr.write(`${line}\n`);
   },
 });
+
+const used = resourcesLine(process.env, process.resourceUsage());
+if (used !== null) process.stderr.write(used);

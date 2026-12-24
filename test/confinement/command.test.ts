@@ -140,9 +140,22 @@ describe('a chain of confined commands', () => {
   it('records the run without a path of the host', () => {
     expect(ingested.records).toHaveLength(1);
     const [record = {}] = ingested.records;
-    expect(record).toMatchObject({ schema: 'stratovigil.confinement-record/v0.1', comparison: 'conforms', ending: 'exited', exitCode: 0, containerRemoved: true, outputs: { run: ingestRun }, image: { id: IMAGE, distribution: DISTRIBUTION, contentSha256: '4'.repeat(64) }, profile: { command: 'ingest', limits: DEFAULT_LIMITS } });
+    expect(record).toMatchObject({ schema: 'stratovigil.confinement-record/v0.2', comparison: 'conforms', ending: 'exited', exitCode: 0, containerRemoved: true, outputs: { run: ingestRun }, image: { id: IMAGE, distribution: DISTRIBUTION, contentSha256: '4'.repeat(64) }, profile: { command: 'ingest', limits: DEFAULT_LIMITS } });
     expect((record['inputs'] as Json[]).map((i) => i['role'])).toEqual(['fixture', 'config', 'candidates']);
     for (const word of [scratch.dir, 'stratovigil-confined-', ROOT]) expect(JSON.stringify(record)).not.toContain(word);
+  });
+
+  it('records what the process reported about itself, prints it nowhere, and lets it decide nothing', async () => {
+    expect(ingested.records[0]).toMatchObject({ resources: null, host: { cpus: expect.any(Number) as unknown } });
+    const line = 'stratovigil.resources/v0.1 {"userMicros":5,"systemMicros":6,"maxRssBytes":7}\n';
+    const ending = (last: string, code?: number): Promise<Outcome> => confined(INGEST, { behaviour: async (s) => { const r = await product(s); return { ...r, code: code ?? r.code, stderr: `${r.stderr}said\n${last}` }; } });
+    const [with_, wrong, failed] = [await ending(line), await ending(line.replace('5', '-5')), await ending(line, 65)];
+    expect([with_.code, wrong.code, failed.code]).toEqual([0, 0, 65]);
+    expect([with_, wrong, failed].map((o) => o.records[0]?.['resources'])).toEqual([{ source: 'reported by the process', userMicros: 5, systemMicros: 6, maxRssBytes: 7 }, null, { source: 'reported by the process', userMicros: 5, systemMicros: 6, maxRssBytes: 7 }]);
+    for (const o of [with_, wrong, failed]) {
+      expect(o.error).toContain('said\n');
+      expect(o.error).not.toContain('stratovigil.resources');
+    }
   });
 
   it('prints the evidence review, which writes nothing', async () => {
@@ -439,7 +452,7 @@ describe('a run that gives no result', () => {
     const outcome = await confined(INGEST, { runtime });
     expect(outcome.code).toBe(75);
     expect(outcome.report).toMatchObject({ ending: 'lost', record: expect.stringMatching(/[0-9a-f]{64}\.json$/) as string });
-    expect(outcome.records).toEqual([expect.objectContaining({ schema: 'stratovigil.confinement-record/v0.1', ending: 'lost', effective: null, outputs: null })]);
+    expect(outcome.records).toEqual([expect.objectContaining({ schema: 'stratovigil.confinement-record/v0.2', ending: 'lost', effective: null, outputs: null })]);
     nothing(outcome);
   });
 

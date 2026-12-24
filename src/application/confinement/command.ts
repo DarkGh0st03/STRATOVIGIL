@@ -17,12 +17,13 @@ import { FsArtifactStore, writeNewFile } from '../../adapters/index.js';
 import { canonicalBytes, isSha256Hex, sha256Hex } from '../../foundation/index.js';
 import type { ContainerRuntime } from '../../ports/container-runtime.js';
 import { buildIdentity } from '../build-info.js';
+import { takeResources } from '../resources.js';
 import { workspaceProblem } from '../workspace.js';
 import { ConfinementRefused, executeConfined, type ConfinedRun } from './execute.js';
 import { APPLICATION_DIRECTORY, DEFAULT_LIMITS, INPUT_DIRECTORY, PROFILE_VERSION, WORKSPACE_DIRECTORY, confinedUser, digestOf, type ConfinementLimits } from './profile.js';
 import { StagingError, collectFile, collectWorkspace, distributionDigest, giveTo, liesIn, makeWorkspace, stageDirectory, stageFile, stageWorkspace, watchWorkspace, writeNew, writing, WriteError, type StagedInput } from './staging.js';
 
-export const RECORD_SCHEMA = 'stratovigil.confinement-record/v0.1';
+export const RECORD_SCHEMA = 'stratovigil.confinement-record/v0.2';
 export const REFUSAL_SCHEMA = 'stratovigil.confinement-refusal/v0.1';
 
 const EXIT_USAGE = 64;
@@ -63,6 +64,8 @@ const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
   classify: { flags: { ...ASKED, '--output': { kind: 'text', required: false } }, writes: (values) => (values.get('--output') === 'run' ? 'run' : 'nothing') },
   'classify-path': { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS }, writes: always('run') },
   baseline: { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
+  seal: { flags: { '--protocol': { kind: 'file', required: true }, '--results': { kind: 'directory', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
+  gate: { flags: { '--protocol': { kind: 'file', required: true }, '--scenarios': { kind: 'directory', required: true }, '--results': { kind: 'directory', required: true }, '--sealed': { kind: 'file', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
   'verify-classification': { flags: { ...ASKED, '--classification': { kind: 'file', required: true } }, writes: always('nothing') },
   'access-review': { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--output': { kind: 'text', required: false } }, writes: always('nothing') },
 });
@@ -93,6 +96,8 @@ export const USAGE = [
   '           [--group-fixture <dir> --group-config <file>]',
   '  baseline --workspace <dir> --run <ingest-run-id> --path <file> --output <new file>',
   '           [--group-fixture <dir> --group-config <file>]',
+  '  seal --protocol <file> --results <dir> --output <new file>',
+  '  gate --protocol <file> --scenarios <dir> --results <dir> --sealed <file> --output <new file>',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>',
   '           [--domains <file>] [--group-fixture <dir> --group-config <file>]',
   '  access-review --fixture <dir> --config <file> [--output summary|evidence]',
@@ -351,6 +356,8 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       return EXIT_NOT_CONFINED;
     }
 
+    // Of a run that was stopped the line may be missing: that says nothing else about it.
+    const { text: stderr, resources } = takeResources(run.stderr);
     let outputs: Record<string, unknown> | null = null;
     let fault: { readonly ending: 'unusable-output' | 'not-written'; readonly message: string } | null = null;
     // The result is in its place before the record says so, and goes again when the record cannot be written.
@@ -382,6 +389,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       effective: run.effective,
       effectiveSha256: digestOf(run.effective),
       engine: run.engine,
+      host: { platform: os.platform(), cpu: os.cpus()[0]?.model ?? '', cpus: os.cpus().length, memoryBytes: os.totalmem() },
       build: await buildIdentity(),
       outputs,
       ending: fault?.ending ?? run.ending,
@@ -391,7 +399,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       startedAt,
       finishedAt: new Date().toISOString(),
       wallMs: run.wallMs,
-      peakMemory: 'not-measured',
+      resources,
     });
     placed = null;
     if (!run.removed || run.leftovers.length > 0) say({ warning: 'containers left behind', thisRun: !run.removed, earlier: run.leftovers });
@@ -400,7 +408,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       return fault?.ending === 'not-written' ? EXIT_IOERR : EXIT_STOPPED;
     }
     io.out(newWorkspace === null ? run.stdout : run.stdout.replace(COMPLETED_BY_BASES, ''));
-    io.error(run.stderr);
+    io.error(stderr);
     say({ result: 'confined', exitCode: run.exitCode, workspace: outputs === null ? null : newWorkspace, ...(outputs === null || newFile === null ? {} : { file: newFile }), record });
     return run.exitCode;
   } catch (error) {

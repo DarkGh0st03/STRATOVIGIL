@@ -24,8 +24,8 @@ export class WriteError extends Error {
   override readonly name = 'WriteError';
 }
 
-const MAX_INPUT_FILES = 100_000;
-const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
+export const MAX_INPUT_FILES = 100_000;
+export const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
 /**
  * Repositories and label material have no place in a run, whatever the command.
  * The directory of the holdout is named `holdout`; every name in which a word
@@ -37,7 +37,7 @@ const refusedPart = (file: string): string | undefined => path.resolve(file).spl
 /** The only files of a workspace: objects and manifests, each named by the digest of its bytes. */
 const STORE_FILE = /^(?:objects\/(?:raw|canonical)\/sha256\/([0-9a-f]{2})\/(\1[0-9a-f]{62})|runs\/([0-9a-f]{64})\.json)$/;
 /** A record of a command that ran, in the output directory of a store. It is no input of any run and has no digest in its name. */
-const OPERATION_FILE = /^operations\/\d{17}-([0-9a-f]{32})\.(started|ended)\.json$/;
+export const OPERATION_FILE = /^operations\/\d{17}-([0-9a-f]{32})\.(started|ended)\.json$/;
 const STORE_DIRECTORIES = ['objects/raw/sha256', 'objects/canonical/sha256', 'runs', 'tmp'];
 
 /** Directories a full workspace has whatever the number of its files. */
@@ -60,8 +60,8 @@ interface Walk {
   readonly moving?: boolean;
 }
 
-/** Every regular file below `root`. A link or a special file, or passing a bound, is an error. */
-async function filesBelow(root: string, bounds: Bounds, walk: Walk = {}): Promise<Entry[]> {
+/** Every regular file below `root`, in the order of their names. A link or a special file, or passing a bound, is an error. */
+export async function filesBelow(root: string, bounds: Bounds, walk: Walk = {}): Promise<Entry[]> {
   const gone = (error: unknown): null => {
     if (walk.moving === true && errorCode(error) === 'ENOENT') return null;
     throw error;
@@ -171,7 +171,7 @@ export async function distributionDigest(root: string = packageRoot()): Promise<
 }
 
 /** Digest of a list of files: their names and digests. */
-const digestOfList = (files: readonly { name: string; sha256: string }[]): string => sha256Hex(new TextEncoder().encode(files.map((f) => `${f.name}\u0000${f.sha256}\n`).join('')));
+export const digestOfList = (files: readonly { name: string; sha256: string }[]): string => sha256Hex(new TextEncoder().encode(files.map((f) => `${f.name}\u0000${f.sha256}\n`).join('')));
 
 export async function stageDirectory(role: string, source: string, target: string): Promise<StagedInput> {
   const real = await inputDirectory(source);
