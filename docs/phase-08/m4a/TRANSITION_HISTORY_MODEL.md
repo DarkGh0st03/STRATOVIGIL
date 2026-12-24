@@ -1,7 +1,8 @@
 # Transition histories
 
 A **transition history** is a supplied, ordered list of steps over one
-variable environment, starting from one user with its long-term credentials.
+variable environment, starting from one user with its long-term credentials,
+or from one role in a session that somebody holds already (checker 0.4.0).
 A step is an operation claim
 ([OPERATIONAL_TRANSITION_MODEL.md](OPERATIONAL_TRANSITION_MODEL.md)) or a role
 assumption. The checker checks the structure of a history. It never builds,
@@ -30,7 +31,8 @@ extends, orders or searches one, and it has no notion of a goal.
    any, must have been validated by their modules, whether or not a step reads
    them; otherwise the history is refused (`unvalidated-support`).
 3. **Principal and session.** The initial principal is a user of the M1
-   adapter output; a role acts only in a session. Every step names the
+   adapter output, or a role of it when the history says which session it
+   begins in (section 2.1); a role acts only in a session. Every step names the
    principal and session it acts as, which must be the current ones. A role
    assumption makes a new session of its target current.
 4. **Bindings.** The first operation starts from the overlay the history
@@ -54,6 +56,23 @@ From the STS `AssumeRole` page and the IAM page on source identity, read on
 | Session policies | Whether they persist into chained sessions is not documented: a chained assumption from a session with session policies is `unknown`. |
 
 A first assumption from long-term credentials inherits nothing.
+
+### 2.1 The session a history begins in
+
+`initial.session` declares the session of a role that is there before the
+first step. No evidence says what such a session carries, so all of it is
+declared: its name, its source identity, the keys of its transitive tags and
+whether it has session policies. Steps name it `initial-session`, and no step
+of such a history can take that name. The constraints above hold for it as for
+a session that a step opened, and a role assumed from it is chained.
+
+| origin | what it says |
+| --- | --- |
+| `assume-role` | a session of an `sts:AssumeRole` that the history does not contain. That it was allowed is not asked |
+| `ec2-instance` | the session that Amazon EC2 gives to an instance through its instance profile. Its name is the id of the instance, and it has no source identity, no tags and no session policy; anything else is refused |
+
+The history does not say that the instance is there, that its profile holds
+the role, or how somebody came to the credentials.
 
 ## 3. Outcomes
 

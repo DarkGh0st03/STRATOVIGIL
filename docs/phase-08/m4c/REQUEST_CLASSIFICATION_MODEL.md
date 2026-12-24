@@ -46,7 +46,7 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:username` | the name of the user; absent for a role |
 | `aws:PrincipalType` | `User` or `AssumedRole` |
 | `aws:PrincipalServiceName`, `aws:PrincipalServiceNamesList`, `aws:AssumedRoot` | absent: the caller is a user or a role |
-| `aws:TokenIssueTime` | present for a role; in a supplied history, absent for the user that begins with long-term credentials |
+| `aws:TokenIssueTime` | present for a role; in a supplied history, absent for a user that begins with long-term credentials |
 | `aws:MultiFactorAuthPresent`, `aws:MultiFactorAuthAge` | for a role, absent, or `false` for the first one (from context builder 0.4.3): the credentials of [`sts:AssumeRole`](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) hold nothing about a second factor, and the keys are [not there for a federated identity](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html) |
 | `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
 | `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint |

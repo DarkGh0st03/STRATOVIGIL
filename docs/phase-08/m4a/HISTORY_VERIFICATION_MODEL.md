@@ -145,3 +145,12 @@ digest of that record.
 Path construction and search, composition of several histories, group policy
 applicability inside the record, a command-line surface, and consumption by
 any classifier.
+
+## A history that begins in a session (checker 0.4.0, verifier 0.5.0)
+
+The history can begin in a declared session of a role
+([TRANSITION_HISTORY_MODEL.md](TRANSITION_HISTORY_MODEL.md), section 2.1).
+The verifier starts from the declaration, not from the record: a record that
+leaves out the source identity, the tag keys or the policy of that session is
+FAILED, as is one in which the role acts without a session. A record of an
+earlier checker is INCONCLUSIVE.

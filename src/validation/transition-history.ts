@@ -18,7 +18,8 @@
  *   request before it or over a child of it, so an operation bound to a later
  *   overlay is at a later request.
  * - **Principal and session.** The history starts from a user with its
- *   long-term credentials; a role acts only in a session. Every step acts as
+ *   long-term credentials, or in a session of a role that is there already and
+ *   whose properties the caller declares (checker 0.4.0). Every step acts as
  *   the current principal and session. A role assumption makes a session of
  *   the target role current.
  * - **Persistent constraints** (STS AssumeRole, IAM source identity pages):
@@ -41,6 +42,7 @@
  */
 import {
   AssumeRoleStep,
+  INITIAL_SESSION,
   OperationStep,
   TRANSITION_HISTORY_CONTRACT_VERSION,
   TRANSITION_HISTORY_LIMITS,
@@ -54,7 +56,7 @@ import { canonicalDigest, decodeJson, type JsonLimits } from '../foundation/inde
 import { OPERATION_CATALOG_VERSION, type OperationSource, type UndischargedPrecondition } from '../transitions/index.js';
 import { checkOperationClaim, type OperationContext, type OperationUnknownReason } from './operational-transition.js';
 
-export const TRANSITION_HISTORY_CHECKER_VERSION = '0.3.0';
+export const TRANSITION_HISTORY_CHECKER_VERSION = '0.4.0';
 
 const L = TRANSITION_HISTORY_LIMITS;
 
@@ -160,7 +162,8 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   const h = parsed.data;
   const steps: Step[] = [];
   const problems: TransitionHistoryIssue[] = [];
-  const ids = new Set<string>();
+  // The session the history begins in has a name of its own among the steps.
+  const ids = new Set<string>(h.initial.session === undefined ? [] : [INITIAL_SESSION]);
   for (const [i, raw] of h.steps.entries()) {
     const kind = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>)['kind'] : undefined;
     const r = kind === 'operation' ? OperationStep.safeParse(raw) : kind === 'assume-role' ? AssumeRoleStep.safeParse(raw) : null;
@@ -190,8 +193,9 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   const { root } = context.environment;
   if (context.m1.state.stateDigest !== root.base.stateDigest) return refuse(issue('pre-mismatch', '/pre/environmentDigest', 'the M1 adapter output is not over the evidence state of the environment'));
   if (h.pre.overlayDigest !== root.overlay.overlayDigest && !context.environment.steps.some((x) => x.overlay.overlayDigest === h.pre.overlayDigest)) return refuse(issue('pre-mismatch', '/pre/overlayDigest', 'the history does not start at an overlay of the environment'));
-  const initial = principalProblem(context, h.initial.identityId, ['user']);
-  if (initial === undefined) return refuse(issue('target-invalid', '/initial/identityId', 'the initial principal is not a user of the M1 adapter output'));
+  const { session: held } = h.initial;
+  const initial = principalProblem(context, h.initial.identityId, [held === undefined ? 'user' : 'role']);
+  if (initial === undefined) return refuse(issue('target-invalid', '/initial/identityId', `the initial principal is not a ${held === undefined ? 'user' : 'role'} of the M1 adapter output`));
 
   const common = { historyId: h.historyId, historyDigest: digest.value, checkerVersion: TRANSITION_HISTORY_CHECKER_VERSION, catalogVersion: OPERATION_CATALOG_VERSION } as const;
   const summaries: HistoryStepSummary[] = [];
@@ -204,7 +208,7 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
     return unknown(-1);
   }
 
-  let current: HistoryPrincipal = { identityId: h.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+  let current: HistoryPrincipal = held === undefined ? { identityId: h.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false } : { identityId: h.initial.identityId, session: INITIAL_SESSION, sourceIdentity: held.sourceIdentity, transitiveTagKeys: sorted(held.transitiveTagKeys), sessionPolicy: held.sessionPolicy };
   let overlay = h.pre.overlayDigest;
 
   // 3. Steps, in order.

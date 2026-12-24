@@ -14,6 +14,7 @@ import {
   ABSTRACT_TRANSITION_CONTRACT_VERSION,
   ABSTRACT_TRANSITION_SCHEMA,
   ENVIRONMENT_DERIVATION_SCHEMA,
+  INITIAL_SESSION,
   M1_ADAPTER_WRITER,
   M1_OVERLAY_ADAPTER_SCHEMA,
   M1_SUBJECT_KIND,
@@ -185,7 +186,8 @@ export async function storeDeclaredHistory({ store, runId, spec, m1: source }: D
   const support: EnvironmentSupport = { state: output.state, overlays, assessment: valueOf('path', assessStateFreshness(output.state, policy)) };
   const env = environmentOf(spec.historyId, support, changes);
 
-  let actor: HistoryActor = { identityId: start, session: null };
+  const { startSession } = spec;
+  let actor: HistoryActor = { identityId: start, session: startSession === undefined ? null : INITIAL_SESSION };
   const steps = spec.steps.map((s) => {
     const at = { stepId: s.stepId, actor };
     if (s.kind === 'operation') {
@@ -202,7 +204,7 @@ export async function storeDeclaredHistory({ store, runId, spec, m1: source }: D
     contractVersion: TRANSITION_HISTORY_CONTRACT_VERSION,
     historyId: spec.historyId,
     pre: { environmentDigest: env.environmentDigest, overlayDigest: output.overlay.overlayDigest },
-    initial: { identityId: start },
+    initial: { identityId: start, ...(startSession === undefined ? {} : { session: startSession }) },
     steps,
   };
 

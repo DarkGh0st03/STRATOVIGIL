@@ -11,6 +11,7 @@ import {
   CandidatePath,
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
+  SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
   PATH_BINDING_LIMITS,
@@ -23,6 +24,7 @@ import {
   WrittenDocument,
   type CanonicalRef,
   type EntityRef,
+  type InitialSession,
   type HistoryContextBinding,
   type NameValue,
   type PathBindingIssue,
@@ -132,6 +134,18 @@ function regionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): st
   return [...spec.declaredContext.filter(about).flatMap((c) => (c.value.state === 'present' ? c.value.value : [])), ...domains.filter(about).flatMap((d) => d.values)];
 }
 
+/** What a candidate has to say of the session a history begins in; null: this contract has no words for it. */
+function sessionState(held: InitialSession | undefined): Map<string, string | null> {
+  const said = new Map<string, string | null>();
+  if (held === undefined) return said;
+  said.set('RoleSessionName', held.sessionName);
+  if (held.origin.kind === 'ec2-instance') said.set('InstanceArn', held.origin.instanceArn);
+  if (held.sourceIdentity !== null) said.set('SourceIdentity', held.sourceIdentity);
+  if (held.transitiveTagKeys.length > 0) said.set('TransitiveTagKeys', null);
+  if (held.sessionPolicy) said.set('Policy', null);
+  return said;
+}
+
 export function bindPath(input: BindPathInput): BindPathResult {
   const candidate = CandidatePath.safeParse(input.candidate);
   const requests = PositionRequest.array().safeParse(input.requests);
@@ -152,9 +166,13 @@ export function bindPath(input: BindPathInput): BindPathResult {
 
   // The first state.
   if (input.startOverlay.generation !== 0) open('initial-state', 'the history starts from a state that was already changed');
-  for (const s of c.initialState.abstractState) open('initial-state', `abstract state ${s.name}`);
+  const held = history.initial.session;
+  compareParameters(c.initialState.abstractState, sessionState(held), (name) => {
+    open('initial-state', `abstract state ${name}`);
+  });
   if (!isPrincipal(c.initialState.foothold, arnOf(history.initial.identityId))) open('foothold', 'the candidate begins as another principal');
-  if (c.initialState.capabilities.join() !== LONG_TERM_CAPABILITY) open('foothold', `the one capability has to be ${LONG_TERM_CAPABILITY}`);
+  const capability = held === undefined ? LONG_TERM_CAPABILITY : SESSION_CAPABILITY;
+  if (c.initialState.capabilities.join() !== capability) open('foothold', `the one capability has to be ${capability}`);
   for (const p of c.controlledParameters) open('free-parameter', p.name);
 
   // The steps, side by side.

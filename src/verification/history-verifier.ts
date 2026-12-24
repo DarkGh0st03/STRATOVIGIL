@@ -29,6 +29,7 @@
  */
 import {
   AssumeRoleStep,
+  INITIAL_SESSION,
   M1_SUBJECT_KIND,
   OPERATION_CLAIM_CONTRACT_VERSION,
   OPERATION_CLAIM_LIMITS,
@@ -51,19 +52,20 @@ import { checkAbstractTransition, checkEnvironmentSupport, encodeM1SlotKey, enco
 import { canonicalBytes, canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, UNSUPPORTED_OPERATIONS, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf, undischargedPreconditions, type OperationEntry, type UndischargedPrecondition } from '../transitions/index.js';
 
-export const HISTORY_VERIFIER_VERSION = '0.4.0';
+export const HISTORY_VERIFIER_VERSION = '0.5.0';
 
 /** The versions of the engine whose conclusions this verifier reconstructs. */
-const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.3.0' })]);
+const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.4.0' })]);
 /**
  * Earlier engines. Checker 0.1.0 did not bind the evidence state of the M1
  * output and the starting overlay of a history to the environment.
  * Interpreter 0.1.0 took the prior content of a slot from evidence that was no
- * longer fresh, and a shared state reference from an earlier request. Their
+ * longer fresh, and a shared state reference from an earlier request. Checker
+ * 0.3.0 knew no history that begins in a session. Their
  * records are not reconstructed here: a version this verifier does not
  * reconstruct, not a wrong conclusion.
  */
-const EARLIER = Object.freeze(['0.1.0', '0.2.0', '0.3.0'].map((checker) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.1.0', checker })));
+const EARLIER = Object.freeze([['0.1.0', '0.1.0'], ['0.1.0', '0.2.0'], ['0.1.0', '0.3.0'], ['0.2.0', '0.3.0']].map(([interpreter, checker]) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter, checker })));
 
 export interface HistoryVerificationContext {
   readonly environment: VariableEnvironment;
@@ -218,7 +220,7 @@ type ParsedStep = { readonly kind: 'operation'; readonly s: OperationStep } | { 
 function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): HistoryConclusion {
   const codes: string[] = [];
   const steps: ParsedStep[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(h.initial.session === undefined ? [] : [INITIAL_SESSION]);
   for (const raw of h.steps) {
     const kind = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>)['kind'] : undefined;
     if (kind === 'operation') {
@@ -247,7 +249,9 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
   if (ctx.m1.state.stateDigest !== env.root.base.stateDigest) return refuse('pre-mismatch');
   const points = new Set([env.root.overlay.overlayDigest, ...env.steps.map((s) => s.overlay.overlayDigest)]);
   if (!points.has(h.pre.overlayDigest)) return refuse('pre-mismatch');
-  const start = principalState(ctx.m1, h.initial.identityId, ['user']);
+  // A user begins with its own credentials, a role in the session that is declared.
+  const declared = h.initial.session ?? null;
+  const start = principalState(ctx.m1, h.initial.identityId, declared === null ? ['user'] : ['role']);
   if (start === undefined) return refuse('target-invalid');
 
   const done: HistoryStepRecord[] = [];
@@ -259,7 +263,13 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
     return unknown(-1);
   }
 
-  let who: HistoryPrincipalRecord = { identityId: h.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+  let who: HistoryPrincipalRecord = {
+    identityId: h.initial.identityId,
+    session: declared === null ? null : INITIAL_SESSION,
+    sourceIdentity: declared?.sourceIdentity ?? null,
+    transitiveTagKeys: sorted(declared?.transitiveTagKeys ?? []),
+    sessionPolicy: declared?.sessionPolicy === true,
+  };
   let overlay = h.pre.overlayDigest;
   const open = new Set<UndischargedPrecondition>();
   for (const [i, step] of steps.entries()) {

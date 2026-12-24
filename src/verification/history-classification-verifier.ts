@@ -18,6 +18,7 @@ import {
   DeclaredKeyDomain,
   HISTORY_CLASSIFICATION_LIMITS,
   HistoryClassification,
+  INITIAL_SESSION,
   OperationClaim,
   OperationStep,
   PositionRequest,
@@ -41,8 +42,8 @@ import { HOURS } from './possible-values.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.8.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.8.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.9.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.9.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -84,6 +85,8 @@ interface Place {
   readonly overlay: string;
   /** What the history fixes of the context: a text, a set of texts, or null for absent. */
   readonly fixes: ReadonlyMap<string, string | null | ReadonlySet<string>>;
+  /** What the caller's requests can have for keys that the history does not say. */
+  readonly possible: ReadonlyMap<string, CanHave>;
   /** The keys of the tags a role assumption passes, folded; null for another operation. */
   readonly tags: ReadonlySet<string> | null;
   /** The keys of the tags the calling session hands on, folded. How a request shows them is not documented. */
@@ -96,7 +99,7 @@ interface Place {
 
 /** The keys of SAML, of a web identity, named after the host of its provider, and of an identity that a federation propagates. No credentials of a history have them. */
 const FROM_A_PROVIDER = /^(?:saml|[^:]*\.[^:]*):|^aws:originidentity\//u;
-/** What credentials carry when a service or an identity store gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
+/** What credentials carry when a service or an identity store gave them; those of a history come from `sts:AssumeRole`, or are what its start is said to have. */
 const GIVEN_OTHERWISE = ['aws:chatbotsourcearn', 'aws:signinsessionarn', 'aws:crosspartitionsourceregion', 'glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn', 'aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
 
 /** The resource for which a service principal calls. No service principal acts in a history. */
@@ -104,22 +107,42 @@ const OF_A_SERVICE_PRINCIPAL = ['aws:sourceaccount', 'aws:sourcearn', 'aws:sourc
 /** The services through which a call was made. */
 const CALLED_VIA = /^aws:calledvia(?:first|last)?$/u;
 
+type CanHave = (value: string | null) => boolean;
+/** Whether a request with the credentials of an instance can have this for a key that the history does not say; null: the key is absent. */
+const ON_INSTANCE: ReadonlyMap<string, CanHave> = new Map<string, CanHave>([
+  ['aws:ec2instancesourcevpc', (v) => v !== null],
+  ['aws:ec2instancesourceprivateipv4', (v) => v !== null],
+  // The two versions of the metadata service.
+  ['ec2:roledelivery', (v) => v === '1.0' || v === '2.0'],
+  // Nobody signs in with a second factor on behalf of an instance.
+  ['aws:multifactorauthpresent', (v) => v === null || v === 'false'],
+]);
+
 /** The positions of a consistent history; null when its steps and its conclusion do not fit. */
 function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, { outcome: 'consistent' }>): { readonly places: readonly Place[]; readonly keys: readonly SlotKey[] } | null {
   if (conclusion.steps.length !== h.steps.length) return null;
-  const names = new Map<string, string>();
+  const held = h.initial.session ?? null;
+  const names = new Map<string, string>(held === null ? [] : [[INITIAL_SESSION, held.sessionName]]);
+  const first = held === null ? null : { identityId: h.initial.identityId, session: INITIAL_SESSION, sourceIdentity: held.sourceIdentity, transitiveTagKeys: held.transitiveTagKeys, sessionPolicy: held.sessionPolicy };
+  const instance = held?.origin.kind === 'ec2-instance' ? held.origin.instanceArn : null;
   const keys: SlotKey[] = [];
   const places: Place[] = [];
   for (const [i, done] of conclusion.steps.entries()) {
-    // Who acts is what the last role assumption before this step gave.
-    const opened = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role')?.principal ?? null;
+    // Who acts is what the last role assumption before this step gave, or who was there first.
+    const opened = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role')?.principal ?? first;
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
     const fixes = new Map<string, string | null | ReadonlySet<string>>([...GIVEN_OTHERWISE, ...OF_A_SERVICE_PRINCIPAL].map((k) => [k, null]));
+    const onInstance = instance !== null && opened?.session === INITIAL_SESSION;
+    if (opened !== null) fixes.set('aws:multifactorauthage', null).set('aws:multifactorauthpresent', null);
+    if (onInstance) {
+      for (const key of ON_INSTANCE.keys()) fixes.delete(key);
+      fixes.set('ec2:sourceinstancearn', instance);
+    }
     // Long-term credentials were issued at no time, and have no second factor but the code a role assumption passes.
     if (opened === null) for (const key of done.kind === 'operation' ? ['aws:tokenissuetime', 'aws:multifactorauthpresent', 'aws:multifactorauthage'] : ['aws:tokenissuetime']) fixes.set(key, null);
-    else fixes.set('aws:sourceidentity', opened.sourceIdentity).set('aws:multifactorauthage', null).set('aws:multifactorauthpresent', null);
-    const common = { stepId: done.stepId, caller, handedOn: new Set((opened?.transitiveTagKeys ?? []).map(foldKey)), overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
+    else fixes.set('aws:sourceidentity', opened.sourceIdentity);
+    const common = { stepId: done.stepId, caller, handedOn: new Set((opened?.transitiveTagKeys ?? []).map(foldKey)), overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, possible: onInstance ? ON_INSTANCE : new Map<string, CanHave>(), sessionPolicy: opened === null ? null : opened.sessionPolicy };
     if (done.kind === 'operation') {
       const step = OperationStep.safeParse(h.steps[i]);
       const claim = OperationClaim.safeParse(step.data?.claim);
@@ -196,6 +219,18 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   const tagOf = (key: string): string | null => (p.tags !== null && foldKey(key).startsWith('aws:requesttag/') ? foldKey(key).slice('aws:requesttag/'.length) : null);
   // Who assumes a role calls AWS STS itself: a service that did would keep the credentials.
   const byService = (key: string): boolean => p.kind === 'assume-role' && (foldKey(key) === 'aws:viaawsservice' || CALLED_VIA.test(foldKey(key)));
+  const outside = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => {
+    const can = p.possible.get(foldKey(d.key));
+    return can !== undefined && (d.empty || (d.absent && !can(null)) || !d.values.every(can));
+  });
+  if (outside) return false;
+  const never = spec.declaredContext.some((d) => {
+    const can = p.possible.get(foldKey(d.key));
+    if (can === undefined) return false;
+    if (d.justification.kind === 'environment') return true;
+    return d.value.state === 'present' ? typeof d.value.value !== 'string' || !can(d.value.value) : !can(null);
+  });
+  if (never) return false;
   // What the history says needs no domain, and a domain could leave it out.
   if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null || byService(d.key) || FROM_A_PROVIDER.test(foldKey(d.key)))) return false;
   // The call of a user can bring a second factor, but long-term credentials do not say that there was none.

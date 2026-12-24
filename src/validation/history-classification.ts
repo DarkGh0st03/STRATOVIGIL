@@ -17,6 +17,7 @@ import {
   HISTORY_CLASSIFICATION_LIMITS,
   HISTORY_CLASSIFICATION_SCHEMA,
   HistoryClassification,
+  INITIAL_SESSION,
   OperationClaim,
   OperationStep,
   AssumeRoleStep,
@@ -28,6 +29,7 @@ import {
   type HistoryConclusion,
   type HistoryPosition,
   type HistoryPrincipalRecord,
+  type InitialSession,
   type M1OverlayAdapterOutput,
   type SlotKey,
   type Snapshot,
@@ -45,7 +47,7 @@ import { classifyRequest } from './request-classification.js';
 import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.8.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.9.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -92,8 +94,8 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set
 /**
  * Whether only credentials of another origin carry a key: those a service or
  * an identity provider gave to a role (IAM-KEYS, the availability of each). In
- * a history the credentials are those it begins with, long-term, or those of
- * an `sts:AssumeRole` that it contains.
+ * a history the credentials are long-term, or those of an `sts:AssumeRole`,
+ * or those that Amazon EC2 gave to the instance the history begins on.
  */
 const OTHER_CREDENTIALS: readonly string[] = ['aws:signinsessionarn', 'identitystore:userid', 'identitystore:identitystorearn'];
 const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
@@ -104,8 +106,39 @@ const SECOND_FACTOR = ['aws:multifactorauthpresent', 'aws:multifactorauthage'] a
 /** What a service says when it makes the call. The credentials of a role assumption would then be given to that service. */
 const OF_A_CALLING_SERVICE: readonly string[] = ['aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
 
+/**
+ * What a request with the credentials of an instance can have for the keys
+ * that the history leaves open, beside the ARN of the instance: where the
+ * instance is, how the credentials reached it, and no second factor, as no
+ * person signed in for them. `values` null: any one text.
+ */
+const OF_AN_INSTANCE: ReadonlyMap<string, { readonly values: readonly string[] | null; readonly absent: boolean }> = new Map([
+  ['aws:ec2instancesourcevpc', { values: null, absent: false }],
+  ['aws:ec2instancesourceprivateipv4', { values: null, absent: false }],
+  ['ec2:roledelivery', { values: ['1.0', '2.0'], absent: false }],
+  ['aws:multifactorauthpresent', { values: ['false'], absent: true }],
+]);
+
+/** Why a declaration cannot be about credentials that this instance holds, or null. */
+function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], instanceArn: string): string | null {
+  const arn = declared(spec, 'ec2:sourceinstancearn');
+  if (arn !== undefined && arn !== instanceArn) return 'the instance is not the one that holds the credentials';
+  for (const d of spec.declaredContext) {
+    const can = OF_AN_INSTANCE.get(normalizeKey(d.key));
+    if (can === undefined) continue;
+    const value = d.value.state === 'present' ? d.value.value : null;
+    const possible = value === null ? can.absent : typeof value === 'string' && (can.values?.includes(value) ?? true);
+    if (d.justification.kind === 'environment' || !possible) return `${d.key} is declared as the credentials of an instance never have it`;
+  }
+  for (const d of domains.flatMap((x) => DeclaredKeyDomain.safeParse(x).data ?? [])) {
+    const can = OF_AN_INSTANCE.get(normalizeKey(d.key));
+    if (can !== undefined && ((d.absent && !can.absent) || d.empty || d.values.some((v) => can.values?.includes(v) === false))) return `the domain of ${d.key} has a state that the credentials of an instance never have`;
+  }
+  return null;
+}
+
 /** What keeps a request from being the act of a step by this caller, or null. */
-function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
+function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instanceArn: string | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
   const target = step.kind === 'assume-role' ? step.target.identityId : (claimOf(step)?.target.identityId ?? '');
   if (spec.resourceArn !== arnOf(target)) return 'the resource is not the target of the step';
@@ -115,7 +148,7 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     const source = declared(spec, 'aws:sourceidentity');
     if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
     // AWS STS puts nothing about a second factor in the credentials of a role assumption, also when the call had one.
-    if (![undefined, null, 'false'].includes(declared(spec, SECOND_FACTOR[0]) as string | null | undefined) || (declared(spec, SECOND_FACTOR[1]) ?? null) !== null) return 'a second factor is declared for the credentials of a role assumption';
+    if (instanceArn === null && (![undefined, null, 'false'].includes(declared(spec, SECOND_FACTOR[0]) as string | null | undefined) || (declared(spec, SECOND_FACTOR[1]) ?? null) !== null)) return 'a second factor is declared for the credentials of a role assumption';
   }
   // The history says what these keys hold: they do not vary, and a domain could only leave the true value out.
   // Only temporary credentials carry a second factor, except for a role assumption, which can pass a code of its own.
@@ -128,15 +161,19 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     if (spec.declaredContext.some((d) => d.justification.kind === 'environment' && normalizeKey(d.key) === SECOND_FACTOR[0])) return `${SECOND_FACTOR[0]} is said to vary, and long-term credentials leave it only some values`;
   }
   const present = spec.declaredContext.filter((d) => d.value.state === 'present').map((d) => normalizeKey(d.key));
-  const other = present.find(ofOtherCredentials);
+  const unlike = instanceArn === null ? null : unlikeInstance(spec, domains, instanceArn);
+  if (unlike !== null) return unlike;
+  const ofOthers = (key: string): boolean => ofOtherCredentials(key) && (instanceArn === null || (key !== 'ec2:sourceinstancearn' && !OF_AN_INSTANCE.has(key)));
+  const other = present.find(ofOthers);
+  if (instanceArn !== null && present.includes(SECOND_FACTOR[1])) return 'the age of a second factor is declared for the credentials of an instance';
   if (other !== undefined) return `${other} is declared, which the credentials of the history do not carry`;
   const calledFor = present.find((k) => FOR_A_RESOURCE.includes(k));
   if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(caller.session === null ? without : ['aws:sourceidentity', ...SECOND_FACTOR]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  const determined = [...FOR_A_RESOURCE, ...(instanceArn === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instanceArn === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
   // Malformed domains are refused where the request is classified.
-  const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOtherCredentials(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/'));
+  const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/'));
   const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find(fixed);
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
   const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
@@ -228,6 +265,12 @@ class TimeSoFar {
 /** The time of an issue counts whole seconds. */
 const second = (at: number): number => (Number.isFinite(at) ? Math.floor(at / 1000) * 1000 : at);
 
+/** Who acts first: the identity with its long-term credentials, or in the session the history begins in. */
+function beginning(identityId: string, held: InitialSession | undefined): HistoryPrincipalRecord {
+  if (held === undefined) return { identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+  return { identityId, session: INITIAL_SESSION, sourceIdentity: held.sourceIdentity, transitiveTagKeys: [...held.transitiveTagKeys], sessionPolicy: held.sessionPolicy };
+}
+
 /** Classifies every position and says what they give together. */
 export async function classifyHistory(input: ClassifyHistoryInput): Promise<ClassifyHistoryResult> {
   const maxCells = input.limits?.maxCells ?? L.maxCells;
@@ -283,8 +326,9 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   const arnOf = (identityId: string): string | null => input.snapshot.identities.find((i) => i.identityId === identityId)?.arn ?? null;
   const overlays = new Map(input.overlays.map((o) => [o.overlayDigest, o]));
 
-  let caller: HistoryPrincipalRecord = { identityId: input.history.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
-  let sessionName = '';
+  const { identityId, session: held } = input.history.initial;
+  let caller = beginning(identityId, held);
+  let sessionName = held?.sessionName ?? '';
   const time = new TimeSoFar();
   let overlayDigest = input.history.pre.overlayDigest;
   for (const [i, step] of steps.entries()) {
@@ -300,7 +344,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     else if (!state.ok) none(reason('state-not-projected', 'sources', step.stepId, state.reason));
     else {
       const apart = time.apart(spec.data, request.domains);
-      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf) ?? apart;
+      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf, caller.session === INITIAL_SESSION && held?.origin.kind === 'ec2-instance' ? held.origin.instanceArn : null) ?? apart;
       const extra = carried(step, caller);
       const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
       if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));

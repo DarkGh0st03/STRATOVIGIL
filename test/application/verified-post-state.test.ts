@@ -33,7 +33,7 @@ describe('the post-state of a verified history', () => {
     const v = got(partitionVerifiedPostState(input()));
     const engine = partitionEnvironment({ ...input(), after: { history: straight(), stepId: 'o1' } });
     expect(engine.ok && engine.value.bindingDigest).toBe(v.partition.bindingDigest);
-    expect(v.verification).toEqual({ historyDigest: record.historyDigest, recordDigest: record.recordDigest, checkerVersion: '0.3.0', verifierVersion: HISTORY_VERIFIER_VERSION, status: 'VERIFIED' });
+    expect(v.verification).toEqual({ historyDigest: record.historyDigest, recordDigest: record.recordDigest, checkerVersion: '0.4.0', verifierVersion: HISTORY_VERIFIER_VERSION, status: 'VERIFIED' });
     const digest = canonicalDigest({ partition: v.partition.bindingDigest, verification: v.verification });
     expect(digest.ok && digest.value).toBe(v.digest);
     expect(v.partition.residuals[0]?.[0]?.applicability).toBe('applies');

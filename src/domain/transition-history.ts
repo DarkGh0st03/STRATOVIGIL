@@ -33,6 +33,9 @@ export const HistoryActor = z.strictObject({ identityId: IdentityId, session: z.
 /** A session tag key (STS: 1 to 128 characters). */
 export const TagKey = z.string().regex(/^[\p{L}\p{Z}\p{N}_.:/=+\-@]{1,128}$/u, 'invalid tag key');
 
+/** The session a history begins in, by the name its steps use for it. */
+export const INITIAL_SESSION = 'initial-session';
+
 export const OperationStep = z.strictObject({
   kind: z.literal('operation'),
   stepId: LocalId,
@@ -58,14 +61,33 @@ export const AssumeRoleStep = z.strictObject({
   sessionPolicy: z.boolean(),
 });
 
+/** An instance of Amazon EC2. */
+const InstanceArn = z.string().regex(/^arn:(?:aws|aws-cn|aws-us-gov):ec2:[a-z0-9-]{1,32}:[0-9]{12}:instance\/i-[0-9a-f]{8,17}$/u, 'invalid instance ARN');
+
+/**
+ * A role session in which a history begins: whoever acts holds its
+ * credentials already. What the session carries is declared, as no evidence
+ * says it. Amazon EC2 names the sessions it gives to an instance after that
+ * instance, and passes neither a source identity nor tags nor a policy.
+ */
+export const InitialSession = z
+  .strictObject({
+    origin: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('assume-role') }), z.strictObject({ kind: z.literal('ec2-instance'), instanceArn: InstanceArn })]),
+    sessionName: AssumeRoleStep.shape.sessionName,
+    sourceIdentity: AssumeRoleStep.shape.sourceIdentity,
+    transitiveTagKeys: z.array(TagKey).max(L.maxTransitiveTagKeys),
+    sessionPolicy: z.boolean(),
+  })
+  .refine((s) => s.origin.kind !== 'ec2-instance' || (s.origin.instanceArn.endsWith(`/${s.sessionName}`) && s.sourceIdentity === null && s.transitiveTagKeys.length === 0 && !s.sessionPolicy), { error: 'the session of an instance has the id of the instance as its name and carries nothing else' });
+
 export const TransitionHistory = z.strictObject({
   schema: z.literal(TRANSITION_HISTORY_SCHEMA),
   contractVersion: z.literal(TRANSITION_HISTORY_CONTRACT_VERSION),
   historyId: LocalId,
   /** The environment every step is checked in, and the overlay the first operation starts from. */
   pre: z.strictObject({ environmentDigest: Sha256Hex, overlayDigest: Sha256Hex }),
-  /** The user acting at the start, with its long-term credentials (a role acts only in a session). */
-  initial: z.strictObject({ identityId: IdentityId }),
+  /** Who acts at the start: a user with its long-term credentials, or a role in a session that is there already. */
+  initial: z.strictObject({ identityId: IdentityId, session: InitialSession.optional() }),
   steps: z.array(z.unknown()).min(1).max(L.maxSteps),
 });
 
@@ -85,7 +107,7 @@ export const TRANSITION_HISTORY_ISSUE_CODES = [
   'binding-mismatch',
   /** The claim of an operation step is refused by its checker. */
   'claim-invalid',
-  /** The role assumed is not a role of the M1 adapter output, or the initial principal is not a user of it. */
+  /** The role assumed is not a role of the M1 adapter output, or the initial principal is not a user of it (a role when the history begins in a session). */
   'target-invalid',
 ] as const;
 
@@ -100,6 +122,7 @@ export const TransitionHistoryIssue = z.strictObject({
 export type HistoryActor = z.infer<typeof HistoryActor>;
 export type OperationStep = z.infer<typeof OperationStep>;
 export type AssumeRoleStep = z.infer<typeof AssumeRoleStep>;
+export type InitialSession = z.infer<typeof InitialSession>;
 export type TransitionHistory = z.infer<typeof TransitionHistory>;
 export type TransitionHistoryIssueCode = (typeof TRANSITION_HISTORY_ISSUE_CODES)[number];
 export type TransitionHistoryIssue = z.infer<typeof TransitionHistoryIssue>;

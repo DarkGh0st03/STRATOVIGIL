@@ -17,7 +17,7 @@ import { classificationCheckConfiguration } from '../../src/application/classifi
 import { resultView } from '../../src/application/result-view.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { ClassificationRunManifest, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, UNCERTAINTY_LIMITS, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
+import { ClassificationRunManifest, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, SESSION_CAPABILITY, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, UNCERTAINTY_LIMITS, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { A1 } from '../evidence/helpers.js';
@@ -227,6 +227,43 @@ describe('one declared path of several steps', () => {
   it('is UNKNOWN when it does not start with a user', async () => {
     const r = printed(await classified(at, pathSpec(MEMBER, TARGET, [{ id: 's1', from: TARGET, to: APP }])));
     expect(r['outcome']).toBe('UNKNOWN');
+  });
+
+  describe('from a session that somebody holds', () => {
+    const INSTANCE = 'i-0123456789abcdef0';
+    const ARN = `arn:aws:ec2:eu-west-1:${MEMBER}:instance/${INSTANCE}`;
+    const held = { origin: { kind: 'assume-role' }, sessionName: 'session-s1', sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+    const from = (startSession: Json, to: string, said: readonly Json[]): Json => {
+      const spec = pathSpec(MEMBER, TARGET, [{ id: 's2', from: TARGET, to, session: `arn:aws:sts::${MEMBER}:assumed-role/target/${String(startSession['sessionName'])}` }], { startSession });
+      candidateOf(spec)['initialState'] = { foothold: principal(TARGET), capabilities: [SESSION_CAPABILITY], abstractState: said };
+      return spec;
+    };
+    const name = (value: string): Json => ({ name: 'RoleSessionName', value });
+
+    it('needs no user and no group evidence', async () => {
+      for (const [to, expected] of [[APP, 'VALIDATED'], [OTHER, 'REJECTED']] as const) {
+        const r = printed(await classified(at, from(held, to, [name('session-s1')]), null));
+        expect([to, r['bound'], r['differences'], r['outcome'], r['groupEvidence']]).toEqual([to, true, [], expected, false]);
+        const v = await verified(at, r['runId']);
+        expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', expected]);
+        expect((await viewed(at, r['runId'], v['runId'])).outcome.exposed.label).toBe(expected);
+      }
+    });
+
+    it('is the one of an instance when both sides say so', async () => {
+      const session = { ...held, origin: { kind: 'ec2-instance', instanceArn: ARN }, sessionName: INSTANCE };
+      const said = [name(INSTANCE), { name: 'InstanceArn', value: ARN }];
+      const r = printed(await classified(at, from(session, APP, said), null));
+      expect([r['bound'], r['outcome'], (await verified(at, r['runId']))['outcome']]).toEqual([true, 'VALIDATED', 'VALIDATED']);
+      const silent = printed(await classified(at, from(session, APP, said.slice(0, 1)), null));
+      expect([silent['bound'], silent['outcome'], silent['differences']]).toEqual([false, 'UNKNOWN', [{ code: 'initial-state', stepId: null, subject: 'abstract state InstanceArn' }]]);
+      expect(await refusal(at, from({ ...session, sessionName: 'another' }, APP, said))).toEqual(['path: malformed-path']);
+    });
+
+    it('is not the one of a user', async () => {
+      const r = printed(await classified(at, pathSpec(MEMBER, BOB, [CHAIN[0] as Move], { startSession: held })));
+      expect(r['outcome']).toBe('UNKNOWN');
+    });
   });
 
   it('is UNKNOWN without the evidence or the request of one step', async () => {

@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.8.0,
-verifier 0.8.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.9.0,
+verifier 0.9.0.
 
 ## What it answers
 
@@ -42,8 +42,8 @@ The overlay before the step is turned into an evidence snapshot:
 - An attachment and a boundary name their policy, whose document must be in
   the evidence.
 - A listing gains or loses the name. No write makes a listing complete.
-- When an earlier step opened the session of the caller, that session is
-  added.
+- When an earlier step opened the session of the caller, or the history begins
+  in it, that session is added.
 
 There is no state, and the position is unknown, when a write is about an
 identity that is not current, a slot that neither the evidence nor a step
@@ -55,16 +55,17 @@ a session with the same role and name.
 The request must be the act of the step: the caller of that position, the
 action of the step, and its target. What it declares about the session policy,
 the source identity, the session name and the tag keys must agree with the
-history. The user that begins has long-term credentials, so no issue time of a
+history. A user that begins has long-term credentials, so no issue time of a
 token (`aws:TokenIssueTime`) can be declared for its request, and no second
 factor for a change of policies. A role assumption can pass a code of its own.
 If the request does not agree, the position is unknown and names the
 difference. So does a declared value of a tag against the tags of the step, and
 a domain or an environmental variable for a key that the history already fixes.
 
-The credentials of a history are those of that user, or come from one of its
-own `sts:AssumeRole` steps. No request of it can therefore have a key that is
-there only for role credentials given by a service or an identity provider:
+The credentials of a history are those of that user, come from an
+`sts:AssumeRole`, or are those of the instance it begins on. No other request
+can therefore have a key that is there only for role credentials given by a
+service or an identity provider:
 
 - `aws:FederatedProvider`, `aws:Ec2InstanceSourceVpc`,
   `aws:Ec2InstanceSourcePrivateIPv4`, `aws:ChatbotSourceArn`,
@@ -76,12 +77,27 @@ there only for role credentials given by a service or an identity provider:
 - every key that begins with `saml:`, with `aws:OriginIdentity/`, or with the
   host name of a provider, such as `accounts.google.com:`.
 
+A request in the session of an instance is different for some of them. What it
+can declare:
+
+| Key | With the credentials of an instance |
+| --- | --- |
+| `ec2:SourceInstanceArn` | the instance of the history, and nothing else |
+| `aws:Ec2InstanceSourceVpc`, `aws:Ec2InstanceSourcePrivateIPv4` | one value, which the history does not know |
+| `ec2:RoleDelivery` | `1.0` or `2.0` |
+| `aws:MultiFactorAuthPresent` | absent or `false`: nobody signed in for it |
+| `aws:MultiFactorAuthAge` | absent |
+
+Nothing is filled in. A policy that asks for one of these keys leaves the
+position unknown until the request declares it. After the instance assumes
+another role, its keys are absent again.
+
 The credentials of a role assumption
 [hold nothing about a second factor](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html),
 also when the call that gave them had one. In a request that they make
 `aws:MultiFactorAuthPresent` is absent or `false`, and `aws:MultiFactorAuthAge`
-is absent. The user that begins can declare a second factor that the call itself
-brings, or that the key is absent. It cannot declare `false`, nor that the key
+is absent. A user that assumes a role can declare a second factor that the call
+itself brings, or that the key is absent. It cannot declare `false`, nor that the key
 varies: long-term credentials do not carry it. A domain with `true` and the
 absence of the key holds the two states that are left.
 
@@ -169,9 +185,9 @@ views and the content digest of the adapter.
 
 ## Limits
 
-- A history begins with a user. Without complete
-  [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user its first
-  position is unknown unless it is denied, and so the history is neither
+- A history that begins with a user needs complete
+  [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user. Without it
+  its first position is unknown unless it is denied, and so the history is neither
   `VALIDATED` nor `CONDITIONAL`.
 - A step that changes a policy or a boundary is asked in the state before it
   ([IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md)). That it is
@@ -187,5 +203,9 @@ views and the content digest of the adapter.
 - Histories classified as `VALIDATED` or `CONDITIONAL` by version 0.1.0 are to
   be classified again: that version did not ask for the permission beside the
   action.
-- Without that evidence `REJECTED` is reached by a violated constraint, or by a
+- A history that begins in a session needs no such evidence. What the session
+  carries is declared, and that somebody holds it is not questioned. When the
+  evidence already has a session with that role and name, the position is
+  unknown.
+- Without the evidence about groups `REJECTED` is reached by a violated constraint, or by a
   denied role assumption after the first one.

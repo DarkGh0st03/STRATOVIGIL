@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { CandidatePath } from './candidate.js';
 import { PositionRequest } from './history-classification.js';
 import { Arn, LocalId } from './primitives.js';
-import { AssumeRoleStep } from './transition-history.js';
+import { AssumeRoleStep, InitialSession } from './transition-history.js';
 
 export const PATH_SPEC_SCHEMA = 'stratovigil.path-spec/v0.1';
 export const PATH_SPEC_LIMITS = Object.freeze({ maxSteps: 16 });
@@ -28,8 +28,9 @@ export const PathSpec = z.strictObject({
   schema: z.literal(PATH_SPEC_SCHEMA),
   historyId: LocalId,
   candidate: CandidatePath,
-  /** The user who acts first, with its long-term credentials. */
+  /** Who acts first: a user, with its long-term credentials, or a role, in the session that `startSession` says. */
   start: Arn,
+  startSession: InitialSession.optional(),
   steps: z
     .array(PathSpecStep)
     .min(1)

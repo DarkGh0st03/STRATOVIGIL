@@ -5,7 +5,7 @@
  * Every step, request and document is written by the test; nothing builds or
  * searches a history. Synthetic evidence only.
  */
-import { M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type WrittenDocument } from '../../src/domain/index.js';
+import { INITIAL_SESSION, M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type InitialSession, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type WrittenDocument } from '../../src/domain/index.js';
 import { applyWriteSet, m1ContentValue, type GroupEvidenceSupply } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput } from '../../src/validation/index.js';
@@ -37,10 +37,14 @@ export interface HistoryCase {
   /** The condition under which `target` may assume `app` again. */
   readonly back?: object;
   readonly changes?: readonly Change[];
+  /** The session of `app` in which the history begins, in place of the assumption by `bob` (`s1`). */
+  readonly begins?: InitialSession;
   /** What the two role assumptions pass. */
   readonly first?: Assume;
   /** null: the history ends with the changes. */
   readonly last?: Assume | null;
+  /** After that the session of `target` assumes `app` again (`s3`). */
+  readonly returns?: true;
   /** Changes of the requests, by step; null leaves the request out. */
   readonly requests?: Readonly<Record<string, Partial<RequestSpec> | null>>;
   readonly domains?: Readonly<Record<string, readonly DeclaredKeyDomain[]>>;
@@ -118,9 +122,11 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   const w: EnvWorld = { state: m1.state, o0: m1.overlay, o1: overlays.at(-1) as StateOverlay, assessment, support: { state: m1.state, overlays, assessment } };
   const content = fact('written-value');
   const environment = after(w, created(w), ...(plans.length === 0 ? [opening(m1.overlay, 'r1')] : plans.map((p, i) => opening(p.before, `r${String(i + 1)}`, p.value === null ? [] : [D(content, val(p.value))]))));
-  const session = { identityId: app, session: 's1' };
+  const { begins } = c;
+  const session = { identityId: app, session: begins === undefined ? 's1' : INITIAL_SESSION };
+  const sessionArn = begins === undefined ? APP_SESSION : `arn:aws:sts::${MEMBER}:assumed-role/app/${begins.sessionName}`;
   const steps = [
-    assumeStep('s1', LONG_TERM(bob), { ...c.first, target: app }),
+    ...(begins === undefined ? [assumeStep('s1', LONG_TERM(bob), { ...c.first, target: app })] : []),
     ...plans.map((p, i) => {
       const id = String(i + 1);
       const variable = p.value === null ? null : idOf(w, environment, i + 1, content);
@@ -129,17 +135,19 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       return opStep(`o${id}`, session, claimDoc(operation, app, parameters, variable === null ? {} : { [written]: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
     }),
     ...(c.last === null ? [] : [assumeStep('s2', session, { ...c.last, target })]),
+    ...(c.returns === true ? [assumeStep('s3', { identityId: target, session: 's2' }, { target: app })] : []),
   ];
-  const history = historyDoc(steps, bob, { pre: { environmentDigest: environment.environmentDigest, overlayDigest: m1.overlay.overlayDigest } }, environment) as unknown as ClassifyHistoryInput['history'];
+  const history = historyDoc(steps, begins === undefined ? bob : app, { ...(begins === undefined ? {} : { initial: { identityId: app, session: begins } }), pre: { environmentDigest: environment.environmentDigest, overlayDigest: m1.overlay.overlayDigest } }, environment) as unknown as ClassifyHistoryInput['history'];
   const record = recordTransitionHistory(history, { environment, support: w.support, m1 });
 
   const base: Pick<RequestSpec, 'schema' | 'resourceAccountId' | 'network' | 'declaredContext'> = { schema: REQUEST_SPEC_SCHEMA, resourceAccountId: MEMBER, network: NO_ENDPOINT, declaredContext: [] };
   const acts: Record<string, RequestSpec> = {
     s1: { ...base, requestId: 'req-s1', principalArn: BOB_ARN, action: 'sts:AssumeRole', resourceArn: CALLER, sessionPolicy: { state: 'unknown' } },
-    s2: { ...base, requestId: 'req-s2', principalArn: APP_SESSION, action: 'sts:AssumeRole', resourceArn: TARGET, sessionPolicy: NO_SESSION_POLICY },
+    s2: { ...base, requestId: 'req-s2', principalArn: sessionArn, action: 'sts:AssumeRole', resourceArn: TARGET, sessionPolicy: NO_SESSION_POLICY },
+    s3: { ...base, requestId: 'req-s3', principalArn: `arn:aws:sts::${MEMBER}:assumed-role/target/session-s2`, action: 'sts:AssumeRole', resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY },
   };
   plans.forEach((p, i) => {
-    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: APP_SESSION, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
+    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: sessionArn, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
   });
   const requests = steps.flatMap(({ stepId }): PositionRequest[] => {
     const change = c.requests?.[stepId];

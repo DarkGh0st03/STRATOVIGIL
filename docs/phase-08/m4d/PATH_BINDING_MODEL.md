@@ -40,8 +40,8 @@ issue with a code, the step it is about and a subject. Nothing is repaired.
 
 | code | what is compared |
 | --- | --- |
-| `initial-state` | the history starts from the state of the snapshot, unchanged; the candidate declares no abstract state |
-| `foothold` | the first principal, and `long-term-credentials` as the only capability |
+| `initial-state` | the history starts from the state of the snapshot, unchanged; the abstract state of the candidate is what the session of the start carries, and empty for a user |
+| `foothold` | the first principal, and one capability: `long-term-credentials`, or `role-session` when the history begins in a session |
 | `steps` | the number of steps, numbered from 1 |
 | `family` | `assume-role`, `modify-iam-policy`, `remove-permissions-boundary`; every other family has no step |
 | `actor` | the principal whose session or credentials act at the step, by the ARN of the user or role |
@@ -55,6 +55,14 @@ issue with a code, the step it is about and a subject. Nothing is repaired.
 
 A candidate may declare more assumptions, accounts, services or steps than the
 path uses.
+
+### The session of the start
+
+When the history begins in a session, the abstract state of the candidate has
+to be `RoleSessionName`, `InstanceArn` when it is the session of an instance,
+and `SourceIdentity` when it has one, each once and with the same text. A
+candidate has no words for its transitive tag keys or its session policy: a
+session that has one of them gives an `initial-state` issue.
 
 ### Parameters
 

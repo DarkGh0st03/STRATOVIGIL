@@ -19,6 +19,7 @@ import {
   CandidatePath,
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
+  SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
   PATH_BINDING_LIMITS,
@@ -39,7 +40,7 @@ import { m1ContentValue } from '../evidence/index.js';
 import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.4.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.5.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -155,9 +156,13 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   };
   const path = describe(p.history, arn, (stepId) => stated(stepId, 'sts:externalid'));
 
-  check(p.startOverlay.overlayDigest === p.seedOverlayDigest && c.initialState.abstractState.length === 0, 'initial-state');
+  const session = p.history.initial.session ?? null;
+  // What the session of the start carries: a name, the instance it is of and a source identity can be said, tags and a policy cannot.
+  const start: Parameter[] = session === null ? [] : [['RoleSessionName', session.sessionName], ...(session.origin.kind === 'ec2-instance' ? [['InstanceArn', session.origin.instanceArn] as const] : []), ...(session.sourceIdentity === null ? [] : [['SourceIdentity', session.sourceIdentity] as const])];
+  const sayable = session === null || (session.transitiveTagKeys.length === 0 && !session.sessionPolicy);
+  check(p.startOverlay.overlayDigest === p.seedOverlayDigest && sayable && listed(c.initialState.abstractState.map((x) => [x.name, x.value])) === listed(start), 'initial-state');
   const first = c.initialState.foothold;
-  check(first.kind === 'principal' && first.arn === arn(p.history.initial.identityId) && c.initialState.capabilities.length === 1 && c.initialState.capabilities[0] === LONG_TERM_CAPABILITY, 'foothold');
+  check(first.kind === 'principal' && first.arn === arn(p.history.initial.identityId) && c.initialState.capabilities.length === 1 && c.initialState.capabilities[0] === (session === null ? LONG_TERM_CAPABILITY : SESSION_CAPABILITY), 'foothold');
   check(c.controlledParameters.length === 0, 'free-parameter');
   check(c.transitions.map((t) => t.step).join() === path.map((_, i) => i + 1).join(), 'steps');
 

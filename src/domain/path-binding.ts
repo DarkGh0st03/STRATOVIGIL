@@ -22,8 +22,10 @@ export const PATH_BINDING_VERIFICATION_SCHEMA = 'stratovigil.path-binding-verifi
 
 export const PATH_BINDING_LIMITS = Object.freeze({ maxIssues: 256 });
 
-/** The capability a candidate declares when its foothold acts with its own long-term credentials, as every history begins. */
+/** The capability a candidate declares when its foothold acts with its own long-term credentials. */
 export const LONG_TERM_CAPABILITY = 'long-term-credentials';
+/** The capability of a foothold that begins in a session of its role, whose properties are the abstract state of the candidate. */
+export const SESSION_CAPABILITY = 'role-session';
 
 /** The step kind of a history, or the family of the operation it claims, as a candidate names it. A family that is not here has no step. */
 export const STEP_FAMILY = Object.freeze({ 'assume-role': 'assume-role', 'iam-policy-modification': 'modify-iam-policy', 'boundary-removal': 'remove-permissions-boundary' } as const);
