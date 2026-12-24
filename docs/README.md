@@ -187,6 +187,18 @@ these. `validate`, for one candidate of one step, does not use them.
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of
   the unmodified Prowler App may be used, and what a valid run does not show.
 
+## Benchmark (M7b, first part)
+
+- [ISOLATED_STEP_BASELINE.md](phase-08/m7b/ISOLATED_STEP_BASELINE.md): the
+  baseline that asks each step of a path on its own, and what a comparison with
+  it does not show.
+- [BENCHMARK_CONTRACTS.md](phase-08/m7b/BENCHMARK_CONTRACTS.md): scenarios
+  without a place for a label, and the label set apart from them.
+- [BENCHMARK_METRICS.md](phase-08/m7b/BENCHMARK_METRICS.md): what is counted,
+  over what, and what is never summed up.
+- [EVIDENCE_RELEVANCE.md](phase-08/m7b/EVIDENCE_RELEVANCE.md): which evidence a
+  path may need, and when a scenario can be evaluated on what was found.
+
 ## Confined profile (M6)
 
 - [CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md): how a command runs in

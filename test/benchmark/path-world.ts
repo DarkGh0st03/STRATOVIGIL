@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/** Synthetic paths of several role assumptions as their caller writes them, for the comparison of the product with its baseline. */
+import { LONG_TERM_CAPABILITY, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA } from '../../src/domain/index.js';
+import type { Json } from '../application/classify-world.js';
+import { MEMBER } from '../validation/world.js';
+
+/** One role assumption, with the session that asks when it is one, and what the call and the request carry. */
+export interface Assumption {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly session?: string;
+  readonly sourceIdentity?: string;
+  readonly sessionTags?: readonly string[];
+  readonly transitiveTagKeys?: readonly string[];
+  readonly context?: readonly Json[];
+  readonly domains?: readonly Json[];
+}
+export const principal = (arn: string): Json => ({ kind: 'principal', arn });
+/** The ARN of the session that the step `id` opens in a role. */
+export const sessionIn = (role: string, id: string): string => `arn:aws:sts::${MEMBER}:assumed-role/${role.slice(role.lastIndexOf('/') + 1)}/session-${id}`;
+
+export function chain(start: string, moves: readonly Assumption[]): Json {
+  const goal = moves.at(-1)?.to ?? '';
+  return {
+    schema: PATH_SPEC_SCHEMA,
+    historyId: 'h-1',
+    candidate: {
+      candidateId: 'declared-1',
+      initialState: { foothold: principal(start), capabilities: [LONG_TERM_CAPABILITY], abstractState: [] },
+      goal: { kind: 'action-on-resource', action: 'sts:AssumeRole', resource: principal(goal) },
+      transitions: moves.map((m, i) => ({
+        step: i + 1,
+        family: 'assume-role',
+        actor: principal(m.from),
+        target: principal(m.to),
+        parameters: [{ name: 'RoleSessionName', value: `session-${m.id}` }, ...(m.sourceIdentity === undefined ? [] : [{ name: 'SourceIdentity', value: m.sourceIdentity }])],
+      })),
+      controlledParameters: [],
+      assumptions: [{ assumptionId: 'no-endpoint', statement: 'nothing else is on the network' }, { assumptionId: 'no-session-policy', statement: 'declared by the test' }],
+      domain: { accountIds: [MEMBER], regions: [], services: ['sts'] },
+      bounds: { maxSteps: 8, maxBranches: 1, maxEvaluations: 64 },
+    },
+    start,
+    steps: moves.map((m) => ({ kind: 'assume-role', stepId: m.id, roleArn: m.to, sessionName: `session-${m.id}`, sourceIdentity: m.sourceIdentity ?? null, sessionTags: m.sessionTags ?? [], transitiveTagKeys: m.transitiveTagKeys ?? [], sessionPolicy: false })),
+    requests: moves.map((m) => ({
+      stepId: m.id,
+      spec: {
+        schema: REQUEST_SPEC_SCHEMA,
+        requestId: `req-${m.id}`,
+        principalArn: m.session ?? m.from,
+        action: 'sts:AssumeRole',
+        resourceArn: m.to,
+        resourceAccountId: MEMBER,
+        sessionPolicy: m.session === undefined ? { state: 'unknown' } : { state: 'none', assumptionId: 'no-session-policy' },
+        network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' },
+        declaredContext: m.context ?? [],
+      },
+      domains: m.domains ?? [],
+    })),
+  };
+}

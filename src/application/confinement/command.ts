@@ -62,6 +62,7 @@ const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
   explain: { flags: { ...VERIFIED, '--step': { kind: 'text', required: false } }, writes: always('nothing') },
   classify: { flags: { ...ASKED, '--output': { kind: 'text', required: false } }, writes: (values) => (values.get('--output') === 'run' ? 'run' : 'nothing') },
   'classify-path': { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS }, writes: always('run') },
+  baseline: { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
   'verify-classification': { flags: { ...ASKED, '--classification': { kind: 'file', required: true } }, writes: always('nothing') },
   'access-review': { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--output': { kind: 'text', required: false } }, writes: always('nothing') },
 });
@@ -89,6 +90,8 @@ export const USAGE = [
   '  classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]',
   '  classify-path --workspace <dir> --run <ingest-run-id> --path <file>',
+  '           [--group-fixture <dir> --group-config <file>]',
+  '  baseline --workspace <dir> --run <ingest-run-id> --path <file> --output <new file>',
   '           [--group-fixture <dir> --group-config <file>]',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>',
   '           [--domains <file>] [--group-fixture <dir> --group-config <file>]',

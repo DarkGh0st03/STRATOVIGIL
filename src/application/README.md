@@ -49,3 +49,5 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 **Reports (M5):** `report.ts`, `report` (one new file outside the workspace) and `explain` (text), both from that view and with the store open for reading only. See `docs/phase-08/m5/REPORT_FORMATS.md`.
 
 **Separate inputs and outputs (M6):** `workspace.ts`, `openWorkspace` (one workspace, or bases with an output), `operation-record.ts`, `recorded` (the start and the end of a command that publishes), `declared-confinement.ts`. See `docs/phase-08/m6/STORE_LAYERS.md`.
+
+**Baseline of isolated steps (M7b):** `benchmark/baseline.ts`, `baseline` (the requests of a path file, each asked and verified on its own on the initial snapshot, in one new file; the workspace is only read). See `docs/phase-08/m7b/ISOLATED_STEP_BASELINE.md`.

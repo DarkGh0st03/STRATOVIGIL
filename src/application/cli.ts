@@ -15,6 +15,7 @@ import path from 'node:path';
 import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION, visibleJson } from '../foundation/index.js';
 import { accessReview } from './access-review.js';
 import type { ClassificationInputOptions } from './classification-inputs.js';
+import { baseline } from './benchmark/baseline.js';
 import { classify } from './classify.js';
 import { classifyPath } from './classify-path.js';
 import { GROUP_BUNDLE_FILE } from './group-input.js';
@@ -88,6 +89,11 @@ const USAGE = [
   '              classification of one declared path of several steps: the file has',
   '              the candidate, every step and the request of each. Looks for no',
   '              path and completes none; publishes a run for `verify`.',
+  '  baseline --workspace <dir> --run <ingest-run-id> --path <file> --output <new file>',
+  '           [--group-fixture <dir> --group-config <file>]',
+  '              the requests of the same file, each asked on its own on the initial',
+  '              state, in one new file outside the workspace. For the benchmark: what',
+  '              the steps give without composition, and no result about the path.',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file>',
   '           --classification <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>]',
@@ -199,7 +205,7 @@ function reportVerification(outcome: CommandOutcome | IngestOutcome, io: CliIo):
   return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
 }
 
-const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'verify-classification', 'report', 'explain'];
+const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'classify-path', 'baseline', 'verify-classification', 'report', 'explain'];
 
 /** Names a known command only: arguments may hold paths, or a secret pasted by mistake. */
 function unsupported(args: readonly string[], io: CliIo): number {
@@ -278,6 +284,13 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     const { workspace, groups } = inputs;
     const options = { workspace, run: inputs.run, path: at.flags.get('--path') ?? '', groups };
     return report(await run({ command, workspace, run: options.run, files: { path: options.path, ...groupFiles(groups) } }, () => classifyPath(options)), io);
+  }
+  if (command === 'baseline') {
+    const at = parseLocated(rest, 'read', ['--run', '--path', '--group-fixture', '--group-config', '--output'], ['--run', '--path', '--output']);
+    const inputs = at === null ? null : classificationInputs(at);
+    if (at === null || inputs === null) return unsupported(args, io);
+    const { workspace, run: from, groups } = inputs;
+    return report(await baseline({ workspace, run: from, groups, path: at.flags.get('--path') ?? '', output: at.flags.get('--output') ?? '' }), io);
   }
   if (command === 'verify-classification') {
     const at = parseLocated(rest, 'read', [...CLASSIFICATION_FLAGS, '--classification'], [...CLASSIFICATION_REQUIRED, '--classification']);

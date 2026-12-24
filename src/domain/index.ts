@@ -40,3 +40,7 @@ export * from './analysis-run.js';
 export * from './result-view.js';
 export * from './report.js';
 export * from './operation-record.js';
+export * from './benchmark-baseline.js';
+export * from './benchmark-scenario.js';
+export * from './label-set.js';
+export * from './evidence-profile.js';

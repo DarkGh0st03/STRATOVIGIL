@@ -1,0 +1,93 @@
+# The baseline of isolated steps
+
+**Status:** implemented (`src/benchmark/baseline.ts`,
+`src/application/benchmark/baseline.ts`, `src/domain/benchmark-baseline.ts`).
+No benchmark result exists: no scenario was run and nothing was scored.
+
+```text
+stratovigil baseline --workspace <dir> --run <ingest-run-id> --path <file> --output <new file>
+            [--group-fixture <dir> --group-config <file>]
+```
+
+The command takes the path file of `classify-path`
+([PATH_COMMAND.md](../m5/PATH_COMMAND.md)) and asks each request on its own, on
+the state of the initial snapshot. The answers are then only counted together.
+Compared with the product on the same file, it shows what composition adds. It
+says nothing about the path, and its outcome is never a result of the product.
+
+## What is the same and what differs
+
+The evidence, the request classifier, the evaluator, its bounds, the verifier
+and the build are those of the product. The baseline differs in three ways:
+
+- a step does not see a change that an earlier step makes;
+- a step does not see what the session that asks carries from an earlier step,
+  such as a source identity or transitive tags;
+- conditions of several steps are not looked at together.
+
+It also does not check that the candidate, the steps and the requests are about
+the same path beyond the act of each step. It reports none of this and repairs
+none of it.
+
+## How a step is asked
+
+1. The request must be the act of its step: the same action and target, by the
+   actor of the transition or by a session of that role. Otherwise the step is
+   `UNKNOWN`.
+2. A principal that is not one current identity of the initial snapshot leaves
+   the step `UNKNOWN`. It is never `REJECTED` for that.
+3. A session does not exist before the step that opens it. The request is asked
+   for the role as the initial snapshot has it, and only the identity of the
+   session is added. The result marks the step and names the digest of the
+   snapshot that was asked.
+4. A call that passes a source identity or session tags needs a permission
+   beside its action. That permission is not modelled, so the step is `UNKNOWN`
+   unless it is denied, as in the product.
+
+## The outcome of the path
+
+| order | when | outcome |
+| --- | --- | --- |
+| 1 | a step is denied | `REJECTED` |
+| 2 | a step is unknown | `UNKNOWN` |
+| 3 | a step depends on its context | `CONDITIONAL` |
+| 4 | every step is granted | `VALIDATED` |
+
+The order of the steps has no influence. Several conditional steps give
+`CONDITIONAL`; the product leaves such a path `UNKNOWN`, because it does not
+establish that the conditions can hold together.
+
+The result has two outcomes. `engineOutcome` counts the claims of the engine,
+and `outcome` counts what the independent verifier obtained again for each
+request. An outcome is compared only with one of the same kind, so that the
+part of the verification is not taken for the part of the composition.
+
+## The result
+
+One new file, `baseline-result/v0.1`, in canonical JSON. The workspace is
+opened for reading only, no file is replaced, and the same inputs and build
+give the same bytes. The file has the digests of the path file, the snapshot,
+the group evidence and each request, the versions and the build, and for each
+step both outcomes and the codes of the reasons. It repeats no value of a
+condition, of the declared context or of a parameter.
+
+The command also runs under the confined profile
+([CONFINED_PROFILE.md](../m6/CONFINED_PROFILE.md)), with the same bytes.
+
+A file that does not follow the contract, or whose requests are not those of
+its steps, is refused with exit code 65, and nothing is written.
+
+## Limits
+
+- A path that does not start with a user is `UNKNOWN` in the product, because
+  its histories start with one. The baseline can answer for it. This difference
+  is a limit of the product, not an effect of composition.
+- A file that names a principal the evidence does not have is refused by
+  `classify-path`; the baseline answers `UNKNOWN`.
+- The product compares what a request declares about the session name, the source
+  identity and the tags with the step. The baseline does not.
+- The request of an IAM operation is `UNKNOWN` in both, because the product does
+  not classify it yet. No difference that comes from a changed policy can be
+  shown before it does.
+- The baseline and the product share the classifier and the verifier. An error in
+  either is in both, and the comparison does not show it.

@@ -2,7 +2,7 @@
 
 Status: for every command of the product: `ingest`, `validate`, `verify`,
 `inspect`, `report`, `explain`, `classify`, `classify-path`,
-`verify-classification` and `access-review`. It is a separate entry point,
+`baseline`, `verify-classification` and `access-review`. It is a separate entry point,
 `node dist/application/confinement/main.js`; the native commands are unchanged
 and stay limited to controlled synthetic input. Verified on Linux with Docker
 Engine 29. **Docker Desktop has not been tried.**
@@ -105,6 +105,9 @@ filled by a script with the compiled product, the production packages that the
 lockfile names, and the licence files. No test, fixture, history or development
 package is in it. The build itself runs no command and has no network.
 Afterwards the files are read back from the image and compared with the context.
+
+The script compiles the product again in the checkout it is started in: it deletes
+`dist` and makes it anew. No test may run in the same checkout meanwhile.
 
 Two builds of the same commit have the same content list and different image ids.
 The package list covers the npm packages. The packages of the base image are

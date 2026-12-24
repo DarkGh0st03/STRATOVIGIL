@@ -372,6 +372,13 @@ describe('a workspace that is given', () => {
     const verified = await confined(['verify', '--workspace', classified.workspace, '--run', String(parse(classified.out)['runId'])]);
     expect(verified.code, JSON.stringify(verified.report)).toBe(0);
     expect(parse(verified.out)['verificationStatus']).toBe('VERIFIED');
+    // The baseline over the same inputs is one new file, the one of a native run.
+    const [mine, theirs] = [scratch.fresh('baseline.json'), scratch.fresh('baseline.json')];
+    const measured = await confined(['baseline', ...args.slice(1), '--output', mine], { publishes: false });
+    expect(measured.code, JSON.stringify(measured.report) + measured.error).toBe(0);
+    expect((measured.records[0]?.['outputs'] as Json)['file']).toBe(sha256Hex(readFileSync(mine)));
+    expect(await runCli(['baseline', ...args.slice(1), '--output', theirs], { out: () => undefined, error: () => undefined })).toBe(0);
+    expect(readFileSync(mine).equals(readFileSync(theirs))).toBe(true);
     // Last, because the native command writes into the workspace it is given.
     const lines: string[] = [];
     expect(await runCli(args, { out: (l) => { lines.push(l); }, error: (l) => { lines.push(l); } })).toBe(0);
@@ -467,6 +474,12 @@ describe('a run that gives no result', () => {
     const other = await confined(verify, { behaviour: async (s) => product({ ...s, argv: [s.argv[0] ?? '', ...INGEST, '--workspace', '/workspace'] }) });
     expect(other.report['message']).toContain('did not publish a manifest of verify');
     nothing(other);
+    const spec = path.join(FIXTURE, 'validation-spec.json');
+    const declared = await confined(['classify-path', '--workspace', ingested.workspace, '--run', ingestRun, '--path', spec], {
+      behaviour: async (s) => product({ ...s, argv: [s.argv[0] ?? '', 'validate', '--base', '/in/workspace', '--into', '/workspace', '--run', ingestRun, '--spec', '/in/path/validation-spec.json'] }),
+    });
+    expect(declared.report['message']).toContain('did not publish a manifest of classify-path');
+    nothing(declared);
   });
 
   it.each(['given', 'written'])('is unusable when a file it was %s is missing', async (which) => {
@@ -687,6 +700,7 @@ describe('arguments', () => {
     ['no new workspace for a classification that is published', [...own, 'classify', '--workspace', 'x', '--run', 'a'.repeat(64), '--request', 'y', '--output', 'run']],
     ['a new workspace for a report', [...own, '--new-workspace', 'w', 'report', '--workspace', 'x', '--run', 'a'.repeat(64), '--format', 'json', '--output', 'z']],
     ['a report without its file', [...own, 'report', '--workspace', 'x', '--run', 'a'.repeat(64), '--format', 'json']],
+    ['a declared path without its file', [...own, '--new-workspace', 'w', 'classify-path', '--workspace', 'x', '--run', 'a'.repeat(64)]],
     ['a base, as in the native form', [...own, '--new-workspace', 'w', 'verify', '--base', 'x', '--run', 'a'.repeat(64)]],
     ['an output form with other characters', [...own, 'access-review', '--fixture', 'x', '--config', 'y', '--output', 'a b']],
   ])('refuses %s', async (_name, args) => {

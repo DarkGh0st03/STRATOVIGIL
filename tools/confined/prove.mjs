@@ -326,9 +326,22 @@ function sameReading(image, scratch, scenario, { workspace, runs }) {
   const base = path.join(scratch, `reading-${scenario}`);
   const request = `${base}-request.json`;
   const account = '111111111111';
-  writeFileSync(request, JSON.stringify({
+  const asks = {
     schema: 'stratovigil.request-spec/v0.1', requestId: 'req-1', principalArn: `arn:aws:iam::${account}:role/t1-caller`, action: 'sts:AssumeRole', resourceArn: `arn:aws:iam::${account}:role/t1-target`, resourceAccountId: account,
     sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [],
+  };
+  writeFileSync(request, JSON.stringify(asks));
+  const declared = `${base}-path.json`;
+  const [from, to] = [asks.principalArn, asks.resourceArn].map((arn) => ({ kind: 'principal', arn }));
+  writeFileSync(declared, JSON.stringify({
+    schema: 'stratovigil.path-spec/v0.1', historyId: 'h-1', start: asks.principalArn,
+    candidate: {
+      candidateId: 'declared-1', initialState: { foothold: from, capabilities: [], abstractState: [] }, goal: { kind: 'action-on-resource', action: asks.action, resource: to },
+      transitions: [{ step: 1, family: 'assume-role', actor: from, target: to, parameters: [] }], controlledParameters: [], assumptions: [],
+      domain: { accountIds: [account], regions: [], services: ['sts'] }, bounds: { maxSteps: 1, maxBranches: 1, maxEvaluations: 8 },
+    },
+    steps: [{ kind: 'assume-role', stepId: 's1', roleArn: asks.resourceArn, sessionName: 'session-s1', sourceIdentity: null, sessionTags: [], transitiveTagKeys: [], sessionPolicy: false }],
+    requests: [{ stepId: 's1', spec: asks, domains: [] }],
   }));
   /** @param {string[]} name */
   const main = (...name) => path.join(root, 'dist', 'application', ...name, 'main.js');
@@ -351,6 +364,10 @@ function sameReading(image, scratch, scenario, { workspace, runs }) {
       const file = `${base}-${form}.${format}`;
       return run(form, ['report', ...viewed, '--format', format, '--output', file]) + readFileSync(file, 'utf8');
     }])),
+    ['baseline', (form) => {
+      const file = `${base}-${form}-baseline.json`;
+      return run(form, ['baseline', '--workspace', workspace, '--run', runs.ingest, '--path', declared, '--output', file]) + readFileSync(file, 'utf8');
+    }],
     ['explain', (form) => run(form, ['explain', ...viewed])],
     ['classify', (form) => run(form, ['classify', ...asked, '--output', 'claim'])],
     ['verify-classification', (form) => run(form, ['verify-classification', ...asked, '--classification', claim])],
