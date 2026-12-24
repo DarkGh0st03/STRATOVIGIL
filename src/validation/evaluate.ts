@@ -110,7 +110,7 @@ export function uncertainPrincipals(resolution: PolicyResolution, snapshot: Snap
 export type PreparedRequest =
   | { readonly kind: 'rejected'; readonly issues: readonly string[] }
   | { readonly kind: 'concluded'; readonly resolved: ResolvedRequest; readonly conclusion: RequestConclusion }
-  | { readonly kind: 'ready'; readonly spec: RequestSpec; readonly resolved: ResolvedRequest; readonly documents: ReadonlyMap<string, unknown> };
+  | { readonly kind: 'ready'; readonly spec: RequestSpec; readonly resolution: PolicyResolution; readonly resolved: ResolvedRequest; readonly documents: ReadonlyMap<string, unknown> };
 
 /** Everything before the evaluator call: specification, policies, documents and context. */
 export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluator'>): Promise<PreparedRequest> {
@@ -139,7 +139,7 @@ export async function prepareRequest(input: Omit<EvaluateRequestInput, 'evaluato
   if (resolved.inputErrors.length > 0 || resolved.facts === null || resolved.registry.entryId === null) {
     return { kind: 'concluded', resolved, conclusion: concludeRequest({ resolved, run: null, documents }) };
   }
-  return { kind: 'ready', spec, resolved, documents };
+  return { kind: 'ready', spec, resolution, resolved, documents };
 }
 
 export async function evaluateRequest(input: EvaluateRequestInput): Promise<EvaluationOutcome> {

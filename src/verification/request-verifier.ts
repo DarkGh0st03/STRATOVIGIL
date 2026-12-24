@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.9.0';
+export const REQUEST_VERIFIER_VERSION = '0.10.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.2.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.4.0', resolver: '0.6.0', contextBuilder: '0.3.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -182,6 +182,36 @@ const NOTHING_UNDECLARED_LISTED = listing(NOTHING_UNDECLARED, 'session tags, sou
 
 const single = (classification: PossibleStates['classification'], value: string | null): PossibleStates => ({ valued: 'single', classification, absent: value === null, empty: false, values: value === null ? [] : [value] });
 
+const observedId = (a: Actors): string | null => (/^[A-Z0-9]+$/u.test(a.caller.uniqueId) ? a.caller.uniqueId : null);
+const sessionNameOf = (spec: RequestSpec): string => spec.principalArn.split('/').at(-1) ?? '';
+
+/** What is present only in a request that goes through a VPC endpoint; every request of the fragment does not. */
+const THROUGH_ENDPOINT = /^aws:(?:sourcevpc(?:e|arn)?|vpcsourceip|vpce(?:account|orgid|orgpaths))$/u;
+
+/**
+ * Whether a key that the evidence leaves open can be as it is said to be:
+ * absent or without values when `none`, and with each of the values. The
+ * evidence can fix a part of a value, or only that there is one.
+ */
+function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
+  if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  if (key === 'aws:sourceip') return !none;
+  if (key === 'aws:tokenissuetime') return a.user || !none;
+  if (key === 'aws:userid') {
+    if (none) return false;
+    if (a.user) return values.every((v) => !v.includes(':'));
+    const id = observedId(a);
+    const before = id === null ? /^[^:]+:/u : new RegExp(`^${id}:`, 'u');
+    return values.every((v) => before.test(v) && (a.session ? v.replace(before, '') === sessionNameOf(spec) : /^[^:]+$/u.test(v.replace(before, ''))));
+  }
+  if (key === 'aws:principalorgpaths' || key === 'aws:resourceorgpaths') {
+    const m = membership(ev, key === 'aws:resourceorgpaths' ? spec.resourceAccountId : accountOf(a.callerArn));
+    if (m.role === 'unknown') return true;
+    return !none && values.every((v) => (m.organizationId === null ? v.startsWith('o-') : v.split('/')[0] === m.organizationId && v.includes('/')));
+  }
+  return true;
+}
+
 /** What the evidence says of a key: its one state, null when it says nothing, or a reason when it should and does not. */
 function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): PossibleStates | null | string {
   const org = (accountId: string): PossibleStates | string => {
@@ -197,9 +227,23 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
     case 'aws:principalarn':
       return single('D', a.callerArn);
     case 'aws:principaltype':
-      return a.session ? single('D', 'AssumedRole') : a.user ? single('D', 'User') : null;
+      return single('D', a.user ? 'User' : 'AssumedRole');
     case 'aws:username':
-      return a.user ? single('D', a.callerArn.slice(a.callerArn.lastIndexOf('/') + 1)) : null;
+      return a.user ? single('D', a.callerArn.slice(a.callerArn.lastIndexOf('/') + 1)) : single('D', null);
+    case 'aws:userid': {
+      const id = observedId(a);
+      if (id === null || (!a.user && !a.session)) return null;
+      return single('D', a.user ? id : `${id}:${sessionNameOf(spec)}`);
+    }
+    // No service principal and no root user is in the fragment.
+    case 'aws:assumedroot':
+    case 'aws:principalservicename':
+    case 'aws:principalservicenameslist':
+      return single('D', null);
+    case 'aws:principalorgpaths':
+      return membership(ev, accountOf(a.callerArn)).role === 'standalone' ? single('D', null) : null;
+    case 'aws:resourceorgpaths':
+      return membership(ev, spec.resourceAccountId).role === 'standalone' ? single('D', null) : null;
     case 'aws:resourceaccount':
       return single('D', spec.resourceAccountId);
     case 'aws:principalorgid':
@@ -251,6 +295,8 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: A
         value.state === 'known-absent' ? single('D', null) : typeof value.value === 'string' ? single('D', value.value) : { valued: 'multi', classification: 'D', absent: false, empty: value.value.length === 0, values: [...new Set(value.value)] };
       if (known !== null) {
         if (JSON.stringify(known) !== JSON.stringify(declared)) return no(`the declaration of ${d.key} contradicts the evidence`);
+      } else if (d.justification.kind !== 'environment' && !possible(key, declared.absent || declared.empty, declared.values === 'any' ? [] : declared.values, a, spec, ev)) {
+        return no(`the declaration of ${d.key} contradicts the request`);
       } else if (d.justification.kind === 'declared-assumption') {
         one = declared;
         used = d.justification.assumptionId;
@@ -271,6 +317,8 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: A
       all.set(key, one);
       fixed.add(key);
     } else if (domain !== undefined) {
+      // More states than can occur are harmless; none that can is not.
+      if (!((domain.absent || domain.empty) && possible(key, true, [], a, spec, ev)) && !domain.values.some((v) => possible(key, false, [v], a, spec, ev))) return no(`the domain of ${domain.key} contradicts the request`);
       assumptions.add(listing(domain.assumptionId, `values of context key ${domain.key}`));
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {

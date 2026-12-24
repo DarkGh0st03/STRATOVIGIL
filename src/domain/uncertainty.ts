@@ -75,6 +75,7 @@ export const UNCERTAINTY_CODES: Readonly<Record<string, UncertaintyClass>> = Obj
   'context-inconsistent-with-key-applicability': 'contradictory-observations',
   'context-declared-twice': 'contradictory-observations',
   'domain-for-determined-key': 'contradictory-observations',
+  'domain-against-evidence': 'contradictory-observations',
   'document-mismatch': 'contradictory-observations',
   'partition-mismatch': 'contradictory-observations',
   'session-name-mismatch': 'contradictory-observations',

@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.4.0, verifier
-0.5.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.4.0, context
+builder 0.3.0, verifier 0.10.0.
 
 ## What it answers
 
@@ -31,6 +31,30 @@ that would obtain access.
 A declared domain is an assumption with an identifier. A domain for a key that
 is already determined is refused, and so is a declaration that contradicts the
 evidence.
+
+The evidence does not always give the value of a key, but can still exclude
+some. A declared value has to be one the request can have, and a domain has to
+hold at least one state the request can be in. If not, the request is
+`unknown`, with `context-inconsistent-with-evidence` or
+`domain-against-evidence`.
+
+| Key | What a request can have, from context builder 0.3.0 |
+| --- | --- |
+| `aws:userid` | the unique id of the user; for a role, its unique id and the name of the session. One state when both are known. A role without a named session leaves the name open, and evidence without the unique id leaves the id open; the key is never absent |
+| `aws:username` | the name of the user; absent for a role |
+| `aws:PrincipalType` | `User` or `AssumedRole` |
+| `aws:PrincipalServiceName`, `aws:PrincipalServiceNamesList`, `aws:AssumedRoot` | absent: the caller is a user or a role |
+| `aws:TokenIssueTime` | present for a role; in a supplied history, absent for the user that begins with long-term credentials |
+| `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
+| `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint |
+| `aws:SourceIp` | present when the request is declared to use no VPC endpoint |
+
+The source is the AWS page on
+[global condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
+Any other key is taken as declared: `aws:SourceArn` or
+`aws:MultiFactorAuthPresent`, for example, is an assumption that nothing here
+compares with the evidence. An environmental variable makes no claim about its
+value, so nothing is compared for it.
 
 ## From regions to a decision
 

@@ -433,10 +433,10 @@ describe('the fragment of the verifier', () => {
 
 describe('concrete requests agree with the outcome', () => {
   // Every state of three small keys, written out; values the conditions name, near misses and absence.
-  const universe = { 'aws:SourceIp': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:MultiFactorAuthPresent': [null, 'true', 'false'] } as const;
+  const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:MultiFactorAuthPresent': [null, 'true', 'false'] } as const;
   type Key = keyof typeof universe;
   const condition = fc.oneof(
-    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:SourceIp'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
+    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:PrincipalTag/address'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals', 'StringLike', 'StringNotLike', 'StringEqualsIfExists'), fc.constant<Key>('aws:PrincipalTag/team'), fc.constantFrom('blue', 'blue*', 'r?d', '*')),
     fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:MultiFactorAuthPresent'), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constant('Null'), fc.constantFrom(...(Object.keys(universe) as Key[])), fc.constantFrom('true', 'false')),
@@ -452,8 +452,8 @@ describe('concrete requests agree with the outcome', () => {
   const always = (effect: 'Allow' | 'Deny'): Example => [[{ effect, conditions: [], other: false }], null];
   // Allowed for an IPv4 address outside 0.0.0.0/1 and for nothing else.
   const upperHalf: Example = [
-    [{ effect: 'Deny', conditions: [['IpAddress', 'aws:SourceIp', '::/0']], other: false }, { effect: 'Allow', conditions: [], other: false }],
-    { effect: 'Deny', conditions: [['IpAddressIfExists', 'aws:SourceIp', '0.0.0.0/1']], other: false },
+    [{ effect: 'Deny', conditions: [['IpAddress', 'aws:PrincipalTag/address', '::/0']], other: false }, { effect: 'Allow', conditions: [], other: false }],
+    { effect: 'Deny', conditions: [['IpAddressIfExists', 'aws:PrincipalTag/address', '0.0.0.0/1']], other: false },
   ];
   const EXAMPLES: Example[] = [always('Allow'), always('Deny'), upperHalf];
 

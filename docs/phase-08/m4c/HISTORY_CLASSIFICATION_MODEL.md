@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.3.0,
-verifier 0.3.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.4.0,
+verifier 0.4.0.
 
 ## What it answers
 
@@ -55,7 +55,8 @@ a session with the same role and name.
 The request must be the act of the step: the caller of that position, the
 action of the step, and its target. What it declares about the session policy,
 the source identity, the session name and the tag keys must agree with the
-history. If it does not, the position is unknown and names the difference. So does a
+history. The user that begins has long-term credentials, so no issue time of a
+token (`aws:TokenIssueTime`) can be declared for its request. If it does not, the position is unknown and names the difference. So does a
 declared value of a tag against the tags of the step, and a domain for a key
 that the history already fixes.
 

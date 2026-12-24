@@ -40,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.3.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.3.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.4.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.4.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -103,7 +103,9 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
     const fixes = new Map<string, string | null | ReadonlySet<string>>();
-    if (opened !== null) fixes.set('aws:sourceidentity', opened.sourceIdentity);
+    // Long-term credentials were issued at no time.
+    if (opened === null) fixes.set('aws:tokenissuetime', null);
+    else fixes.set('aws:sourceidentity', opened.sourceIdentity);
     const common = { stepId: done.stepId, caller, overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
     if (done.kind === 'operation') {
       const step = OperationStep.safeParse(h.steps[i]);

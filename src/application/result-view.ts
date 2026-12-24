@@ -227,6 +227,7 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'key-not-split',
   'deny-not-robust',
   'domain-for-determined-key',
+  'domain-against-evidence',
   'history-not-established',
   'material-unknown-key',
   'ignored-context-key',

@@ -20,7 +20,10 @@
  * - network keys (FR41) come only from declarations;
  * - a declaration that contradicts evidence is not used: the key becomes U
  *   and the inconsistency is a blocker (for example an `aws:PrincipalOrgID`
- *   other than the evidenced organisation of the principal).
+ *   other than the evidenced organisation of the principal);
+ * - evidence that does not give the value of a key may still bound it (an
+ *   `aws:userid` of a role always holds a session name): a declaration outside
+ *   those bounds is treated in the same way (`contradiction`).
  *
  * No environmental domain is explored and no partition is built (M4).
  */
@@ -29,7 +32,7 @@ import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.2.0';
+export const CONTEXT_BUILDER_VERSION = '0.3.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -97,6 +100,8 @@ function orgKey(key: string, account: AccountFacts | null): Derived {
   return { key, value: { state: 'present', value: account.organizationId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'organisation id of the evidenced membership' } };
 }
 
+const absentFor = (key: string, refs: string[], rule: string): Derived => ({ key, value: { state: 'known-absent' }, classification: 'D', justification: { kind: 'known-absent', refs, rule } });
+
 /** Keys the evidence determines for this request. */
 function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   const out = new Map<string, Derived>();
@@ -121,10 +126,81 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   } else if (p.kind === 'role-session') {
     put({ key: 'aws:PrincipalType', value: { state: 'present', value: 'AssumedRole' }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'role session principal' } });
   }
+  if (p.kind !== 'iam-user') put(absentFor('aws:username', principalRefs, 'only an IAM user has a user name (IAM-KEYS)'));
+  if (p.kind === 'iam-role') put({ key: 'aws:PrincipalType', value: { state: 'present', value: 'AssumedRole' }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'a role acts only in a session' } });
+  // The unique id of a user, or that of the role with the name of the session.
+  const sessionName = p.kind === 'role-session' ? p.arn.slice(p.arn.lastIndexOf('/') + 1) : null;
+  const uniqueId = resolution.principalUniqueId;
+  if (uniqueId !== null && p.kind !== 'iam-role') {
+    put({ key: 'aws:userid', value: { state: 'present', value: sessionName === null ? uniqueId : `${uniqueId}:${sessionName}` }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'unique id of the evidenced principal' } });
+  }
+  for (const key of ['aws:PrincipalServiceName', 'aws:PrincipalServiceNamesList']) put(absentFor(key, principalRefs, 'only an AWS service principal has a service name (IAM-KEYS)'));
+  put(absentFor('aws:AssumedRoot', principalRefs, 'only credentials of sts:AssumeRoot carry it (IAM-KEYS)'));
   put(orgKey('aws:PrincipalOrgID', resolution.principalAccount));
   put({ key: 'aws:ResourceAccount', value: { state: 'present', value: facts.resource.accountId }, classification: 'D', justification: { kind: 'evidence', refs: evidenceRefs(resolution.resourceAccount?.evidence ?? [], `request:resource:${facts.resource.arn}`), rule: 'account of the resource' } });
   put(orgKey('aws:ResourceOrgID', resolution.resourceAccount));
+  for (const [key, account] of [['aws:PrincipalOrgPaths', resolution.principalAccount], ['aws:ResourceOrgPaths', resolution.resourceAccount]] as const) {
+    if (account?.role === 'standalone') put(orgKey(key, account));
+  }
   return out;
+}
+
+/** What the evidence says of a key whose value it does not give. */
+interface Bounds {
+  /** Whether the key may be missing from the request, or hold no value. */
+  readonly absent: boolean;
+  readonly fits: (value: string) => boolean;
+  readonly rule: string;
+}
+
+const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths']);
+
+function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec): Bounds | null {
+  const p = resolution.facts?.principal;
+  if (p === undefined) return null;
+  const direct = spec.network.state === 'not-via-vpc-endpoint';
+  switch (key) {
+    case 'aws:userid': {
+      const id = resolution.principalUniqueId;
+      if (p.kind === 'iam-user') return { absent: false, fits: (v) => (id === null ? !v.includes(':') : v === id), rule: 'aws:userid of an IAM user is its unique id' };
+      const name = p.kind === 'role-session' ? p.arn.slice(p.arn.lastIndexOf('/') + 1) : null;
+      return {
+        absent: false,
+        fits: (v) => {
+          const [role, session, ...more] = v.split(':');
+          return more.length === 0 && session !== undefined && session !== '' && role !== '' && (id === null || role === id) && (name === null || session === name);
+        },
+        rule: 'aws:userid of a role is its unique id and the name of the session',
+      };
+    }
+    case 'aws:tokenissuetime':
+      return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, rule: 'a role acts with temporary credentials, which have an issue time' };
+    case 'aws:principalorgpaths':
+    case 'aws:resourceorgpaths': {
+      const account = key === 'aws:principalorgpaths' ? resolution.principalAccount : resolution.resourceAccount;
+      if (account === null || account.role === 'unknown') return null;
+      if (account.role === 'standalone') return { absent: true, fits: () => false, rule: 'the account is not a member of an organisation' };
+      const root = account.organizationId === null ? 'o-' : `${account.organizationId}/`;
+      return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
+    }
+    case 'aws:sourceip':
+      return direct ? { absent: false, fits: () => true, rule: 'a request that uses no VPC endpoint has a source address' } : null;
+    default:
+      return direct && VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' } : null;
+  }
+}
+
+/**
+ * Why a key cannot be in this request as it is said to be, or null. A
+ * declaration gives one state, which has to be possible. A domain gives
+ * several, and may give more than can occur, but one of them has to be
+ * possible: `none` is the key being absent or without values.
+ */
+export function contradiction(key: string, said: { readonly by: 'declaration' | 'domain'; readonly none: boolean; readonly values: readonly string[] }, resolution: PolicyResolution, spec: RequestSpec): string | null {
+  const bounds = boundsOf(key.toLowerCase(), resolution, spec);
+  if (bounds === null || (said.none && bounds.absent)) return null;
+  const possible = said.by === 'domain' ? said.values.some((v) => bounds.fits(v)) : !said.none && said.values.every((v) => bounds.fits(v));
+  return possible ? null : bounds.rule;
 }
 
 function sameValue(a: DeclaredContextEntry['value'], b: ContextEntry['value']): boolean {
@@ -204,6 +280,15 @@ export function buildRequestContext(input: ContextInput): BuiltContext {
       } else {
         entries.set(lower, { ...evidenced, key: declaration.key });
       }
+      continue;
+    }
+    const { value } = declaration;
+    const values = value.state === 'present' ? [value.value].flat() : [];
+    // An environmental variable is no claim about its value.
+    const against = declaration.justification.kind === 'environment' ? null : contradiction(lower, { by: 'declaration', none: values.length === 0, values }, input.resolution, input.spec);
+    if (against !== null) {
+      blockers.push({ code: 'context-inconsistent-with-evidence', message: `declared ${declaration.key} contradicts the request: ${against}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: input.resolution.principalEvidence.slice(0, 64) });
+      entries.set(lower, unknownEntry(declaration.key, `declaration contradicts the request: ${against}`));
       continue;
     }
     entries.set(lower, fromDeclaration(declaration, scope, blockers));

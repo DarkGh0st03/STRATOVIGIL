@@ -32,6 +32,11 @@ neither is made from the other, and a difference between them leaves the path
 `UNKNOWN`. After a role is assumed, the request of the next step names the
 session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`.
 
+What the requests declare of their context is compared with the evidence and
+with the step, not between steps: a second factor declared absent at one step
+and present at the next is accepted. Each declaration is listed as an
+assumption of its own step.
+
 A principal is named by ARN and has to be one current identity of the
 evidence. An ARN of a deleted principal, or of none, is refused.
 

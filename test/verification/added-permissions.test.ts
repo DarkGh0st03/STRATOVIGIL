@@ -234,22 +234,22 @@ describe('a key that holds a list, tested as if it held one value', () => {
   });
 
   it('also where the key is declared, with one value or a list, or has a domain of single values', async () => {
-    const inline = { a: doc(allow(), deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' } })) };
-    for (const value of ['o-1/b/', ['o-1/b/'], null]) {
-      const c = { ...declares(assumed('aws:PrincipalOrgPaths', value)), inline };
+    const inline = { a: doc(allow(), deny({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' } })) };
+    for (const value of ['glue.amazonaws.com', ['glue.amazonaws.com'], null]) {
+      const c = { ...declares(assumed('aws:CalledVia', value)), inline };
       expect([value, await brief(c)]).toEqual([value, ['unknown', 'VERIFIED', 'UNKNOWN']]);
       expect(await concrete(c)).toEqual(['UNKNOWN', expect.arrayContaining(['set-operator-missing'])]);
     }
-    const domain: DeclaredKeyDomain = { key: 'aws:PrincipalOrgPaths', valued: 'single', absent: true, empty: false, values: ['o-1/b/'], assumptionId: 'paths' };
+    const domain: DeclaredKeyDomain = { key: 'aws:CalledVia', valued: 'single', absent: true, empty: false, values: ['glue.amazonaws.com'], assumptionId: 'paths' };
     expect(await brief({ inline, domains: [domain] })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
   });
 
   it('a Deny with such a condition decides nothing, and one without it still does', async () => {
-    const loose = deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' } });
-    const c = declares(assumed('aws:PrincipalOrgPaths', 'o-1/a/'));
+    const loose = deny({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' } });
+    const c = declares(assumed('aws:CalledVia', 'athena.amazonaws.com'));
     // The pinned evaluator does not apply such a Deny. An evaluator that did would change nothing.
     expect(await concrete({ ...c, inline: { a: doc(allow(), loose) } })).toEqual(['UNKNOWN', ['set-operator-missing']]);
-    const applies: Evaluator = { evaluate: (call) => evaluator.evaluate(JSON.parse(JSON.stringify(call).replaceAll(JSON.stringify({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' } }), '{}')) as typeof call), dispose: async () => {} };
+    const applies: Evaluator = { evaluate: (call) => evaluator.evaluate(JSON.parse(JSON.stringify(call).replaceAll(JSON.stringify({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' } }), '{}')) as typeof call), dispose: async () => {} };
     expect(await concrete({ ...c, inline: { a: doc(allow(), loose) } }, applies)).toEqual(['UNKNOWN', ['deny-not-robust']]);
     expect(await concrete({ ...c, inline: { a: doc(allow(), loose, deny()) } }, applies)).toEqual(['DENY', []]);
     expect(await brief({ ...c, inline: { a: doc(allow(), loose) } })).toEqual(['unknown', 'VERIFIED', 'UNKNOWN']);
@@ -258,8 +258,8 @@ describe('a key that holds a list, tested as if it held one value', () => {
   });
 
   it('a claim that hides such a condition is refused, for a declared key too', async () => {
-    const loose = deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' } });
-    for (const c of [{}, declares(assumed('aws:PrincipalOrgPaths', 'o-1/a/'))]) {
+    const loose = deny({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' } });
+    for (const c of [{}, declares(assumed('aws:CalledVia', 'athena.amazonaws.com'))]) {
       const at = { ...c, inline: { a: doc(allow(), loose, deny()) } };
       expect((await forged(at, () => undefined)).brief).toEqual(['VERIFIED', 'REJECTED']);
       expect((await forged(at, (claim) => { claim.reasons = []; })).brief).toEqual(['FAILED', 'UNKNOWN', 'reasons']);
@@ -282,9 +282,9 @@ describe('a key that holds a list, tested as if it held one value', () => {
   });
 
   it('set operators and the presence test are read as before', async () => {
-    const sets = { a: doc(allow(), deny({ 'ForAnyValue:StringEquals': { 'aws:PrincipalOrgPaths': 'o-1/a/' } })) };
-    expect(await brief({ ...declares(assumed('aws:PrincipalOrgPaths', ['o-1/b/'])), inline: sets })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
-    expect(await brief({ ...declares(assumed('aws:PrincipalOrgPaths', ['o-1/b/', 'o-1/a/'])), inline: sets })).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+    const sets = { a: doc(allow(), deny({ 'ForAnyValue:StringEquals': { 'aws:CalledVia': 'athena.amazonaws.com' } })) };
+    expect(await brief({ ...declares(assumed('aws:CalledVia', ['glue.amazonaws.com'])), inline: sets })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+    expect(await brief({ ...declares(assumed('aws:CalledVia', ['glue.amazonaws.com', 'athena.amazonaws.com'])), inline: sets })).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
     expect(await brief({ inline: { a: doc(allow(), deny({ Null: { 'aws:CalledVia': 'false' } })) }, spec: { declaredContext: [assumed('aws:CalledVia', null)] } })).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
   });
 

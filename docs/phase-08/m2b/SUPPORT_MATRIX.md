@@ -64,7 +64,7 @@ the normative vectors in `test/normative/vectors/`.
 | Attacker choice (non-network key) | concrete (A) |
 | Attacker choice of a network key, environment | V: not concrete, fallback (CTX2-03) |
 | Undeclared, or "present with unknown value" | U: not concrete, fallback (UNK-01..07, UNK-09) |
-| Declaration contradicting evidence, declared twice | blocker, fallback (EV2-06, RCP-01, RCP-03) |
+| Declaration contradicting evidence (from context builder 0.3.0 also `aws:userid`, `aws:username` and what a request without VPC endpoint cannot have), declared twice | blocker, fallback (EV2-06, RCP-01, RCP-03) |
 | Key of another service referenced by a policy | known absent by the IAM-KEYS proof (CTX2-01, KEY-01) |
 | Key ignored by the evaluator without a proof | fallback (CTX2-02, P7) |
 

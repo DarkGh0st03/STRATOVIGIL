@@ -44,7 +44,7 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.3.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.4.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -100,7 +100,8 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
   }
   // The history says what these keys hold: a domain could only leave the true value out.
-  const determined = [...(caller.session === null ? [] : ['aws:sourceidentity']), ...(step.kind === 'assume-role' ? ['sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  if (caller.session === null && (declared(spec, 'aws:tokenissuetime') ?? null) !== null) return 'an issue time is declared for long-term credentials';
+  const determined = [caller.session === null ? 'aws:tokenissuetime' : 'aws:sourceidentity', ...(step.kind === 'assume-role' ? ['sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
   // Malformed domains are refused where the request is classified.
   const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find((d) => determined.includes(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/')));
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;

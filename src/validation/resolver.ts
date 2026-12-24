@@ -97,6 +97,8 @@ export interface PolicyResolution {
   readonly resourceAccount: AccountFacts | null;
   /** Identity of the requesting user or role (for a session: its role), when current. */
   readonly principalIdentity: string | null;
+  /** The unique id IAM gave that identity, when observed. */
+  readonly principalUniqueId: string | null;
   readonly principalEvidence: readonly string[];
   /** The AWS managed RCP recognised per level (P4), for the record; never passed to the evaluator. */
   readonly awsManagedRcps: readonly { readonly level: string; readonly policyId: string }[];
@@ -356,6 +358,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     principalAccount: null,
     resourceAccount: null,
     principalIdentity: null,
+    principalUniqueId: null,
     principalEvidence: [],
     awsManagedRcps: [],
     orgLevels: { scp: [], rcp: [] },
@@ -403,6 +406,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   // Principal identity: user or role, or a session and its role.
   let roleArn: string | null = null;
   let principalIdentity: string | null = null;
+  let principalUniqueId: string | null = null;
   let principalEvidence: readonly string[] = [];
   let serviceLinked = false;
   if (principal.kind === 'role-session') {
@@ -437,6 +441,8 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     const identity = ix.current('principal', identityArn);
     if (identity.id === null) blockers.push(blocker('principal-not-current', identity.reason, [identityArn]));
     principalIdentity = identity.id;
+    const uniqueId = snapshot.identities.find((i) => i.identityId === identity.id)?.uniqueId;
+    principalUniqueId = uniqueId === undefined || uniqueId === 'unknown' || uniqueId === 'not-applicable' ? null : uniqueId;
     principalEvidence = identity.evidence;
   }
 
@@ -459,7 +465,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   }
   if (entry === null) {
     blockers.push(blocker('no-registry-entry', `no policy-source registry entry for ${spec.action} on a ${resourceType || 'untyped'} resource (registry ${REGISTRY_VERSION})`));
-    return { ...empty(), facts, principalAccount, resourceAccount, principalIdentity, principalEvidence };
+    return { ...empty(), facts, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence };
   }
 
   // Policy classes ---------------------------------------------------------
@@ -485,7 +491,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     const limit = policyClass === 'scp' || policyClass === 'rcp' ? EVALUATION_LIMITS.maxPoliciesPerLevel * EVALUATION_LIMITS.maxOrgLevels : EVALUATION_LIMITS.maxPoliciesPerClass;
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
-  return { facts, registryEntry: entry, policies, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalEvidence, awsManagedRcps, orgLevels };
+  return { facts, registryEntry: entry, policies, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, awsManagedRcps, orgLevels };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {

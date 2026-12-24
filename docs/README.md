@@ -185,7 +185,7 @@ development history are not public evidence (see [PROVENANCE.md](PROVENANCE.md))
 - [HARNESS_VALIDITY.md](phase-08/m7a/HARNESS_VALIDITY.md): when a replay run of
   the unmodified Prowler App may be used, and what a valid run does not show.
 
-## Confined profile (M6, first part)
+## Confined profile (M6)
 
 - [CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md): how a command runs in
   a container without network, credentials or a writable input directory, what

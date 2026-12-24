@@ -128,11 +128,13 @@ describe('a conditional statement', () => {
 });
 
 describe('the dependence, against concrete requests', () => {
-  const universe = { [IP]: [null, '10.1.2.3', '192.0.2.7'], [MFA]: [null, 'true', 'false'], [TEAM]: [null, 'blue', 'red'] } as const;
+  // A request without a VPC endpoint always has a source address; this one may be absent.
+  const ADDRESS = 'aws:PrincipalTag/address';
+  const universe = { [ADDRESS]: [null, '10.1.2.3', '192.0.2.7'], [MFA]: [null, 'true', 'false'], [TEAM]: [null, 'blue', 'red'] } as const;
   type Key = keyof typeof universe;
   const KEYS = Object.keys(universe) as Key[];
   const condition = fc.oneof(
-    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddress', 'IpAddressIfExists'), fc.constant<Key>(IP), fc.constant('10.0.0.0/8')),
+    fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddress', 'IpAddressIfExists'), fc.constant<Key>(ADDRESS), fc.constant('10.0.0.0/8')),
     fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>(MFA), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals'), fc.constant<Key>(TEAM), fc.constantFrom('blue', 'red')),
   );
@@ -148,7 +150,7 @@ describe('the dependence, against concrete requests', () => {
     let unread = 0;
     let all = 0;
     await fc.assert(
-      fc.asyncProperty(policies, fc.constantFrom<readonly Key[]>(KEYS, [IP], [MFA, TEAM]), async (statements, declared) => {
+      fc.asyncProperty(policies, fc.constantFrom<readonly Key[]>(KEYS, [ADDRESS], [MFA, TEAM]), async (statements, declared) => {
         const { input, exposed } = await run({ inline: { a: doc(...statements.map(written)) }, spec: { declaredContext: declared.map((k) => environment(k)) } });
         const used = KEYS.filter((k) => statements.some((s) => s.condition?.[1] === k));
         let states: Partial<Record<Key, string | null>>[] = [{}];

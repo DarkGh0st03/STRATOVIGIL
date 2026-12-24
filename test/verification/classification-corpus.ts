@@ -29,7 +29,7 @@ export const REQUEST_BASES = {
   denied: { inline: { a: doc(allow(undefined, { Resource: CALLER })) } },
   refused: { inline: { a: doc(allow({ StringEqualsIgnoreCase: { [team]: 'x' } }), allow({ StringEquals: { 'aws:PrincipalTag/n': '1' }, NumericEquals: { 'aws:PrincipalTag/n': '1' } }), deny()) } },
   tagged: { spec: { declaredContext: [assumed('aws:TagKeys', ['team'])] } },
-  loose: { inline: { a: doc(allow(), deny({ StringEquals: { 'aws:PrincipalOrgPaths': 'o-1/a/' }, StringLike: { 'aws:PrincipalOrgPaths': 'o-1/b*' } })) } },
+  loose: { inline: { a: doc(allow(), deny({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' }, StringLike: { 'aws:CalledVia': 'glue*' } })) } },
   excluded: { trust: doc(trusts(), { Effect: 'Deny', NotPrincipal: { AWS: CALLER }, Action: 'sts:AssumeRole' }) },
   depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
   taggable: { domains: [{ key: 'aws:TagKeys', valued: 'multi', absent: true, empty: false, values: ['team'], assumptionId: 'tags' }] },

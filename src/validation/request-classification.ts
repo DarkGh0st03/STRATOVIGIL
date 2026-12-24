@@ -63,7 +63,7 @@ import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssu
 import { extractAtoms, normalizeKey } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
-import { CONTEXT_BUILDER_VERSION } from './context.js';
+import { CONTEXT_BUILDER_VERSION, contradiction } from './context.js';
 import { prepareRequest } from './evaluate.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
@@ -257,6 +257,11 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
       continue;
     }
     if (domain !== undefined && entry?.value.state !== 'present-unknown-value') {
+      const against = contradiction(key, { by: 'domain', none: domain.absent || domain.empty, values: domain.values }, prepared.resolution, prepared.spec);
+      if (against !== null) {
+        reasons.add('domain-against-evidence', 'context', domain.key, against);
+        return finish('unknown');
+      }
       states.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
       parts.assumptions.push({ assumptionId: domain.assumptionId, subject: `values of context key ${domain.key}` });
       declared.delete(key);

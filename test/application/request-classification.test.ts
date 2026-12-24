@@ -219,9 +219,9 @@ describe('what cannot be established is UNKNOWN, with a reason', () => {
 
 describe('multivalued keys', () => {
   it('are split over sets, also when the set is empty', async () => {
-    const e = await run({ inline: { a: doc(allow({ 'ForAllValues:StringEquals': { 'aws:PrincipalOrgPaths': ['o-1/a/'] } }), allow({ 'ForAnyValue:StringNotEquals': { 'aws:PrincipalOrgPaths': ['o-1/a/'] } })) } });
+    const e = await run({ inline: { a: doc(allow({ 'ForAllValues:StringEquals': { 'aws:CalledVia': ['athena.amazonaws.com'] } }), allow({ 'ForAnyValue:StringNotEquals': { 'aws:CalledVia': ['athena.amazonaws.com'] } })) } });
     expect(brief(e)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
-    expect(e.classification.keys.map((k) => [k.key, k.classification])).toEqual([['aws:principalorgpaths', 'U']]);
+    expect(e.classification.keys.map((k) => [k.key, k.classification])).toEqual([['aws:calledvia', 'U']]);
   });
 
   it('a known set is one state', async () => {
