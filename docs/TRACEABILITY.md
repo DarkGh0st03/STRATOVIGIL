@@ -115,6 +115,8 @@ separate commit after it.
 | `evidence/a870cb9bca7f6e88ba1cefae43d15e8e9848a397/` | final source commit of the score in the confined profile, of the proof over the whole history of the ledger, and of a handed-on source identity in the baseline | evidence of that change; the runs on a real engine are outside it |
 | `evidence/72b882b0f2b1344edf9d90fc6e6f70645e06007d/` | final source commit of the notices about a declared source identity in a scenario | evidence of that change |
 | `evidence/c6d6d2566d6387d12f413d35e5369302c37b5272/` | final source commit of the refusal of a request that says one thing in two ways | evidence of that change |
+| `evidence/ec87c1e42e642b98f315d5f782f8b9a12a5f7ab0/` | final source commit of the refusal of a key that needs another one where the other is not true | evidence of that change |
+| `evidence/aa700b1c97c68fb1cd3db874849f35af2d7e5562/` | final source commit of the imported internet exposure, of the tests that the product stands alone, and of the pages on architecture and threats | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

@@ -99,6 +99,15 @@ describe('the requests of one session', () => {
     await accepted(at({ s2: [assumed('aws:MultiFactorAuthPresent', 'false')], s3: [assumed('aws:MultiFactorAuthPresent', null)] }));
   });
 
+  it('are not those of the credentials of a user, who can use a second factor for a role alone', async () => {
+    const mfa = (value: string | null) => ({ declaredContext: [assumed('aws:MultiFactorAuthPresent', value)] });
+    for (const requests of [{ s1: mfa('true') }, { o1: mfa(null), s1: mfa('true') }]) {
+      const { input, claim } = await classify({ changes: [put], byUser: true, last: null, requests });
+      // The groups of the user are not known, so nothing is decided; the claim still has to stand.
+      expect([claim.positions.map((x) => x.stepId), claim.positions.flatMap((x) => x.reasons), (await verify(claim, input)).status]).toEqual([['o1', 's1'], [], 'VERIFIED']);
+    }
+  });
+
   it('do not go back in time, whoever makes them', async () => {
     const [date, epoch] = ['aws:CurrentTime', 'aws:EpochTime'];
     const seconds = (iso: string): string => String(Date.parse(iso) / 1000);

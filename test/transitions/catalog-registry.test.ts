@@ -105,8 +105,8 @@ describe('AC/DC registry seed (MC1)', () => {
 });
 
 describe('transition catalog seed (FR37)', () => {
-  it('declares the six FR37 families, AssumeRole first, with no implemented effect', () => {
-    expect(CATALOG_VERSION).toBe('0.7.0');
+  it('declares the six FR37 families, AssumeRole first, and what a step of each changes', () => {
+    expect(CATALOG_VERSION).toBe('0.8.0');
     expect(CATALOG.map((f) => f.familyId)).toEqual([
       'assume-role',
       'pass-role-run-instances',
@@ -115,8 +115,10 @@ describe('transition catalog seed (FR37)', () => {
       'iam-policy-modification',
       'boundary-removal',
     ]);
+    expect(CATALOG.map((f) => f.effects.state)).toEqual(['in-a-history', 'in-a-history', 'none', 'none', 'in-a-history', 'in-a-history']);
+    // Session tags and a source identity are permissions of their own, and no longer out of the model.
+    expect(CATALOG[0]?.unsupported.join()).not.toMatch(/tagsession|session tags|sourceidentity/iu);
     for (const f of CATALOG) {
-      expect(f.effects.state, f.familyId).toBe('not-implemented');
       expect(f.citations.length, f.familyId).toBeGreaterThan(0);
       expect(f.requiredEvidence.length, f.familyId).toBeGreaterThan(0);
     }

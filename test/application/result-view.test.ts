@@ -261,7 +261,7 @@ describe('a classification of a history', () => {
     const open = await shownRun(straight(), [{ stepId: 's1', spec, domains: [] }]);
     expect(open.outcome).toMatchObject({ engineLabel: 'unknown', verificationStatus: 'VERIFIED', exposed: { label: 'UNKNOWN', blocker: null }, content: 'claimed' });
     expect(open.subject).toMatchObject({ kind: 'history', ids: [{ role: 'history' }, { role: 'request', id: 'req-s1' }], arns: [spec.resourceArn, spec.principalArn] });
-    expect(open.transitions.map((t) => [t.step, t.stepId, t.actor, t.effect, t.stateBefore !== null])).toEqual([
+    expect(open.transitions.map((t) => [t.step, t.stepId, t.actor, t.effect, t.stateBefore !== t.stateAfter])).toEqual([
       [1, 's1', spec.principalArn, 'hypothetical', false],
       [2, 'o1', null, 'hypothetical', true],
       [3, 'o2', null, 'hypothetical', true],
@@ -269,6 +269,13 @@ describe('a classification of a history', () => {
     ]);
     // The state after an operation is the one before the next.
     expect(open.transitions[1]?.stateAfter).toBe(open.transitions[2]?.stateBefore);
+    // A role assumption changes no policy: the first operation begins where the history does.
+    expect(open.transitions[0]?.stateBefore).toMatch(/^[0-9a-f]{64}$/u);
+    expect(open.transitions[0]?.stateBefore).toBe(open.transitions[1]?.stateBefore);
+    expect(open.transitions.slice(0, 2).map((t) => t.preconditions.map((c) => [c.id, c.kind, c.status]))).toEqual([
+      [['request-is-of-the-principal-of-the-step', 'state', 'satisfied'], ['role-exists', 'state', 'satisfied'], ['authorization', 'iam-decision', 'unknown'], ['call-succeeds', 'operation', 'unknown']],
+      [['request-is-of-the-principal-of-the-step', 'state', 'unknown'], ['authorization', 'iam-decision', 'unknown'], ['call-succeeds', 'operation', 'unknown'], ['visibility', 'operation', 'unknown']],
+    ]);
     expect(open.uncertainty.filter((u) => u.code === 'no-request').map((u) => u.stepId)).toEqual(['o1', 'o2', 'o3']);
     expect(open.scope.limitations).toContain(RESULT_VIEW_TEXTS.hypotheticalSteps);
 

@@ -3,26 +3,24 @@
  * Transition catalog seed (M2b.1; FR11, FR37, 5.3).
  *
  * Declares the six FR37 families with their inputs, preconditions, required
- * evidence, request contexts and unsupported markers. M2b implements no
- * transition effect and no path classification: every family records its
- * effects as not implemented. AssumeRole is the priority family for M3; its
- * request context (sts:AssumeRole on the target role) is resolvable and
- * evaluable now. A family or input marked unsupported yields UNKNOWN with a
- * blocker when it is relevant; nothing here is a fake implementation.
+ * evidence, request contexts and unsupported markers, and says what a step of
+ * each does to the state or the principal of a supplied history. The effects
+ * are applied elsewhere: here they are only named. A family or input marked
+ * unsupported yields UNKNOWN with a blocker when it is relevant.
  *
- * Shared with the future verifier (declared TCB). Defensive analysis only:
+ * Shared with the verifier (declared TCB). Defensive analysis only:
  * no family describes an operation to execute.
  */
 import type { EvidenceClass } from '../domain/index.js';
 import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const CATALOG_VERSION = '0.7.0';
+export const CATALOG_VERSION = '0.8.0';
 
 export type FamilyStatus =
-  /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
+  /** The family's request contexts can be resolved and evaluated. */
   | 'request-context'
-  /** Declared only: no request context, no effect; any use is UNKNOWN. */
+  /** Declared only: no request context; any use is UNKNOWN. */
   | 'unsupported';
 
 export interface FamilyInput {
@@ -42,7 +40,8 @@ export interface TransitionFamily {
   readonly requiredEvidence: readonly EvidenceClass[];
   /** Registry entries whose request contexts the family needs. */
   readonly requestContexts: readonly { readonly registryEntry: string; readonly action: string; readonly resource: string }[];
-  readonly effects: { readonly state: 'not-implemented'; readonly plannedIn: string };
+  /** What a step of the family changes for the steps after it in a supplied history, if anything. */
+  readonly effects: { readonly state: 'in-a-history' | 'none'; readonly what: string };
   readonly unsupported: readonly string[];
   readonly citations: readonly Citation[];
 }
@@ -65,7 +64,7 @@ const PRINCIPAL_EVIDENCE: readonly EvidenceClass[] = [
 export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   {
     familyId: 'assume-role',
-    version: '0.1.0',
+    version: '0.2.0',
     title: 'AssumeRole: a principal obtains a session of a role',
     status: 'request-context',
     inputs: [
@@ -73,7 +72,7 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
       { name: 'target role ARN', classification: 'D', note: 'must resolve to a current role with a known trust policy slot' },
       { name: 'role session name', classification: 'A', note: 'the RoleSessionName request parameter; A only through the attacker-choice rule assume-role/role-session-name and within its documented domain' },
       { name: 'session policy', classification: 'A', note: 'optional; declared with the request (none, a document, or unknown)' },
-      { name: 'external id, source identity, session tags, MFA', classification: 'U', note: 'not modelled: U unless declared' },
+      { name: 'external id, source identity, session tags, MFA', classification: 'U', note: 'U unless declared; a source identity and session tags that the call passes each need a permission of their own' },
     ],
     preconditions: [
       'caller principal exists at the analysis time (current identity)',
@@ -82,8 +81,8 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     ],
     requiredEvidence: [...PRINCIPAL_EVIDENCE, 'trust-policy'],
     requestContexts: [{ registryEntry: 'sts-assume-role', action: 'sts:AssumeRole', resource: 'target role ARN' }],
-    effects: { state: 'not-implemented', plannedIn: 'M3 (session identity state), M4 (general effects)' },
-    unsupported: ['sts:TagSession and session tags', 'sts:SetSourceIdentity', 'role chaining limits and session duration', 'web identity and SAML federation'],
+    effects: { state: 'in-a-history', what: 'the session of the role is the next principal, with the source identity and the transitive tags that it keeps' },
+    unsupported: ['role chaining limits and session duration', 'web identity and SAML federation'],
     citations: [
       { source: 'IAM-ROLEUSER', section: 'Granting a user permissions to switch roles' },
       { source: 'IAM-XA', section: 'Cross-account policy evaluation logic' },
@@ -91,7 +90,7 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   },
   {
     familyId: 'pass-role-run-instances',
-    version: '0.3.0',
+    version: '0.4.0',
     title: 'iam:PassRole with ec2:RunInstances',
     status: 'request-context',
     inputs: [
@@ -102,26 +101,26 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     preconditions: ['caller and passed role exist at the analysis time', 'each call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy', 'the trust policy of the passed role lets Amazon EC2 assume it'],
     requiredEvidence: [...PRINCIPAL_EVIDENCE, 'trust-policy'],
     requestContexts: [{ registryEntry: 'iam-pass-role', action: 'iam:PassRole', resource: 'passed role ARN' }, ...LAUNCH_RESOURCES.map((type) => ({ registryEntry: `ec2-launch-${type}`, action: 'ec2:RunInstances', resource: `${type} ARN` }))],
-    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    effects: { state: 'in-a-history', what: 'the session of the instance is the next principal, and nothing of the caller goes with it' },
     unsupported: ['launch templates and Spot requests in a step of a path', 'ec2:CreateTags for the tags of a launch', 'resources that another account shares'],
     citations: [{ source: 'IAM-PASSROLE', section: 'Granting a user permissions to pass a role to an AWS service' }, { source: 'EC2-RUN', section: 'Launch instances (RunInstances)' }],
   },
   {
     familyId: 'instance-credentials',
-    version: '0.2.0',
+    version: '0.3.0',
     title: 'Use of the instance profile credentials as a modelled identity state',
     status: 'unsupported',
     inputs: [],
     preconditions: [],
     requiredEvidence: ['resource', 'session'],
     requestContexts: [],
-    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    effects: { state: 'none', what: 'the launch before it opens the session' },
     unsupported: ['no request and no step of its own: in a declared path, the step after a launch is made with the credentials of the instance'],
     citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
   },
   {
     familyId: 's3-get-object',
-    version: '0.3.0',
+    version: '0.4.0',
     title: 's3:GetObject on an object',
     status: 'request-context',
     inputs: [
@@ -133,13 +132,13 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     preconditions: ['bucket exists at the analysis time', 's3:GetObject on the object ARN is authorised', 'kms:Decrypt on the key is authorised, when one encrypts the object'],
     requiredEvidence: [...PRINCIPAL_EVIDENCE, 'resource', 'resource-policy'],
     requestContexts: [{ registryEntry: 's3', action: 's3:GetObject', resource: 'object ARN' }, { registryEntry: 'kms-key', action: 'kms:Decrypt', resource: 'key ARN' }],
-    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    effects: { state: 'none', what: 'a read changes neither a policy nor the principal' },
     unsupported: ['a bucket of another account', 'what an ACL grants', 'access points'],
     citations: [{ source: 'S3-ACL', section: 'ACL overview' }, { source: 'S3-BPA', section: 'Block Public Access' }, { source: 'S3-OBJECT-AUTH', section: 'How Amazon S3 authorizes a request for an object operation' }],
   },
   {
     familyId: 'iam-policy-modification',
-    version: '0.2.0',
+    version: '0.3.0',
     title: 'Modification of a relevant IAM policy',
     status: 'request-context',
     inputs: [
@@ -149,13 +148,13 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     preconditions: ['caller and target exist at the analysis time', 'the call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
     requiredEvidence: PRINCIPAL_EVIDENCE,
     requestContexts: [{ registryEntry: 'iam-role-write', action: 'iam:PutRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:DeleteRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:AttachRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:DetachRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:PutRolePermissionsBoundary', resource: 'changed role ARN' }, { registryEntry: 'iam-user-write', action: 'iam:PutUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DeleteUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:AttachUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DetachUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:PutUserPermissionsBoundary', resource: 'changed user ARN' }],
-    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    effects: { state: 'in-a-history', what: 'the write of the operation on the policies of the role or the user' },
     unsupported: ['managed policies and their versions, group policies and memberships', 'service-linked and reserved roles, which their service defines'],
     citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
   },
   {
     familyId: 'boundary-removal',
-    version: '0.2.0',
+    version: '0.3.0',
     title: 'Removal of a permissions boundary',
     status: 'request-context',
     inputs: [
@@ -165,7 +164,7 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     preconditions: ['caller and target exist at the analysis time', 'the call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
     requiredEvidence: PRINCIPAL_EVIDENCE,
     requestContexts: [{ registryEntry: 'iam-role-write', action: 'iam:DeleteRolePermissionsBoundary', resource: 'changed role ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DeleteUserPermissionsBoundary', resource: 'changed user ARN' }],
-    effects: { state: 'not-implemented', plannedIn: 'M4' },
+    effects: { state: 'in-a-history', what: 'the write of the operation on the boundary of the role or the user' },
     unsupported: ['service-linked and reserved roles, which their service defines'],
     citations: [{ source: 'IAM-BND', section: 'Permissions boundaries' }],
   },

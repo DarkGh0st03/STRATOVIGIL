@@ -39,6 +39,8 @@ export interface HistoryCase {
   /** The condition under which `target` may assume `app` again. */
   readonly back?: object;
   readonly changes?: readonly Change[];
+  /** `bob` makes the changes with the credentials of the user, before the first role assumption. */
+  readonly byUser?: true;
   /** The session of `app` in which the history begins, in place of the assumption by `bob` (`s1`). */
   readonly begins?: InitialSession;
   /** What the two role assumptions pass. */
@@ -94,7 +96,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   const built = buildWorld({
     accounts: [{ id: MEMBER, membership: 'not-member' }],
     principals: [
-      { arn: BOB_ARN, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: { go: doc(allow(undefined, { Resource: CALLER })) }, boundary: null },
+      { arn: BOB_ARN, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: { go: doc(allow(undefined, { Resource: CALLER })), ...(c.byUser === true ? { change: doc(CHANGES_ITSELF) } : {}) }, boundary: null },
       { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: c.appTrust ?? roleTrust, inline: { ...(c.inline ?? { ask: doc(allow()) }), itself: doc(CHANGES_ITSELF) }, boundary: null },
       { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })), ...(c.reads?.own === undefined ? {} : { read: c.reads.own }) }, boundary: null },
     ],
@@ -142,15 +144,18 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   const { begins } = c;
   const session = { identityId: app, session: begins === undefined ? 's1' : INITIAL_SESSION };
   const sessionArn = begins === undefined ? APP_SESSION : `arn:aws:sts::${MEMBER}:assumed-role/app/${begins.sessionName}`;
+  const entry = begins === undefined ? [assumeStep('s1', LONG_TERM(bob), { ...c.first, target: app })] : [];
+  const changer = c.byUser === true ? { step: LONG_TERM(bob), arn: BOB_ARN, sessionPolicy: { state: 'unknown' } as const } : { step: session, arn: sessionArn, sessionPolicy: NO_SESSION_POLICY };
   const steps = [
-    ...(begins === undefined ? [assumeStep('s1', LONG_TERM(bob), { ...c.first, target: app })] : []),
+    ...(c.byUser === true ? [] : entry),
     ...plans.map((p, i) => {
       const id = String(i + 1);
       const variable = p.value === null ? null : idOf(w, environment, i + 1, content);
       const effect = variable === null ? removeOf('e-1', p.slot) : setOf('e-1', p.slot, variable);
       const { operation, parameters, written } = callOf(p.change);
-      return opStep(`o${id}`, session, claimDoc(operation, app, parameters, variable === null ? {} : { [written]: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
+      return opStep(`o${id}`, changer.step, claimDoc(operation, app, parameters, variable === null ? {} : { [written]: variable }, transitionDoc(environment, [effect], p.writes, p.before, i + 1, `t-${id}`), { claimId: `c-${id}` }));
     }),
+    ...(c.byUser === true ? entry : []),
     ...(c.launch !== undefined ? [{ kind: 'launch-instance', stepId: 's2', actor: session, target: { identityId: target }, instanceProfile: PROFILE, resources: LAUNCHED, ...c.launch }] : c.last === null ? [] : [assumeStep('s2', session, { ...c.last, target })]),
     ...(c.reads === undefined ? [] : [{ kind: 'read-object', stepId: 'r1', actor: c.last === null && c.launch === undefined ? session : { identityId: target, session: 's2' }, objectArn: OBJECT, encryption: PLAIN, ...c.reads.step }]),
     ...(c.returns === true ? [assumeStep('s3', { identityId: target, session: 's2' }, { target: app })] : []),
@@ -167,7 +172,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   acts['r1'] = { ...(acts[c.last === null && c.launch === undefined ? 's2' : 's3'] as RequestSpec), requestId: 'req-r1', action: 's3:GetObject', resourceArn: c.reads?.step?.objectArn ?? OBJECT, objectOwner: { state: 'bucket-owner-enforced', assumptionId: 'no-acls' } };
   const launched = c.launch === undefined ? [] : (c.launch.resources ?? LAUNCHED);
   plans.forEach((p, i) => {
-    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: sessionArn, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: NO_SESSION_POLICY };
+    acts[`o${String(i + 1)}`] = { ...base, requestId: `req-o${String(i + 1)}`, principalArn: changer.arn, action: callOf(p.change).operation, resourceArn: CALLER, sessionPolicy: changer.sessionPolicy };
   });
   const requests = steps.flatMap(({ stepId }): PositionRequest[] => {
     const change = c.requests?.[stepId];

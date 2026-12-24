@@ -175,8 +175,14 @@ describe('one declared path of several steps', () => {
     expect(view.uncertainty.filter((u) => u.bearing === 'blocks')).toEqual([]);
     expect(view.assumptions.map((a) => a.assumptionId)).toEqual(expect.arrayContaining(['no-endpoint', 'no-session-policy']));
     expect(JSON.stringify(view)).toContain('nothing else is on the network');
+    const met = (id: string, kind: string): unknown => ({ id, kind, status: 'satisfied' });
+    expect(view.transitions.map((t) => t.preconditions)).toEqual(Array(2).fill([met('request-is-of-the-principal-of-the-step', 'state'), met('role-exists', 'state'), met('authorization', 'iam-decision'), { id: 'call-succeeds', kind: 'operation', status: 'unknown' }]));
+    // No step of this path changes a policy.
+    expect(new Set(view.transitions.flatMap((t) => [t.stateBefore, t.stateAfter])).size).toBe(1);
     // Without a record that counts, no label of the model is shown.
-    expect((await viewed(at, r['runId'])).outcome.exposed.label).toBe('UNKNOWN');
+    const unverified = await viewed(at, r['runId']);
+    expect(unverified.outcome.exposed.label).toBe('UNKNOWN');
+    expect(new Set(unverified.transitions.flatMap((t) => t.preconditions.map((c) => c.status)))).toEqual(new Set(['unknown']));
   });
 
   it('is refuted by the step that is denied', async () => {
@@ -187,6 +193,7 @@ describe('one declared path of several steps', () => {
     const view = await viewed(at, r['runId'], v['runId']);
     expect(view.outcome.exposed.label).toBe('REJECTED');
     expect(view.scope.limitations).toContain(RESULT_VIEW_TEXTS.refutationScope);
+    expect(view.transitions.map((t) => t.preconditions.find((c) => c.id === 'authorization')?.status)).toEqual(['satisfied', 'not-satisfied']);
   });
 
   it('is UNKNOWN when the candidate is about another path, and says where they differ', async () => {
@@ -267,6 +274,8 @@ describe('one declared path of several steps', () => {
     // The report shows three decisions for two steps.
     const { transitions } = await viewed(at, both['runId']);
     expect(transitions.map((t) => t.step)).toEqual([1, 2, 2]);
+    // The permission beside the second has its authorisation, and neither a role nor a state of its own.
+    expect(transitions.map((t) => [t.preconditions.length, t.stateBefore === null])).toEqual([[4, false], [4, false], [1, true]]);
   });
 
   describe('from a session that somebody holds', () => {
@@ -341,6 +350,7 @@ describe('one declared path of several steps', () => {
       expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'VALIDATED']);
       const { transitions } = await viewed(at, r['runId'], v['runId']);
       expect(transitions.map((t) => t.step)).toEqual([...Array<number>(7).fill(1), 2]);
+      expect(transitions[0]?.preconditions.map((c) => c.id)).toEqual(['request-is-of-the-principal-of-the-step', 'role-exists', 'service-can-assume-the-role', 'instance-profile-holds-the-role', 'authorization', 'call-succeeds']);
     });
 
     it('is UNKNOWN when the role is not known to be one that the service can assume, a request is missing or nobody answers for the profile', async () => {
@@ -372,6 +382,7 @@ describe('a path that ends with the reading of an object', () => {
     expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', expected]);
     const view = await viewed(at, r['runId'], v['runId']);
     expect(view.transitions.at(-1)?.step).toBe(2);
+    expect(view.transitions.at(-1)?.preconditions.map((c) => c.id)).toEqual(['request-is-of-the-principal-of-the-step', 'authorization', 'call-succeeds']);
     expect(JSON.stringify(view)).toContain('the account of the bucket owns the object, and the bucket has ACLs disabled');
   });
 

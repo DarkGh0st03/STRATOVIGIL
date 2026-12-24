@@ -85,6 +85,16 @@ All are always present, except `exposure`.
 - The statement id (Sid) of a deciding statement of a classification: the
   classification records places, not ids.
 
+In a history the preconditions of a step are that the principal the step before
+it left makes the request, that the role it obtains exists, that the request is
+authorised, and that the call succeeds, which is never known here. For a launch
+they are also that the service can assume the role and that the instance profile
+holds it, which the path declares and nothing shows. Without a verification that
+passes all of them are `unknown`. The state is that of the policies: a role
+assumption, a launch and a read leave it as it was, and both digests are the
+same. A permission that a step needs beside its action has the authorisation
+alone. A single request has neither.
+
 Identifiers are shown: ARNs, names of policies, keys, ids and the words of
 declared assumptions. A session name is part of an ARN.
 
