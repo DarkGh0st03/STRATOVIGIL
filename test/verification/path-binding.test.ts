@@ -283,14 +283,40 @@ describe('one change of the history or of its requests', () => {
   });
 
   it('what a role assumption passes and the candidate does not say', () => {
-    for (const last of [{ sourceIdentity: 'bob' }, { sessionTags: ['team'] }, { transitiveTagKeys: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }, { sessionPolicy: true }]) expectDifferences(chain(), historyCase({ last }, evaluator), ['parameter s2']);
+    const beside = { 's2.set-source-identity': {} };
+    const tags = { 's2.tag-session': {} };
+    for (const last of [{ sessionTags: ['team'] }, { transitiveTagKeys: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }]) expectDifferences(chain(), historyCase({ last, requests: tags }, evaluator), ['parameter s2']);
+    expectDifferences(chain(), historyCase({ last: { sourceIdentity: 'bob' }, requests: beside }, evaluator), ['parameter s2']);
+    expectDifferences(chain(), historyCase({ last: { sessionPolicy: true } }, evaluator), ['parameter s2']);
     const c = chain();
     c.transitions[1]?.parameters.push({ name: 'SourceIdentity', value: 'bob' });
-    expectDifferences(c, historyCase({ last: { sourceIdentity: 'bob' } }, evaluator), []);
+    expectDifferences(c, historyCase({ last: { sourceIdentity: 'bob' }, requests: beside }, evaluator), []);
     // The values of tags are not in a history: they cannot be compared.
     const tagged = chain();
     tagged.transitions[1]?.parameters.push({ name: 'Tags', value: 'team=red' });
-    expectDifferences(tagged, historyCase({ last: { sessionTags: ['team'] } }, evaluator), ['parameter s2']);
+    expectDifferences(tagged, historyCase({ last: { sessionTags: ['team'] }, requests: tags }, evaluator), ['parameter s2']);
+  });
+
+  it('the request of a permission that a step needs beside its action', () => {
+    const c = chain();
+    c.transitions[1]?.parameters.push({ name: 'SourceIdentity', value: 'bob' });
+    const last = { sourceIdentity: 'bob' };
+    const id = 's2.set-source-identity';
+    expectDifferences(c, historyCase({ last }, evaluator), ['request s2']);
+    expectDifferences(c, historyCase({ last, requests: { [id]: {}, 's2.tag-session': {} } }, evaluator), ['request']);
+    expectDifferences(chain(), historyCase({ requests: { [id]: {} } }, evaluator), ['request']);
+    const said = (key: string, value: string, assumptionId = 'no-endpoint'): Partial<RequestSpec> => ({ declaredContext: [{ key, value: { state: 'present', value }, justification: { kind: 'declared-assumption', assumptionId } }] });
+    expectDifferences(c, historyCase({ last, requests: { [id]: said('aws:SourceIp', '10.0.0.1', 'elsewhere') } }, evaluator), ['assumption s2']);
+    expectDifferences(c, historyCase({ last, requests: { [id]: said('aws:RequestedRegion', 'eu-west-1') } }, evaluator), ['domain']);
+    const two = historyCase({ last, requests: { [id]: {} } }, evaluator);
+    expectDifferences(c, { ...two, requests: [...two.requests, two.requests.at(-1)] }, ['request s2']);
+    // A source identity goes on with the session; tags that are not transitive do not.
+    const first = chain();
+    first.transitions[0]?.parameters.push({ name: 'SourceIdentity', value: 'bob' });
+    expectDifferences(first, historyCase({ first: last, requests: { 's1.set-source-identity': {}, [id]: {} } }, evaluator), []);
+    expectDifferences(first, historyCase({ first: last, requests: { 's1.set-source-identity': {} } }, evaluator), ['request s2']);
+    expectDifferences(chain(), historyCase({ first: { sessionTags: ['team'] }, requests: { 's1.tag-session': {} } }, evaluator), ['parameter s1']);
+    expectDifferences(chain(), historyCase({ first: { transitiveTagKeys: ['team'] }, requests: { 's1.tag-session': {} } }, evaluator), ['parameter s1', 'request s2']);
   });
 
   it('a name and its value are two texts, also where one has the sign between them', () => {

@@ -223,6 +223,8 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'target-not-modifiable',
   'launch-resource-name',
   'additional-permission-not-modelled',
+  'permission-not-documented',
+  'permission-in-one-policy',
   'notprincipal-not-established',
   'set-operator-missing',
   'unmodelled-deny-source',
@@ -380,6 +382,8 @@ async function pathView(p: ResultViewRequest): Promise<View> {
 /** One request of the run, with its classification: the only one, or that of a step. */
 interface Position {
   readonly stepId: string | null;
+  /** The place of its step; a permission that a step needs beside its action has that of the step. */
+  readonly step: number;
   readonly spec: RequestSpec | null;
   readonly domains: readonly unknown[];
   readonly classification: RequestClassification | null;
@@ -397,7 +401,7 @@ interface Positions {
 async function requestPosition(store: ArtifactStore, m: ClassificationRunManifest, spec: CanonicalRef, domains: CanonicalRef): Promise<Positions> {
   const s = await object(store, spec, RequestSpec, 'request');
   const c = await object(store, m.classification, RequestClassification, 'classification');
-  const position: Position = { stepId: null, spec: s, domains: await listOf(store, domains, DeclaredKeyDomain, 'domains'), classification: c, transition: { effect: null, stateBefore: null, stateAfter: null, outcome: null } };
+  const position: Position = { stepId: null, step: 1, spec: s, domains: await listOf(store, domains, DeclaredKeyDomain, 'domains'), classification: c, transition: { effect: null, stateBefore: null, stateAfter: null, outcome: null } };
   return { list: [position], engineStatus: c.engineStatus, ids: [{ role: 'request', id: s.requestId }], maxCells: { name: 'maxCells', value: c.limits.maxCells, default: REQUEST_CLASSIFICATION_LIMITS.maxCells }, verification: await object(store, m.verification, ClassificationVerification, 'verification') };
 }
 
@@ -410,13 +414,16 @@ async function historyPositions(store: ArtifactStore, m: ClassificationRunManife
   const steps = new Map<string, HistoryStepRecord>(conclusion.outcome === 'refused' ? [] : conclusion.steps.map((s) => [s.stepId, s]));
   const verification = await object(store, m.verification, HistoryClassificationVerification, 'verification');
   const outcomes = new Map(verification.positions.map((x) => [x.stepId, x.outcome]));
+  let place = 0;
   const list = c.positions.map((x): Position => {
+    if (x.kind !== 'part') place += 1;
     const supplied = requests.find((r) => r.stepId === x.stepId);
     const spec = RequestSpec.safeParse(supplied?.spec);
     const step = steps.get(x.stepId);
     const operation = step?.kind === 'operation' ? step : null;
     return {
       stepId: x.stepId,
+      step: place,
       spec: spec.success ? spec.data : null,
       domains: supplied?.domains ?? [],
       classification: x.classification,
@@ -514,7 +521,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
       { digest: semantic.semanticConfigDigest, profile: semantic.profile, domains: domainsOf(at.list), budgets: [{ name: 'evaluationDeadlineMs', value: CLASSIFICATION_EVALUATION_DEADLINE_MS, default: null }, at.maxCells] },
       ingest,
     ),
-    transitions: at.list.map(({ stepId, spec, transition }, i) => ({ step: i + 1, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: [], ...transition, outcome: verified ? transition.outcome : null })),
+    transitions: at.list.map(({ stepId, spec, transition, step }) => ({ step, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: [], ...transition, outcome: verified ? transition.outcome : null })),
     rules: { decisive, registry: registryOf(specs.map((s) => s.action)), catalog: [] },
     coverage: { evidence, missing, policySources: at.list.flatMap(({ stepId, classification }) => (classification?.coverage ?? []).map((c) => ({ stepId, ...c }))) },
     uncertainty: [...differences, ...report.entries.map(shown)].slice(0, UNCERTAINTY_LIMITS.maxEntries),

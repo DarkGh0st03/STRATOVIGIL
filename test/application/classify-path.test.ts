@@ -33,6 +33,7 @@ afterAll(() => {
   SCRATCH.dispose();
 });
 
+const SET = 'sts:SetSourceIdentity';
 interface Ran {
   readonly code: number;
   readonly out: Json;
@@ -97,7 +98,7 @@ function pathSpec(account: string, start: string, moves: readonly Move[], over: 
 }
 
 const of = named(MEMBER);
-const [APP, OTHER, STRONG, NAMED] = [of('role/app'), of('role/other'), of('role/strong'), of('role/named')];
+const [APP, OTHER, STRONG, NAMED, MARKED, UNMARKED] = [of('role/app'), of('role/other'), of('role/strong'), of('role/named'), of('role/marked'), of('role/unmarked')];
 const SESSION = `arn:aws:sts::${MEMBER}:assumed-role/target/session-s1`;
 /** A user allowed by its one group assumes a role, and the session of that role assumes another. */
 const CHAIN: readonly Move[] = [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: SESSION }];
@@ -116,10 +117,12 @@ beforeAll(async () => {
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), deny(undefined, { Resource: OTHER })) }),
+      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), allow(undefined, { Action: ['sts:AssumeRole', SET], Resource: [MARKED, UNMARKED] }), deny(undefined, { Resource: OTHER })) }),
       role(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       role(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { StringEquals: { 'aws:UserAgent': 'console' } }),
+      { ...role(MARKED, 'AROAMARKEDMARKEDMAR1', {}), trust: doc({ Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: ['sts:AssumeRole', SET] }) },
+      role(UNMARKED, 'AROAUNMARKEDUNMARKE1', {}),
       role(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:ExternalId': 'x-1' } }),
     ],
   });
@@ -227,6 +230,32 @@ describe('one declared path of several steps', () => {
   it('is UNKNOWN when it does not start with a user', async () => {
     const r = printed(await classified(at, pathSpec(MEMBER, TARGET, [{ id: 's1', from: TARGET, to: APP }])));
     expect(r['outcome']).toBe('UNKNOWN');
+  });
+
+  it('with a source identity asks for the permission to set it as well', async () => {
+    const spec = (to: string, beside: boolean, value = 'carol'): Json => {
+      const s = pathSpec(MEMBER, BOB, [CHAIN[0] as Move, { id: 's2', from: TARGET, to, session: SESSION }]);
+      const [first, last] = s['steps'] as [Json, Json];
+      const requests = s['requests'] as Json[];
+      const own = requests[1] as { spec: Json };
+      const candidate = candidateOf(s);
+      const [one, two] = candidate['transitions'] as [Json, Json];
+      const part = { stepId: 's2.set-source-identity', spec: { ...own.spec, requestId: 'req-part', action: SET }, domains: [] };
+      return { ...s, steps: [first, { ...last, sourceIdentity: value }], requests: beside ? [...requests, part] : requests, candidate: { ...candidate, transitions: [one, { ...two, parameters: [{ name: 'RoleSessionName', value: 'session-s2' }, { name: 'SourceIdentity', value: 'carol' }] }] } };
+    };
+    const outcome = async (s: Json): Promise<Json> => {
+      const r = printed(await classified(at, s));
+      expect(await verified(at, r['runId'])).toMatchObject({ verificationStatus: 'VERIFIED', outcome: r['outcome'] });
+      return r;
+    };
+    const both = await outcome(spec(MARKED, true));
+    expect(both['outcome']).toBe('VALIDATED');
+    expect((await outcome(spec(UNMARKED, true)))['outcome']).toBe('REJECTED');
+    expect((await outcome(spec(MARKED, false)))['outcome']).toBe('UNKNOWN');
+    expect((await outcome(spec(MARKED, true, 'dan')))['outcome']).toBe('UNKNOWN');
+    // The report shows three decisions for two steps.
+    const { transitions } = await viewed(at, both['runId']);
+    expect(transitions.map((t) => t.step)).toEqual([1, 2, 2]);
   });
 
   describe('from a session that somebody holds', () => {

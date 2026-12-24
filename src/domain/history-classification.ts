@@ -29,7 +29,16 @@ export const HISTORY_CLASSIFICATION_LIMITS = Object.freeze({
 });
 const L = HISTORY_CLASSIFICATION_LIMITS;
 
-/** The request supplied for one step; it is never derived from the step. */
+/**
+ * The permissions a role assumption needs beside `sts:AssumeRole`, when it
+ * passes a source identity or tags. Each has a request and a position of its
+ * own, named after the step.
+ */
+export const STEP_PARTS = Object.freeze({ 'set-source-identity': 'sts:SetSourceIdentity', 'tag-session': 'sts:TagSession' } as const);
+export type StepPart = keyof typeof STEP_PARTS;
+export const partId = (stepId: string, part: StepPart): string => `${stepId}.${part}`;
+
+/** The request supplied for one step, or for a part of it by the name of that part; it is never derived from the step. */
 export const PositionRequest = z.strictObject({ stepId: LocalId, spec: z.unknown(), domains: z.array(z.unknown()).max(REQUEST_CLASSIFICATION_LIMITS.maxDomains) });
 
 /** The document of a policy a step writes, in the form M1 gives a slot document. */
@@ -38,7 +47,7 @@ export const WrittenDocument = z.strictObject({ state: z.literal('document'), do
 export const HistoryPosition = z
   .strictObject({
     stepId: LocalId,
-    kind: z.enum(['operation', 'assume-role']),
+    kind: z.enum(['operation', 'assume-role', 'part']),
     /** The classification on the projected state; null when there was nothing to classify. */
     classification: z.union([RequestClassification, z.null()]),
     /** Why there is no classification. */
@@ -65,7 +74,7 @@ export const HistoryClassification = z
     }),
     classifier: z.string().max(32),
     limits: z.strictObject({ maxCells: z.number().int().min(1).max(L.maxCells) }),
-    /** One for each step of the history, in its order; none when the history has no checked structure to walk. */
+    /** One for each step of the history, in its order, each followed by its parts; none when the history has no checked structure to walk. */
     positions: z.array(HistoryPosition).max(L.maxPositions),
     /** The cells of all positions. */
     cells: z.number().int().min(0).max(L.maxCells),

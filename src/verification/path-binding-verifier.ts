@@ -40,7 +40,7 @@ import { m1ContentValue } from '../evidence/index.js';
 import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.5.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.6.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -69,6 +69,8 @@ interface Described {
   readonly actor: string | null;
   readonly target: string | null;
   readonly action: string | null;
+  /** The requests that belong to the step: its own, and one for each permission a role assumption needs beside its action. */
+  readonly asked: readonly string[];
   /** Name and value of every parameter; `complete` is false when the step has one whose value is not known as text. */
   readonly parameters: readonly Parameter[];
   readonly complete: boolean;
@@ -79,6 +81,8 @@ interface Described {
 /** The path of the history, with the acting principal followed from the first one. */
 function describe(h: TransitionHistory, arn: (id: string) => string | null, externalId: (stepId: string) => readonly (string | null)[]): Described[] {
   let acting = h.initial.identityId;
+  // What a session hands on: a source identity, and tags that are transitive.
+  const goesOn = { identity: h.initial.session !== undefined && h.initial.session.sourceIdentity !== null, tags: h.initial.session !== undefined && h.initial.session.transitiveTagKeys.length > 0 };
   return h.steps.map((raw): Described => {
     const actor = arn(acting);
     const role = AssumeRoleStep.safeParse(raw);
@@ -86,16 +90,20 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       const { stepId, target, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = role.data;
       acting = target.identityId;
       const external = externalId(stepId);
+      if (sourceIdentity !== null) goesOn.identity = true;
+      const tagged = goesOn.tags || sessionTags.length > 0 || transitiveTagKeys.length > 0;
+      if (transitiveTagKeys.length > 0) goesOn.tags = true;
+      const asked = [stepId, ...(goesOn.identity ? [`${stepId}.set-source-identity`] : []), ...(tagged ? [`${stepId}.tag-session`] : [])];
       const named: Parameter[] = [['RoleSessionName', sessionName]];
       if (sourceIdentity !== null) named.push(['SourceIdentity', sourceIdentity]);
       for (const v of external) if (v !== null) named.push(['ExternalId', v]);
-      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null), documents: new Map() };
+      return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', asked, parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null), documents: new Map() };
     }
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
     const claim = OperationClaim.safeParse(operation.data?.claim);
     const entry = claim.success ? operationEntry(claim.data.operation) : null;
-    if (!claim.success) return { stepId, family: null, actor, target: null, action: null, parameters: [], complete: false, documents: new Map() };
+    if (!claim.success) return { stepId, family: null, actor, target: null, action: null, asked: [stepId], parameters: [], complete: false, documents: new Map() };
     const { parameters, values, transition } = claim.data;
     const unnamed = Object.keys(values).filter((n) => !Object.hasOwn(parameters, n));
     // The one write of a verified claim is the documented effect of its call.
@@ -107,6 +115,7 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       actor,
       target: arn(claim.data.target.identityId),
       action: claim.data.operation,
+      asked: [stepId],
       parameters: Object.entries(parameters),
       complete: unnamed.length === 0 || (unnamed.length === 1 && writes.length === 1 && contents.length === 1),
       documents: new Map(unnamed.flatMap((n) => contents.map((v) => [n, v] as const))),
@@ -169,14 +178,15 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const declared = new Set(c.assumptions.map((a) => a.assumptionId));
   check(declared.size === c.assumptions.length, 'assumption');
   for (const [i, d] of path.entries()) {
-    const spec = specs.get(d.stepId)?.spec;
-    const own = requests.filter((r) => r.stepId === d.stepId);
     if (d.action === null) {
       check(false, 'family', d.stepId);
       continue;
     }
-    check(own.length === 1 && spec !== undefined, 'request', d.stepId);
-    if (own.length === 1 && spec !== undefined) {
+    for (const id of d.asked) {
+      const spec = specs.get(id)?.spec;
+      const own = requests.filter((r) => r.stepId === id);
+      check(own.length === 1 && spec !== undefined, 'request', d.stepId);
+      if (own.length !== 1 || spec === undefined) continue;
       // Every identifier of an assumption anywhere in the request and its domains.
       const named = [...JSON.stringify([spec, own[0]?.domains]).matchAll(/"assumptionId":"([^"]*)"/gu)].map((m) => m[1] ?? '');
       check(
@@ -195,7 +205,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     check(d.complete && fits(d) && same && listed(others.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
   }
   check(
-    requests.every((r) => path.some((d) => d.stepId === r.stepId)),
+    requests.every((r) => path.some((d) => d.asked.includes(r.stepId))),
     'request',
   );
   const end = path.at(-1);
@@ -204,8 +214,8 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null ? [] : [d.target]))];
   const inside = arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
   // A region a request names, alone, in a list or in a domain, is one of the candidate.
-  const regions = path.flatMap((d) => {
-    const own = specs.get(d.stepId);
+  const regions = path.flatMap((d) => d.asked).flatMap((id) => {
+    const own = specs.get(id);
     const named = [...(own?.spec.declaredContext ?? []).map((k) => ({ key: k.key, values: k.value.state === 'present' ? [k.value.value].flat() : [] })), ...(own?.domains ?? [])];
     return named.flatMap((k) => (k.key.toLowerCase() === 'aws:requestedregion' ? k.values : []));
   });

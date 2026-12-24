@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.7.0, context
-builder 0.6.0, verifier 0.15.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.8.0, context
+builder 0.6.0, verifier 0.16.0.
 
 ## What it answers
 
@@ -210,7 +210,11 @@ and the
   with an allowed cell lists the assumption
   `model-no-undeclared-session-elements`, and the verifier requires it.
 - The policies are not searched for the second permission. Even a policy that
-  grants both gives `UNKNOWN`.
+  grants both gives `UNKNOWN` for this request alone. `sts:SetSourceIdentity`
+  and `sts:TagSession` can be asked as requests of their own, and in a history
+  each has a position, so that the step can be allowed
+  ([history model](HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption)).
+  `sts:SetContext` cannot.
 
 ## Lists tested as single values
 
@@ -380,7 +384,8 @@ reasons explain the engine and are no verified finding.
   service that is not in it, is taken as a single value unless a domain says
   otherwise.
 - Whether tags a chained session inherits need `sts:TagSession` again is not
-  documented. They are treated as passed.
+  documented. They are treated as passed, and a denial of that permission alone
+  concludes nothing.
 
 ## Earlier versions
 

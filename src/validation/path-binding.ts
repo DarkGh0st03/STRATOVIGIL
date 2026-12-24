@@ -20,6 +20,7 @@ import {
   PositionRequest,
   RequestSpec,
   STEP_FAMILY,
+  partId,
   StateWriteSet,
   WrittenDocument,
   type CanonicalRef,
@@ -146,6 +147,24 @@ function sessionState(held: InitialSession | undefined): Map<string, string | nu
   return said;
 }
 
+/** The names of the requests each role assumption has beside its own: what it passes, or its session hands on, needs a permission. */
+function partsOfSteps(history: TransitionHistory): Map<string, string[]> {
+  const { session } = history.initial;
+  let identity = (session?.sourceIdentity ?? null) !== null;
+  let handedOn = (session?.transitiveTagKeys ?? []).length > 0;
+  return new Map(
+    history.steps.flatMap((raw): [string, string[]][] => {
+      const step = AssumeRoleStep.safeParse(raw);
+      if (!step.success) return [];
+      const { stepId, sourceIdentity, sessionTags, transitiveTagKeys } = step.data;
+      identity ||= sourceIdentity !== null;
+      const tags = handedOn || sessionTags.length + transitiveTagKeys.length > 0;
+      handedOn ||= transitiveTagKeys.length > 0;
+      return [[stepId, [...(identity ? [partId(stepId, 'set-source-identity')] : []), ...(tags ? [partId(stepId, 'tag-session')] : [])]]];
+    }),
+  );
+}
+
 export function bindPath(input: BindPathInput): BindPathResult {
   const candidate = CandidatePath.safeParse(input.candidate);
   const requests = PositionRequest.array().safeParse(input.requests);
@@ -185,6 +204,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
     if (claimed.has(assumptionId)) open('assumption', `${assumptionId} is declared twice`);
     claimed.add(assumptionId);
   }
+  const parts = partsOfSteps(history);
   let last: Act | null = null;
   history.steps.forEach((raw, i) => {
     const t = c.transitions[i];
@@ -196,14 +216,19 @@ export function bindPath(input: BindPathInput): BindPathResult {
     accounts.add(accountOf(arnOf(act.targetId)));
     services.add(act.action.split(':')[0] ?? '');
 
-    const own = requests.data.filter((r) => r.stepId === stepId);
-    const spec = RequestSpec.safeParse(own[0]?.spec);
-    const domains = DeclaredKeyDomain.array().safeParse(own[0]?.domains);
-    if (own.length !== 1 || !spec.success || !domains.success) open('request', `${String(own.length)} requests, or one that does not parse`, stepId);
-    else {
-      for (const id of new Set(assumptionsOf(spec.data, domains.data))) if (!claimed.has(id)) open('assumption', id, stepId);
-      for (const region of regionsOf(spec.data, domains.data)) regions.add(region);
-    }
+    const requestOf = (id: string) => {
+      const own = requests.data.filter((r) => r.stepId === id);
+      const spec = RequestSpec.safeParse(own[0]?.spec);
+      const domains = DeclaredKeyDomain.array().safeParse(own[0]?.domains);
+      if (own.length !== 1 || !spec.success || !domains.success) open('request', `${String(own.length)} requests ${id}, or one that does not parse`, stepId);
+      else {
+        for (const a of new Set(assumptionsOf(spec.data, domains.data))) if (!claimed.has(a)) open('assumption', a, stepId);
+        for (const region of regionsOf(spec.data, domains.data)) regions.add(region);
+      }
+      return { spec, domains };
+    };
+    const { spec, domains } = requestOf(stepId);
+    for (const id of parts.get(stepId) ?? []) requestOf(id);
 
     if (t === undefined) return;
     if (act.family === null || t.family !== act.family) open('family', `${t.family} in the candidate, ${act.family ?? act.action} in the history`, stepId);
@@ -221,7 +246,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
       open('parameter', name, stepId);
     });
   });
-  const known = new Set(steps.map((s) => s.stepId));
+  const known = new Set(steps.flatMap((s) => [s.stepId, ...(parts.get(s.stepId) ?? [])]));
   for (const r of requests.data) if (!known.has(r.stepId)) open('request', `the history has no step ${r.stepId}`);
 
   // The goal is reached by the last step or not at all.

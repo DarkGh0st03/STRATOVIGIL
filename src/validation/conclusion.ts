@@ -87,7 +87,7 @@ import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.5.0';
+export const CONCLUSION_RULES_VERSION = '0.6.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -155,6 +155,8 @@ export function notPrincipalOpen(resolved: ResolvedRequest, documents: ReadonlyM
 }
 
 interface Input {
+  /** Permissions the call needs beside its action that are asked in requests of their own. */
+  readonly apart?: readonly string[];
   readonly resolved: ResolvedRequest;
   readonly run: EvaluatorRun | null;
   /** Parsed documents of the resolved policies, by entry id. */
@@ -355,6 +357,7 @@ export function concludeRequest(input: Input): RequestConclusion {
     const open = notPrincipalOpen(resolved, documents);
     if (open.length > 0) blockers.push({ code: 'notprincipal-not-established', message: 'a Deny with NotPrincipal does not name the account of the caller, or the caller may have a boundary: whether it denies the caller is not documented as certain', evidence: open.slice(0, 64) });
     for (const a of addedPermissions(resolved.facts?.action ?? '', resolved.context.entries)) {
+      if (input.apart?.includes(a.permission) === true) continue;
       blockers.push({ code: 'additional-permission-not-modelled', message: `the request ${a.open ? 'may carry' : 'carries'} ${a.key} and needs ${a.permission} as well, which is not evaluated`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [a.key] });
     }
     if (blockers.length > 0) return unknown(blockers);

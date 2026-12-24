@@ -42,8 +42,8 @@ import { HOURS } from './possible-values.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.9.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.9.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.10.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.10.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -78,7 +78,7 @@ export interface HistoryClassificationVerdict {
 /** One position as the history gives it: the step, who acts and on which overlay. */
 interface Place {
   readonly stepId: string;
-  readonly kind: 'operation' | 'assume-role';
+  readonly kind: 'operation' | 'assume-role' | 'part';
   readonly action: string;
   readonly target: string;
   readonly caller: RebuiltCaller;
@@ -91,8 +91,10 @@ interface Place {
   readonly tags: ReadonlySet<string> | null;
   /** The keys of the tags the calling session hands on, folded. How a request shows them is not documented. */
   readonly handedOn: ReadonlySet<string>;
-  /** Whether the call carries tags or a source identity, its own or those of the session: it needs more than its action. */
-  readonly more: boolean;
+  /** The permissions the call needs beside its action, which have places of their own. */
+  readonly apart: ReadonlySet<string>;
+  /** For a permission of its own: the step it belongs to, and whether AWS says that the call needs it. */
+  readonly of: { readonly stepId: string; readonly documented: boolean } | null;
   /** Whether the caller's session has a session policy; null for long-term credentials. */
   readonly sessionPolicy: boolean | null;
 }
@@ -149,7 +151,7 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       const entry = operationEntry(done.operation);
       if (!step.success || !claim.success || entry === null || step.data.stepId !== done.stepId || claim.data.operation !== done.operation) return null;
       keys.push(slotKeyOf(entry, claim.data.parameters));
-      places.push({ ...common, kind: 'operation', action: done.operation, target: claim.data.target.identityId, tags: null, more: false });
+      places.push({ ...common, kind: 'operation', action: done.operation, target: claim.data.target.identityId, tags: null, apart: new Set(), of: null });
     } else {
       const step = AssumeRoleStep.safeParse(h.steps[i]);
       if (!step.success || step.data.stepId !== done.stepId) return null;
@@ -157,11 +159,41 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       names.set(s.stepId, s.sessionName);
       // A chained request has the source identity of its session, also when the step does not repeat it.
       fixes.set('sts:sourceidentity', s.sourceIdentity ?? opened?.sourceIdentity ?? null).set('sts:rolesessionname', s.sessionName).set('aws:tagkeys', new Set(s.sessionTags)).set('sts:transitivetagkeys', new Set(s.transitiveTagKeys));
-      const more = [s.sourceIdentity, opened?.sourceIdentity ?? null, ...s.sessionTags, ...s.transitiveTagKeys, ...(opened?.transitiveTagKeys ?? [])].some((x) => x !== null);
-      places.push({ ...common, kind: 'assume-role', action: 'sts:AssumeRole', target: s.target.identityId, tags: new Set(s.sessionTags.map(foldKey)), more });
+      const tagged = s.sessionTags.length > 0 || s.transitiveTagKeys.length > 0;
+      // What the call passes, or its session hands on, has to be permitted by name.
+      const beside: (readonly [name: string, action: string, documented: boolean])[] = [];
+      if (s.sourceIdentity !== null || (opened?.sourceIdentity ?? null) !== null) beside.push(['set-source-identity', 'sts:SetSourceIdentity', true]);
+      if (tagged || (opened?.transitiveTagKeys ?? []).length > 0) beside.push(['tag-session', 'sts:TagSession', tagged]);
+      const call = { ...common, target: s.target.identityId, tags: new Set(s.sessionTags.map(foldKey)) };
+      places.push({ ...call, kind: 'assume-role', action: 'sts:AssumeRole', apart: new Set(beside.map(([, action]) => action)), of: null });
+      for (const [name, action, documented] of beside) places.push({ ...call, stepId: `${s.stepId}.${name}`, kind: 'part', action, apart: new Set(), of: { stepId: s.stepId, documented } });
     }
   }
-  return { places, keys };
+  return new Set(places.map((p) => p.stepId)).size === places.length ? { places, keys } : null;
+}
+
+/** Whether two requests of one call say the same of the caller, the network and the call. What each says of its resource is its own. */
+function oneCall(a: PositionRequest, b: PositionRequest | undefined): boolean {
+  if (b === undefined) return true;
+  const [mine, its] = [a, b].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
+  if (mine?.spec === undefined || its?.spec === undefined) return true;
+  const text = (v: unknown): string | null => {
+    const d = canonicalDigest(v);
+    return d.ok ? d.value : null;
+  };
+  if (text(mine.spec.sessionPolicy) !== text(its.spec.sessionPolicy) || text(mine.spec.network) !== text(its.spec.network)) return false;
+  const about = (r: typeof mine, key: string): string | null => text([(r.spec?.declaredContext ?? []).filter((d) => foldKey(d.key) === key).map((d) => [d.value, d.justification]), r.domains.filter((d) => d !== undefined && foldKey(d.key) === key).map((d) => ({ ...d, key }))]);
+  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => foldKey(d.key)).filter((k) => ['aws', 'sts'].includes(k.split(':')[0] ?? '') && !k.startsWith('aws:resource')));
+  const other = keysOf(its);
+  return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key));
+}
+
+/** Whether each Allow of the claim names a statement of a policy of the caller and one of the trust policy. */
+function namesBoth(c: NonNullable<HistoryClassification['positions'][number]['classification']>): boolean {
+  return c.cells.every((cell) => {
+    const from = new Set(cell.decisive.map((d) => c.policies[d.policy]?.policyClass));
+    return cell.decision !== 'allow' || (from.has('trust') && (from.has('identity') || from.has('identity-group')));
+  });
 }
 
 interface Instants {
@@ -189,18 +221,24 @@ const wholeSeconds = (at: number): number => at - (((at % 1000) + 1000) % 1000);
 
 type Between = readonly [least: number, most: number];
 
+/** The step of a place. All its places are one call. */
+const stepOf = (p: Place): string => p.of?.stepId ?? p.stepId;
+/** The place after the last one of the same step. */
+const pastStep = (places: readonly Place[], at: number): number => places.findLastIndex((p) => stepOf(p) === places[at]?.stepId) + 1;
+
 /**
  * When a step can have given its credentials, in whole seconds. That is one
- * operation with its request: the instant is that of the request where it says
- * one. Where it is silent the step still came before its own credentials ended;
+ * operation with its requests: the instant is that of the requests where they
+ * say one. Where they are silent the step still came before its own credentials ended;
  * that it came after the steps before it is asked of every issue already. A
  * domain of several instants leaves none that is right with all of them: the
  * least is then above the most.
  */
 function whenGiven(places: readonly Place[], giver: number, during: (from: number, to: number) => Instants): Between {
-  const { calls } = during(giver, giver + 1);
+  const past = pastStep(places, giver);
+  const { calls } = during(giver, past);
   if (calls.length > 0) return [Math.max(...calls.map(wholeSeconds)), Math.min(...calls.map(wholeSeconds))];
-  return [-Infinity, endOf(places, giver, giver + 1, during)];
+  return [-Infinity, endOf(places, giver, past, during)];
 }
 
 /** The last instant at which the credentials that act at a place can be used, by what the places before `until` say of their issue. */
@@ -208,7 +246,7 @@ function endOf(places: readonly Place[], at: number, until: number, during: (fro
   const giver = places.findIndex((p) => p.stepId === places[at]?.caller.session);
   if (giver < 0) return Infinity;
   const hours = places[giver]?.caller.session === null ? HOURS.ofRole : HOURS.ofRoleAskedByRole;
-  return Math.min(whenGiven(places, giver, during)[1], ...during(giver + 1, until).issues) + hours * 3_600_000;
+  return Math.min(whenGiven(places, giver, during)[1], ...during(pastStep(places, giver), until).issues) + hours * 3_600_000;
 }
 
 /** Whether the request is the act of the position. */
@@ -218,7 +256,7 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   if (p.sessionPolicy === false && spec.sessionPolicy.state === 'declared') return false;
   const tagOf = (key: string): string | null => (p.tags !== null && foldKey(key).startsWith('aws:requesttag/') ? foldKey(key).slice('aws:requesttag/'.length) : null);
   // Who assumes a role calls AWS STS itself: a service that did would keep the credentials.
-  const byService = (key: string): boolean => p.kind === 'assume-role' && (foldKey(key) === 'aws:viaawsservice' || CALLED_VIA.test(foldKey(key)));
+  const byService = (key: string): boolean => (p.kind === 'assume-role' || p.of !== null) && (foldKey(key) === 'aws:viaawsservice' || CALLED_VIA.test(foldKey(key)));
   const outside = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => {
     const can = p.possible.get(foldKey(d.key));
     return can !== undefined && (d.empty || (d.absent && !can(null)) || !d.values.every(can));
@@ -309,7 +347,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     add('positions', 'inconclusive', 'the history and its verified record do not fit');
     return verdict();
   }
-  equal('positions', JSON.stringify(claim.positions.map((p) => [p.stepId, p.kind])) === JSON.stringify(walked.places.map((p) => [p.stepId, p.kind])), 'there is one position for each step, in the order of the history');
+  equal('positions', JSON.stringify(claim.positions.map((p) => [p.stepId, p.kind])) === JSON.stringify(walked.places.map((p) => [p.stepId, p.kind])), 'there is one position for each step and each permission it needs, in the order of the history');
   equal('cells', claim.cells === claim.positions.reduce((n, p) => n + (p.classification?.cells.length ?? 0), 0) && claim.cells <= claim.limits.maxCells, 'the cells are counted, and within the declared total');
   if (statusNow() !== 'VERIFIED') return verdict();
 
@@ -340,7 +378,8 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       continue;
     }
     const during = (from: number, to: number): Instants => instantsOf(requests.data.filter((r) => walked.places.slice(from, to).some((p) => p.stepId === r.stepId)));
-    const [now, before] = [during(i, i + 1), during(0, i)];
+    // The requests of one step are at one time, and are compared as one call.
+    const [now, before] = [during(i, i + 1), during(0, walked.places.findIndex((p) => stepOf(p) === stepOf(place)))];
     if (!now.read) {
       at('FAILED', 'UNKNOWN', 'the request declares a time that is not read');
       continue;
@@ -350,14 +389,14 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       continue;
     }
     // The credentials of the place are issued after every step up to the one that gives them, and before each use.
-    const next = walked.places.findIndex((p) => p.stepId === place.caller.session) + 1;
+    const next = walked.places.findLastIndex((p) => stepOf(p) === place.caller.session) + 1;
     const [until, uses] = [during(0, next), during(next, i + 1)];
     if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...now.issues) > Math.min(...uses.calls)) {
       at('FAILED', 'UNKNOWN', 'the credentials of the request cannot be issued at that time');
       continue;
     }
     if (next > 0) {
-      const [least, most] = whenGiven(walked.places, next - 1, during);
+      const [least, most] = whenGiven(walked.places, walked.places.findIndex((p) => p.stepId === place.caller.session), during);
       const others = during(next, i).issues;
       if (now.issues.some((t) => t < least || t > most || others.some((x) => x !== t))) {
         at('FAILED', 'UNKNOWN', 'the credentials are not issued when the step gives them');
@@ -368,11 +407,23 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
         continue;
       }
     }
-    if (place.more && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {
-      at('FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action');
-      continue;
+    if (place.of !== null) {
+      const { stepId, documented } = place.of;
+      const [mine] = own;
+      if (mine !== undefined && !oneCall(mine, requests.data.find((r) => r.stepId === stepId))) {
+        at('FAILED', 'UNKNOWN', 'the two requests of the step are not about one call');
+        continue;
+      }
+      if (!documented && (c.engineStatus === 'denied-in-every-region' || c.engineStatus === 'depends-on-context')) {
+        at('FAILED', 'UNKNOWN', 'AWS does not say that the call needs this permission');
+        continue;
+      }
+      if (c.engineStatus !== 'unknown' && !namesBoth(c)) {
+        at('FAILED', 'UNKNOWN', 'the permission is not in a policy of the caller and in the trust policy');
+        continue;
+      }
     }
-    const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, groupEvidence: input.groupEvidence, evaluator: input.evaluator });
+    const v = await verifyRequestClassification({ classification: c, spec: spec.data, domains: own[0]?.domains ?? [], snapshot: state.value.snapshot, profileDigest: input.profileDigest, read: input.read, groupEvidence: input.groupEvidence, apart: place.apart, evaluator: input.evaluator });
     const worst = v.checks.find((x) => x.status === 'fail') ?? v.checks.find((x) => x.status === 'inconclusive');
     at(v.status, v.outcome, worst === undefined ? 'every check passes' : `${worst.id}: ${worst.detail}`);
     if (v.dependsOn !== null) depends.set(place.stepId, v.dependsOn);

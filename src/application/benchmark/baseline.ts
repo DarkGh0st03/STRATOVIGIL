@@ -11,7 +11,7 @@
  */
 import { writeNewFile } from '../../adapters/index.js';
 import { ISOLATED_STEP_BASELINE_VERSION, claimOf, isolatedSteps, needsMore, type IsolatedStep } from '../../benchmark/index.js';
-import { BASELINE_LIMITS, BASELINE_RESULT_SCHEMA, BaselineResult, BaselineStep, PathSpec, currentFragmentProfileDigest, isolatedOutcome, type BaselineReason, type BuildIdentity } from '../../domain/index.js';
+import { BASELINE_LIMITS, BASELINE_RESULT_SCHEMA, BaselineResult, BaselineStep, PathSpec, STEP_PARTS, currentFragmentProfileDigest, isolatedOutcome, partId, type BaselineReason, type BuildIdentity, type StepPart } from '../../domain/index.js';
 import { canonicalBytes, canonicalDigest, sha256Hex } from '../../foundation/index.js';
 import { prepareGroupSources, type GroupSources } from '../../validation/index.js';
 import { analysisVersions } from '../analysis-run.js';
@@ -73,7 +73,8 @@ async function baselineOf({ input, about }: ClassificationInputs, options: Basel
   const parsed = PathSpec.safeParse(input.spec);
   if (!parsed.success) return fail('input-error', 'path', ...parsed.error.issues.slice(0, 20).map((i) => ({ code: 'malformed-path', message: `${i.path.map(String).join('/').slice(0, 256)}: ${i.code}` })));
   const spec = parsed.data;
-  const steps = new Set(spec.steps.map((s) => s.stepId));
+  // A permission that a step needs beside its action may have a request too. This baseline does not ask for it, and such a step stays unknown.
+  const steps = new Set(spec.steps.flatMap((s) => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : [])]));
   // The files that the classification of the path refuses for their requests are refused here too.
   if (new Set(spec.requests.map((r) => r.stepId)).size !== spec.requests.length || spec.requests.some((r) => !steps.has(r.stepId))) return fail('input-error', 'path', { code: 'requests', message: 'the requests are one for each step at most, and each is of a step' });
   const groups = input.groupEvidence === undefined ? undefined : prepareGroupSources(input.groupEvidence, input.snapshot);

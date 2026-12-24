@@ -28,6 +28,8 @@ export const DOC_SOURCES = Object.freeze({
   'IAM-GROUPS': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/id_groups.html',
   'IAM-NOTPRIN': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html',
   'SAR-SQS': 'https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonsqs.html',
+  'IAM-SOURCE-IDENTITY': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_monitor.html',
+  'IAM-SESSION-TAGS': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html',
   'SAR-STS': 'https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecuritytokenservice.html',
   /** The machine-readable form of the page for IAM, which the page itself is too long to be read whole. */
   'SAR-IAM': 'https://servicereference.us-east-1.amazonaws.com/v1/iam/iam.json',

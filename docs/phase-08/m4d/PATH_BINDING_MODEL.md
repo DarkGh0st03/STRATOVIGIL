@@ -48,7 +48,7 @@ issue with a code, the step it is about and a subject. Nothing is repaired.
 | `target` | the principal the step is on, by ARN |
 | `parameter` | every parameter once, with the same text |
 | `free-parameter` | the candidate leaves no parameter open |
-| `request` | exactly one readable request for each step, and none for another step |
+| `request` | exactly one readable request for each step and for each [permission beside a role assumption](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption), and no other |
 | `goal` | the action and the resource of the last step |
 | `assumption` | every assumption of a request or of a declared key domain is declared by the candidate, by identifier, and no identifier twice |
 | `domain` | the accounts and services of the path, and the regions its requests name, are inside the domain of the candidate, and the steps inside its bound |

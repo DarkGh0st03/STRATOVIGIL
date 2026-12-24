@@ -28,7 +28,7 @@ const facts = (service: string, action: string, type: string): Parameters<typeof
 
 describe('AC/DC registry seed (MC1)', () => {
   it('is versioned and every entry and class cites documentation that exists in the source list', () => {
-    expect(REGISTRY_VERSION).toBe('0.4.0');
+    expect(REGISTRY_VERSION).toBe('0.5.0');
     for (const entry of REGISTRY) {
       expect(entry.citations.length, entry.entryId).toBeGreaterThan(0);
       for (const c of [...entry.citations, ...entry.classes.flatMap((k) => k.citations), ...entry.unmodelled.flatMap((u) => u.citations), ...entry.limitations.flatMap((l) => l.citations)]) {
@@ -45,7 +45,7 @@ describe('AC/DC registry seed (MC1)', () => {
         }
       }
       expect(entry.classes.filter((k) => k.capability.grant).map((k) => k.policyClass).sort()).toEqual(
-        entry.entryId === 'sts-assume-role' ? ['identity', 'identity-group', 'trust'] : /^(?:iam|ec2)-/u.test(entry.entryId) ? ['identity', 'identity-group'] : ['identity', 'identity-group', 'resource'],
+        entry.entryId.startsWith('sts-') ? ['identity', 'identity-group', 'trust'] : /^(?:iam|ec2)-/u.test(entry.entryId) ? ['identity', 'identity-group'] : ['identity', 'identity-group', 'resource'],
       );
     }
   });
@@ -54,6 +54,8 @@ describe('AC/DC registry seed (MC1)', () => {
     expect(registryEntryFor(facts('sts', 'AssumeRole', 'role'))?.entryId).toBe('sts-assume-role');
     expect(registryEntryFor(facts('sts', 'assumerole', 'role'))?.entryId).toBe('sts-assume-role');
     expect(registryEntryFor(facts('sts', 'AssumeRoleWithSAML', 'role'))).toBeNull();
+    expect(['SetSourceIdentity', 'TagSession', 'SetContext'].map((a) => registryEntryFor(facts('sts', a, 'role'))?.entryId)).toEqual(['sts-set-source-identity', 'sts-tag-session', undefined]);
+    expect(registryEntryFor(facts('sts', 'TagSession', 'user'))).toBeNull();
     expect(registryEntryFor(facts('sqs', 'SendMessage', 'queue'))?.entryId).toBe('sqs-queue');
     expect(registryEntryFor(facts('kms', 'Decrypt', 'key'))?.entryId).toBe('kms-key');
     expect(registryEntryFor(facts('s3', 'GetObject', 'object'))?.entryId).toBe('s3');

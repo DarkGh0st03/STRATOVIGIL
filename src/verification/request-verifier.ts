@@ -68,9 +68,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.15.0';
+export const REQUEST_VERIFIER_VERSION = '0.16.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.7.0', resolver: '0.8.0', contextBuilder: '0.6.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.8.0', resolver: '0.8.0', contextBuilder: '0.6.0', conclusionRules: '0.6.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -99,6 +99,8 @@ export interface RequestVerificationInput {
   readonly read: (ref: ArtifactRef) => Promise<Uint8Array | null>;
   /** The normalized group evidence the claim was made with; left out or null when there was none. */
   readonly groupEvidence?: unknown;
+  /** The permissions beside the action of a role assumption whose own requests the caller verifies: `sts:SetSourceIdentity`, `sts:TagSession`. */
+  readonly apart?: ReadonlySet<string>;
   readonly evaluator: Evaluator;
 }
 
@@ -155,10 +157,15 @@ interface Launched {
 }
 const ASSUME: Act = { entry: 'sts-assume-role', target: ROLE_ARN, assumes: true, changes: false };
 const [CHANGE_ROLE, CHANGE_USER]: readonly [Act, Act] = [{ entry: 'iam-role-write', target: ROLE_ARN, assumes: false, changes: true }, { entry: 'iam-user-write', target: USER_ARN, assumes: false, changes: true }];
+/** The permissions a role assumption needs when it passes something. AWS lists the keys of each, and the other keys of the call are not among them. */
+const PASSING: Act = { entry: 'sts-set-source-identity', target: ROLE_ARN, assumes: true, changes: false };
+const TAGGING: Act = { entry: 'sts-tag-session', target: ROLE_ARN, assumes: true, changes: false };
 const PASS: Act = { entry: 'iam-pass-role', target: ROLE_ARN, assumes: false, changes: false };
 /** The calls that change one role or one user, by their names in the IAM API. */
 const ACTS: ReadonlyMap<string, Act> = new Map([
   ['sts:AssumeRole', ASSUME],
+  ['sts:SetSourceIdentity', PASSING],
+  ['sts:TagSession', TAGGING],
   ['iam:PassRole', PASS],
   ...['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_ROLE] as const),
   ...['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_USER] as const),
@@ -191,6 +198,13 @@ function actOf(spec: RequestSpec): Act | null {
 }
 /** What AWS says a policy that grants or denies `iam:PassRole` cannot rely on: a tag of the role. */
 const UNRELIABLE = /^(?:aws|iam):resourcetag\//u;
+/** The keys on which a policy of this act cannot rely, or of which AWS does not say that its requests have them. */
+const UNSAID: ReadonlyMap<Act, RegExp> = new Map([
+  [PASS, UNRELIABLE],
+  [PASSING, /^(?:sts:(?:externalid|rolesessionname|transitivetagkeys)$|aws:tagkeys$|aws:requesttag\/)/u],
+  [TAGGING, /^sts:(?:externalid|rolesessionname|sourceidentity)$/u],
+]);
+const unsaid = (act: Act, key: string): boolean => UNSAID.get(act)?.test(key) === true;
 
 /** Roles that belong to an AWS service: the account does not change them. */
 const SERVICE_OWNED = /:role\/aws-(?:service-role|reserved)\//u;
@@ -231,14 +245,14 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
  * nothing is asked here: it is never confirmed as allowed. `aws:SourceIdentity`
  * is that of the calling session, which passes it on.
  */
-export function needsMore(key: string): boolean {
+export function needsMore(key: string, apart: ReadonlySet<string> = new Set()): boolean {
   const k = foldKey(key);
   const colon = k.indexOf(':');
   const service = k.slice(0, colon);
   const name = k.slice(colon + 1);
-  if (name === 'sourceidentity') return service === 'aws' || service === 'sts';
-  if (service === 'aws') return name === 'tagkeys' || name.startsWith('requesttag/');
-  return service === 'sts' && (name === 'transitivetagkeys' || name.startsWith('requestcontext'));
+  if (name === 'sourceidentity') return (service === 'aws' || service === 'sts') && !apart.has('sts:SetSourceIdentity');
+  if (service === 'aws') return (name === 'tagkeys' || name.startsWith('requesttag/')) && !apart.has('sts:TagSession');
+  return service === 'sts' && ((name === 'transitivetagkeys' && !apart.has('sts:TagSession')) || name.startsWith('requestcontext'));
 }
 /** The assumption of every Allow: the request passes and inherits nothing of the kind that it does not declare. */
 const NOTHING_UNDECLARED = 'model-no-undeclared-session-elements';
@@ -317,7 +331,7 @@ function subjectOf(key: string, spec: RequestSpec): string {
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (!canHave(key, none ? [] : values, a.user, spec)) return false;
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
-  if (a.act === PASS && UNRELIABLE.test(key)) return false;
+  if (unsaid(a.act, key)) return false;
   const launched = launchedOf(spec);
   if (launched !== null) {
     if (key === 'ec2:region') return values.every((v) => v === launched.region);
@@ -351,7 +365,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || (a.act === PASS && UNRELIABLE.test(key))) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || unsaid(a.act, key)) return true;
   if (agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   const launched = launchedOf(spec);
   if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
@@ -793,10 +807,11 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const candidates = documents.flatMap((d, p) => statementsOf(d).map((_s, i) => nameOf(p, i))).filter((n) => !unread.has(n) && !never.has(n));
   // A call that is said to carry something, or is left free to, needs more than this action, whether or not a condition names it.
   // Where the regions of a key are apart, each cell says for itself whether the key is there.
-  const apart = (key: string): boolean => keys.some((k) => k.key === foldKey(key));
-  const carries = actors.value.act.assumes && (
-    spec.data.declaredContext.some((d) => needsMore(d.key) && !apart(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
-    domains.data.some((d) => needsMore(d.key) && !apart(d.key) && d.values.length > 0));
+  const inCells = (key: string): boolean => keys.some((k) => k.key === foldKey(key));
+  const whole = actors.value.act === ASSUME;
+  const carries = whole && (
+    spec.data.declaredContext.some((d) => needsMore(d.key, input.apart) && !inCells(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
+    domains.data.some((d) => needsMore(d.key, input.apart) && !inCells(d.key) && d.values.length > 0));
   const scene: Scene = { order, set: set.value, spec: spec.data, sameAccount: accountOf(actors.value.callerArn) === spec.data.resourceAccountId, user: actors.value.user, act: actors.value.act, unread };
 
   const isDeny = (name: string): boolean => {
@@ -836,7 +851,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
       mine = decide(await ask(held), scene, held);
       asked.set(question, mine);
     }
-    if (mine.decision === 'allow' && (carries || keys.some((k, i) => actors.value.act.assumes && needsMore(k.key) && k.regions[cell.regions[i] ?? -1]?.presence === 'present'))) mine = { decision: 'unknown', why: 'the call needs a permission beside sts:AssumeRole' };
+    if (mine.decision === 'allow' && (carries || keys.some((k, i) => whole && needsMore(k.key, input.apart) && k.regions[cell.regions[i] ?? -1]?.presence === 'present'))) mine = { decision: 'unknown', why: 'the call needs a permission beside sts:AssumeRole' };
     decisions.push({ regions: cell.regions, decision: mine.decision });
     if (mine.decision === 'unknown') checks.add(`cell:${String(n)}`, 'inconclusive', mine.why);
     else {
@@ -870,10 +885,10 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   if (launchedOf(spec.data)?.id === '*') required.add(listing('model-created-resource-name', 'a resource that the call creates is authorized under the ARN of its type that ends in /*'));
   if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
   for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));
-  if (actors.value.act.assumes && decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);
+  if (whole && decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);
   // Whether a cell that could not be rebuilt is allowed is open, and so is what an Allow there would rest on.
   const listed = claim.assumptions.map((a) => listing(a.assumptionId, a.subject));
-  if (actors.value.act.assumes && status === 'unknown' && listed.includes(NOTHING_UNDECLARED_LISTED)) required.add(NOTHING_UNDECLARED_LISTED);
+  if (whole && status === 'unknown' && listed.includes(NOTHING_UNDECLARED_LISTED)) required.add(NOTHING_UNDECLARED_LISTED);
   checks.equal('assumptions', sameList(required, listed), 'the listed assumptions, and what each is about, are those the conclusion rests on');
 
   if (status === 'allowed-in-every-region') return verdict('VALIDATED');

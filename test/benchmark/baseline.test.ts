@@ -152,7 +152,7 @@ describe('the baseline next to the product', () => {
 
   it('differs where a session carries a constraint into the next step', async () => {
     // The second call passes another source identity than the one its session has: it can never be made.
-    const spec = chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }, second(APP, { sourceIdentity: 'another' })]);
+    const spec = chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', beside: true }, second(APP, { sourceIdentity: 'another', beside: true })]);
     const [b, p] = [await measured(spec), await product(spec)];
     expect([p['bound'], p['outcome']]).toEqual([true, 'REJECTED']);
     expect([b.engineOutcome, b.outcome]).toEqual(['UNKNOWN', 'UNKNOWN']);
@@ -275,7 +275,7 @@ describe('a step that cannot be asked', () => {
 
   it('has the source identity that its session hands on, as in the product', async () => {
     const handed = says('sts:SourceIdentity', 'someone');
-    const [b, p] = await Promise.all([measured, product].map((f) => f(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }, second(UNSOURCED, handed)]))));
+    const [b, p] = await Promise.all([measured, product].map((f) => f(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', beside: true }, second(UNSOURCED, { ...handed, beside: true })]))));
     expect([(p as Json)['bound'], (p as Json)['outcome']]).toEqual([true, 'REJECTED']);
     expect(b).toMatchObject({ engineOutcome: 'REJECTED', outcome: 'REJECTED', steps: [{ outcome: 'UNKNOWN' }, { outcome: 'REJECTED', reasons: [] }] });
     // A user has no session that could hand one on.
@@ -326,7 +326,7 @@ describe('what a call needs beside its action', () => {
   });
 
   it('keeps an allowed step unknown, as in the product, and leaves a denied one denied', async () => {
-    const [allowed, denied] = [chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }]), chain(BOB, [FIRST, second(OTHER, { sourceIdentity: 'someone' })])];
+    const [allowed, denied] = [chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }]), chain(BOB, [FIRST, second(OTHER, { sourceIdentity: 'someone', beside: true })])];
     const [a, d] = [await measured(allowed), await measured(denied)];
     expect([a.engineOutcome, a.outcome, codes(a, 1)]).toEqual(['UNKNOWN', 'UNKNOWN', ['additional-permission-not-modelled']]);
     expect((await product(allowed))['outcome']).toBe('UNKNOWN');

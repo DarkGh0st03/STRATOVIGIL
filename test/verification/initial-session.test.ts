@@ -162,12 +162,12 @@ describe('the requests of a history that begins in a session', () => {
     expect(await outcome({ begins: held(), ...says(assumed('aws:SourceIdentity', null)) })).toEqual(['VERIFIED', 'VALIDATED']);
     // A source identity goes along with a role assumption, which then needs a permission of its own.
     const inherits: HistoryCase = { begins: held({ sourceIdentity: 'alice' }) };
-    expect((await classify(inherits)).claim.positions[0]?.reasons.map((r) => r.code)).toEqual(['additional-permission-not-modelled']);
+    expect((await classify(inherits)).claim.positions.map((p) => [p.stepId, p.reasons.map((r) => r.code)])).toEqual([['s2', []], ['s2.set-source-identity', ['no-request']]]);
     for (const c of [inherits, { ...inherits, ...own }]) {
       const { input, claim } = await classify(c);
       expect((await verify(claim, input)).outcome).toBe('UNKNOWN');
       const f = await verify({ ...structuredClone((await classify({ begins: held() })).claim), binding: claim.binding }, input);
-      expect([f.status, f.outcome, f.positions[0]?.detail]).toEqual(['FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action']);
+      expect([f.status, f.outcome, f.checks.find((x) => x.status === 'fail')?.id]).toEqual(['FAILED', 'UNKNOWN', 'positions']);
     }
     const policy = await classify({ begins: held({ sessionPolicy: true }), last: null, changes: [{ op: 'delete', name: 'ask' }] });
     expect(policy.claim.positions[0]?.reasons.map((r) => r.code)).toEqual(['request-mismatch']);
@@ -272,7 +272,8 @@ describe('a candidate that begins in a session', () => {
     ['a policy that a candidate cannot say', held({ sessionPolicy: true }), {}, ['initial-state']],
     ['long-term credentials', held(), { capabilities: ['long-term-credentials'] }, ['foothold']],
   ])('%s', (_name, begins, state, differences) => {
-    const h = historyCase(begins === undefined ? {} : { begins }, evaluator);
+    const beside = [...(typeof begins?.sourceIdentity === 'string' ? ['s2.set-source-identity'] : []), ...((begins?.transitiveTagKeys.length ?? 0) > 0 ? ['s2.tag-session'] : [])];
+    const h = historyCase(begins === undefined ? {} : { begins, requests: Object.fromEntries(beside.map((id) => [id, {}])) }, evaluator);
     const common = { candidate: candidate(state), history: h.history, suppliedHistory: { kind: 'canonical', sha256: 'a'.repeat(64), size: 1 } as const, startOverlay: { overlayDigest: h.m1.overlay.overlayDigest, generation: 0 }, snapshot: h.snapshot, requests: h.requests, documents: [] };
     const bound = bindPath(common);
     if (!bound.ok) throw new Error(bound.issues.join('; '));

@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.4.0';
+export const REGISTRY_VERSION = '0.5.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -230,7 +230,29 @@ const launch = (type: (typeof LAUNCH_RESOURCES)[number]): RegistryEntry => ({
   citations: [C('SAR-EC2', `RunInstances: ${type}`), C('IAM-EL', 'Policy evaluation logic')],
 });
 
+/**
+ * A permission that a role assumption needs beside `sts:AssumeRole` when it
+ * passes something: no API call has this name. AWS lists the condition keys
+ * of each; whether the other keys of the call are there too is not said.
+ */
+const besideAssumption = (entryId: string, action: string, what: string, notListed: readonly string[], section: string): RegistryEntry => ({
+  entryId,
+  description: `sts:${action} on an IAM role: the permission to pass ${what} when the role is assumed`,
+  service: 'sts',
+  actions: [action],
+  resourceTypes: ['role'],
+  exact: true,
+  unreliableKeys: ['sts:externalid', 'sts:rolesessionname', ...notListed],
+  resourceGrantRequired: 'always',
+  classes: [IDENTITY, IDENTITY_GROUP, resourceRule('trust', [C('IAM-ROLEUSER', 'Granting a user permissions to switch roles: the trust policy and the identity policy'), C('IAM-XA', 'Cross-account policy evaluation logic')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+  unmodelled: [],
+  limitations: [AUTHORIZATION_ONLY, { text: 'one permission of a role assumption, which also needs sts:AssumeRole', citations: [C('STS-AR', 'AssumeRole request parameters')] }],
+  citations: [C('SAR-STS', `Permission-only actions: ${action}`), C(action === 'TagSession' ? 'IAM-SESSION-TAGS' : 'IAM-SOURCE-IDENTITY', section), C('ORG-RCP', 'AWS Security Token Service (sts) supports RCPs')],
+});
+
 export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
+  besideAssumption('sts-set-source-identity', 'SetSourceIdentity', 'a source identity', ['aws:tagkeys', 'aws:requesttag/', 'sts:transitivetagkeys'], 'permissions for sts:SetSourceIdentity are required in both the permissions policy of the principal who is assuming the role and in the role trust policy of the target role'),
+  besideAssumption('sts-tag-session', 'TagSession', 'session tags', ['sts:sourceidentity'], 'you must have the sts:TagSession permissions-only action in your policy'),
   {
     entryId: 'sts-assume-role',
     description: 'sts:AssumeRole on an IAM role (the request context needed by the AssumeRole transition family)',

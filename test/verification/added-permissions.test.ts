@@ -365,18 +365,15 @@ describe('a step of a history that carries tags or a source identity', () => {
   it.each(Object.entries(steps))('%s: the position is unknown, also when its request says nothing of it', async (_name, c) => {
     const { input, claim } = await classify(c);
     expect(input.conclusion.outcome).toBe('consistent');
-    expect(at(claim, 's2')).toMatchObject({ classification: null, reasons: [{ code: 'additional-permission-not-modelled', stage: 'evaluation' }] });
-    expect((await verify(claim, input)).positions.at(-1)).toMatchObject({ stepId: 's2', status: 'VERIFIED', outcome: 'UNKNOWN' });
-    // The claim of the same request without the element is true of the policies and false of the step.
-    const plain = await classify({});
-    const altered = structuredClone(claim);
-    const p = at(altered, 's2');
-    const allowed = at(plain.claim, 's2')?.classification ?? null;
-    if (p === undefined || allowed === null) throw new Error('no position');
-    Object.assign(p, { classification: allowed, reasons: [] });
-    altered.cells += allowed.cells.length;
+    const part = Object.keys(c.last ?? {}).includes('sourceIdentity') || c.first?.sourceIdentity !== undefined ? 's2.set-source-identity' : 's2.tag-session';
+    expect([at(claim, 's2')?.classification?.engineStatus, claim.engineStatus]).toEqual(['allowed-in-every-region', 'unknown']);
+    expect(at(claim, part)).toMatchObject({ kind: 'part', classification: null, reasons: [{ code: 'no-request', stage: 'input' }] });
+    const honest = await verify(claim, input);
+    expect([honest.status, honest.outcome, honest.positions.map((p) => p.stepId).at(-1)]).toEqual(['VERIFIED', 'UNKNOWN', part]);
+    // Without the permission the claim is true of its positions and false of the step.
+    const altered = { ...structuredClone(claim), positions: claim.positions.filter((p) => p.kind !== 'part'), engineStatus: 'allowed-at-every-position', reasons: [] };
     const v = await verify(altered, input);
-    expect([v.status, v.outcome, v.positions.at(-1)?.detail]).toEqual(['FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action']);
+    expect([v.status, v.outcome, v.checks.find((x) => x.status === 'fail')?.id]).toEqual(['FAILED', 'UNKNOWN', 'positions']);
   });
 
   it('a denial of the step stands', async () => {
@@ -421,9 +418,9 @@ describe('a step of a history that carries tags or a source identity', () => {
       const altered = structuredClone(claim);
       const p = at(altered, 's2');
       if (p === undefined) throw new Error('no position');
-      Object.assign(p, { classification: other ?? (await classify({ inline: { a: doc(deny()) } })).claim.positions.at(-1)?.classification, reasons: [] });
+      Object.assign(p, { classification: other ?? (await classify({ inline: { a: doc(deny()) } })).claim.positions.find((x) => x.stepId === 's2')?.classification, reasons: [] });
       altered.cells = altered.positions.reduce((n, x) => n + (x.classification?.cells.length ?? 0), 0);
-      expect([name, (await verify(altered, input)).positions.at(-1)?.detail]).toEqual([name, 'the request is not the act of the step']);
+      expect([name, (await verify(altered, input)).positions.find((x) => x.stepId === 's2')?.detail]).toEqual([name, 'the request is not the act of the step']);
     }
   });
 
@@ -451,7 +448,7 @@ describe('a step of a history that carries tags or a source identity', () => {
       altered.cells += denied?.classification?.cells.length ?? 0;
       Object.assign(altered, { engineStatus: 'denied-at-a-position', decidedBy: 's2', reasons: [] });
       const f = await verify(altered, input);
-      expect([i, f.status, f.outcome, f.positions.at(-1)?.detail]).toEqual([i, 'FAILED', 'UNKNOWN', 'the request is not the act of the step']);
+      expect([i, f.status, f.outcome, f.positions.find((x) => x.stepId === 's2')?.detail]).toEqual([i, 'FAILED', 'UNKNOWN', 'the request is not the act of the step']);
     }
   });
 });

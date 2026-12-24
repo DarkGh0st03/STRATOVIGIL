@@ -5,7 +5,7 @@
  * Every step, request and document is written by the test; nothing builds or
  * searches a history. Synthetic evidence only.
  */
-import { INITIAL_SESSION, M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, type DeclaredKeyDomain, type InitialSession, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type WrittenDocument } from '../../src/domain/index.js';
+import { INITIAL_SESSION, M1_ADAPTER_WRITER, REQUEST_SPEC_SCHEMA, STEP_PARTS, partId, type DeclaredKeyDomain, type InitialSession, type OverlayLayer, type PositionRequest, type RequestSpec, type StateOverlay, type StepPart, type WrittenDocument } from '../../src/domain/index.js';
 import { applyWriteSet, m1ContentValue, type GroupEvidenceSupply } from '../../src/evidence/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { prepareGroupSources, recordTransitionHistory, type ClassifyHistoryInput } from '../../src/validation/index.js';
@@ -45,7 +45,7 @@ export interface HistoryCase {
   readonly last?: Assume | null;
   /** After that the session of `target` assumes `app` again (`s3`). */
   readonly returns?: true;
-  /** Changes of the requests, by step; null leaves the request out. */
+  /** Changes of the requests, by step; null leaves the request out. That of a permission beside the step (`s2.tag-session`) is there only when it is named here. */
   readonly requests?: Readonly<Record<string, Partial<RequestSpec> | null>>;
   readonly domains?: Readonly<Record<string, readonly DeclaredKeyDomain[]>>;
   readonly world?: Partial<WorldSpec>;
@@ -151,7 +151,12 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
   });
   const requests = steps.flatMap(({ stepId }): PositionRequest[] => {
     const change = c.requests?.[stepId];
-    return change === null ? [] : [{ stepId, spec: { ...acts[stepId], ...change }, domains: [...(c.domains?.[stepId] ?? [])] }];
+    const beside = (Object.keys(STEP_PARTS) as StepPart[]).flatMap((part): PositionRequest[] => {
+      const id = partId(stepId, part);
+      const own = c.requests?.[id];
+      return own == null ? [] : [{ stepId: id, spec: { ...acts[stepId], requestId: `req-${id}`, action: STEP_PARTS[part], ...own }, domains: [...(c.domains?.[id] ?? [])] }];
+    });
+    return [...(change === null ? [] : [{ stepId, spec: { ...acts[stepId], ...change }, domains: [...(c.domains?.[stepId] ?? [])] }]), ...beside];
   });
   const ref = (fill: string) => ({ kind: 'canonical', sha256: fill.repeat(64), size: 1 }) as const;
   return { history, conclusion: record.conclusion, references: { suppliedHistory: ref('a'), historyVerification: ref('b') }, m1, overlays, snapshot: evidence.snapshot, requests, documents, store, evaluator, ...(groups === undefined ? {} : { groups: sources?.value, groupEvidence: groups.supply.evidence }) };

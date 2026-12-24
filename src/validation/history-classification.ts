@@ -24,16 +24,20 @@ import {
   PositionRequest,
   REQUEST_CLASSIFICATION_LIMITS,
   RequestSpec,
+  STEP_PARTS,
   WrittenDocument,
+  partId,
   type ClassificationReason,
   type HistoryConclusion,
   type HistoryPosition,
   type HistoryPrincipalRecord,
   type InitialSession,
   type M1OverlayAdapterOutput,
+  type RequestClassification,
   type SlotKey,
   type Snapshot,
   type StateOverlay,
+  type StepPart,
   type TransitionHistory,
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
@@ -47,7 +51,7 @@ import { classifyRequest } from './request-classification.js';
 import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.9.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.10.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -138,11 +142,11 @@ function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], 
 }
 
 /** What keeps a request from being the act of a step by this caller, or null. */
-function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instanceArn: string | null): string | null {
+function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instanceArn: string | null, part: StepPart | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
   const target = step.kind === 'assume-role' ? step.target.identityId : (claimOf(step)?.target.identityId ?? '');
   if (spec.resourceArn !== arnOf(target)) return 'the resource is not the target of the step';
-  if (spec.action !== (step.kind === 'assume-role' ? 'sts:AssumeRole' : claimOf(step)?.operation)) return 'the action is not that of the step';
+  if (spec.action !== (part !== null ? STEP_PARTS[part] : step.kind === 'assume-role' ? 'sts:AssumeRole' : claimOf(step)?.operation)) return 'the action is not that of the step';
   if (caller.session !== null) {
     if (caller.sessionPolicy ? spec.sessionPolicy.state === 'none' : spec.sessionPolicy.state === 'declared') return 'the session policy is not that of the session';
     const source = declared(spec, 'aws:sourceidentity');
@@ -201,16 +205,50 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   return null;
 }
 
+/** A permission that a role assumption needs beside its action. `certain` is false when AWS does not say whether it does. */
+interface Part {
+  readonly part: StepPart;
+  readonly certain: boolean;
+}
+
 /**
- * What the act of a step carries that needs a permission beside
- * `sts:AssumeRole`, passed by the step or inherited from the session that
- * acts; null when nothing. Whether inherited transitive tags need
- * `sts:TagSession` is not documented, so they count.
+ * The permissions the act of a step needs beside `sts:AssumeRole`, for what
+ * the step passes or the acting session hands on. Whether transitive tags
+ * that are only handed on need `sts:TagSession` is not documented.
  */
-function carried(step: Step, caller: HistoryPrincipalRecord): string | null {
-  if (step.kind !== 'assume-role') return null;
-  if (step.sourceIdentity !== null || caller.sourceIdentity !== null) return 'a source identity (sts:SetSourceIdentity)';
-  return step.sessionTags.length + step.transitiveTagKeys.length + caller.transitiveTagKeys.length > 0 ? 'session tags (sts:TagSession)' : null;
+function partsOf(step: Step, caller: HistoryPrincipalRecord): Part[] {
+  if (step.kind !== 'assume-role') return [];
+  const passes = step.sessionTags.length + step.transitiveTagKeys.length > 0;
+  return [
+    ...(step.sourceIdentity !== null || caller.sourceIdentity !== null ? [{ part: 'set-source-identity' as const, certain: true }] : []),
+    ...(passes || caller.transitiveTagKeys.length > 0 ? [{ part: 'tag-session' as const, certain: passes }] : []),
+  ];
+}
+
+/** Everything a request declares of a key that every request of one call has alike: those of the caller, of the network and of the call, and not those of a resource. */
+function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains']): Map<string, string> {
+  const shared = (key: string): boolean => /^(?:aws|sts):/u.test(key) && !key.startsWith('aws:resource');
+  const said = new Map<string, unknown[]>();
+  const add = (key: string, what: unknown): void => {
+    if (shared(normalizeKey(key))) said.set(normalizeKey(key), [...(said.get(normalizeKey(key)) ?? []), what]);
+  };
+  for (const { key, value, justification } of spec.declaredContext) add(key, [value, justification]);
+  for (const { key: _key, ...states } of domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) add(_key, states);
+  return new Map([...said].map(([key, what]) => [key, digestOf(what)]));
+}
+
+/** In what two requests of one call contradict each other, or null. */
+function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains']): string | null {
+  if (digestOf([a.sessionPolicy, a.network]) !== digestOf([b.sessionPolicy, b.network])) return 'the session policy or the network is not that of the other request of the step';
+  const other = sharedDeclarations(b, db);
+  for (const [key, what] of sharedDeclarations(a, da)) if (other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
+  return null;
+}
+
+/** Whether every Allow rests on a policy of the caller and on the trust policy: AWS asks for the permission in both. */
+function inBoth(c: RequestClassification): boolean {
+  const classes = (cell: RequestClassification['cells'][number]): (string | undefined)[] => cell.decisive.map((d) => c.policies[d.policy]?.policyClass);
+  return c.cells.filter((cell) => cell.decision === 'allow').every((cell) => classes(cell).includes('trust') && classes(cell).some((x) => x === 'identity' || x === 'identity-group'));
 }
 
 /** Every time that a request may have in these keys by what it declares, with the key that says it: those that are certain and those of a domain. `at` is null for a text that is not read as a time. */
@@ -225,6 +263,7 @@ function timesOf(keys: readonly string[], spec: RequestSpec, domains: PositionRe
 class TimeSoFar {
   /** The last time that a request, or the issue of its credentials, has said. */
   private latest = -Infinity;
+  private ofStep: number[] = [];
   /** The credentials that act now: what had been said when a step gave them, and the first and the last time of a request that they make. */
   private given = -Infinity;
   private used: readonly [number, number] = [Infinity, -Infinity];
@@ -241,7 +280,8 @@ class TimeSoFar {
     const [times, issues] = [own.map((t) => t.at ?? 0), issued.map((t) => second(t.at ?? 0))];
     const early = own.find((t) => (t.at ?? 0) < this.latest);
     this.used = [Math.min(this.used[0], ...times), Math.max(this.used[1], ...times)];
-    this.latest = Math.max(this.latest, ...times, ...issues);
+    // The requests of one step have one time, which is compared with that of the step before.
+    this.ofStep.push(...times, ...issues);
     const [from, to] = this.issued;
     // All the requests of a session have the credentials of one issue.
     if (issues.length > 0) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
@@ -252,10 +292,18 @@ class TimeSoFar {
     return second(this.used[1]) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }
 
-  /** The step gives the credentials of the next ones, at the time that its request says or, when it says none, before its own credentials end. */
-  gives(request: PositionRequest | undefined, chained: boolean): void {
-    const spec = RequestSpec.safeParse(request?.spec);
-    const said = spec.success ? timesOf(['aws:currenttime', 'aws:epochtime'], spec.data, request?.domains ?? []).flatMap((t) => (t.at === null ? [] : [second(t.at)])) : [];
+  /** The requests that come now are those of the next step. */
+  next(): void {
+    this.latest = Math.max(this.latest, ...this.ofStep);
+    this.ofStep = [];
+  }
+
+  /** The step that ends gives the credentials of the next ones, at the time that its requests say or, when they say none, before its own credentials end. */
+  gives(requests: readonly PositionRequest[], chained: boolean): void {
+    const said = requests.flatMap(({ spec: raw, domains }) => {
+      const spec = RequestSpec.safeParse(raw);
+      return spec.success ? timesOf(['aws:currenttime', 'aws:epochtime'], spec.data, domains).flatMap((t) => (t.at === null ? [] : [second(t.at)])) : [];
+    });
     this.issued = said.length > 0 ? [Math.max(...said), Math.min(...said)] : [second(this.latest), this.issued[1] + this.life];
     this.life = 1000 * (chained ? LIFE.chained : LIFE.role);
     [this.given, this.used] = [this.latest, [Infinity, -Infinity]];
@@ -287,7 +335,9 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   });
   const byStep = new Map(requests.data.map((r) => [r.stepId, r]));
   if (byStep.size !== requests.data.length) return { ok: false, issues: ['requests: two requests for one step'] };
-  const known = new Set(steps.map((s) => s.stepId));
+  const names = steps.flatMap((s) => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : [])]);
+  const known = new Set(names);
+  if (known.size !== names.length) return { ok: false, issues: ['history: a step has the name of a part of another'] };
   const stray = requests.data.find((r) => !known.has(r.stepId));
   if (stray !== undefined) return { ok: false, issues: [`requests: the history has no step ${stray.stepId}`] };
   const snapshotDigest = canonicalDigest(input.snapshot);
@@ -332,42 +382,55 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   const time = new TimeSoFar();
   let overlayDigest = input.history.pre.overlayDigest;
   for (const [i, step] of steps.entries()) {
-    const none = (...reasons: ClassificationReason[]): void => {
-      positions.push({ stepId: step.stepId, kind: step.kind, classification: null, reasons });
-    };
     const overlay = overlays.get(overlayDigest);
     const state = overlay === undefined ? ({ ok: false, reason: 'the overlay of the position is not in the environment' } as const) : projectPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys, documents: documents.data, caller: { identityId: caller.identityId, session: caller.session === null ? null : { stepId: caller.session, sessionName } } });
-    const request = byStep.get(step.stepId);
-    const spec = RequestSpec.safeParse(request?.spec);
-    if (request === undefined) none(reason('no-request', 'input', step.stepId, 'supplied requests'));
-    else if (!spec.success) none(reason('request-malformed', 'input', step.stepId, spec.error.issues[0]?.message ?? ''));
-    else if (!state.ok) none(reason('state-not-projected', 'sources', step.stepId, state.reason));
-    else {
-      const apart = time.apart(spec.data, request.domains);
-      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf, caller.session === INITIAL_SESSION && held?.origin.kind === 'ec2-instance' ? held.origin.instanceArn : null) ?? apart;
-      const extra = carried(step, caller);
-      const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
-      if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));
-      else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
+    const parts = partsOf(step, caller);
+    const whole = byStep.get(step.stepId);
+    const wholeSpec = RequestSpec.safeParse(whole?.spec);
+    for (const p of [null, ...parts]) {
+      const id = p === null ? step.stepId : partId(step.stepId, p.part);
+      const none = (...reasons: ClassificationReason[]): void => {
+        positions.push({ stepId: id, kind: p === null ? step.kind : 'part', classification: null, reasons });
+      };
+      const request = byStep.get(id);
+      const spec = RequestSpec.safeParse(request?.spec);
+      if (request === undefined) none(reason('no-request', 'input', id, p === null ? 'supplied requests' : `the step needs ${STEP_PARTS[p.part]} too`));
+      else if (!spec.success) none(reason('request-malformed', 'input', id, spec.error.issues[0]?.message ?? ''));
+      else if (!state.ok) none(reason('state-not-projected', 'sources', id, state.reason));
       else {
-        const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left } });
-        if (!c.ok) none(reason('request-not-classified', 'input', step.stepId, c.issues[0] ?? ''));
-        else if (extra !== null && (c.value.engineStatus === 'allowed-in-every-region' || c.value.engineStatus === 'depends-on-context')) none(reason('additional-permission-not-modelled', 'evaluation', step.stepId, extra));
+        const apart = time.apart(spec.data, request.domains);
+        const wrong =
+          mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf, caller.session === INITIAL_SESSION && held?.origin.kind === 'ec2-instance' ? held.origin.instanceArn : null, p?.part ?? null) ??
+          (p === null || whole === undefined || !wholeSpec.success ? null : apartFrom(spec.data, request.domains, wholeSpec.data, whole.domains)) ??
+          apart;
+        const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
+        if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));
+        else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
         else {
-          cells += c.value.cells.length;
-          positions.push({ stepId: step.stepId, kind: step.kind, classification: c.value, reasons: [] });
+          const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left }, ...(p === null ? { apart: parts.map((x) => STEP_PARTS[x.part]) } : {}) });
+          if (!c.ok) none(reason('request-not-classified', 'input', id, c.issues[0] ?? ''));
+          else if (p?.certain === false && c.value.engineStatus !== 'allowed-in-every-region' && c.value.engineStatus !== 'unknown') none(reason('permission-not-documented', 'evaluation', id, `whether tags that are handed on need ${STEP_PARTS[p.part]} is not documented`));
+          else if (p !== null && !inBoth(c.value)) none(reason('permission-in-one-policy', 'evaluation', id, `AWS asks for ${STEP_PARTS[p.part]} in a policy of the caller and in the trust policy`));
+          else {
+            cells += c.value.cells.length;
+            positions.push({ stepId: id, kind: p === null ? step.kind : 'part', classification: c.value, reasons: [] });
+          }
         }
       }
     }
+    time.next();
     const done = conclusion.steps[i];
     if (done?.kind === 'operation') overlayDigest = done.postOverlay;
     if (done?.kind === 'assume-role' && step.kind === 'assume-role') {
-      time.gives(request, caller.session !== null);
+      time.gives([step.stepId, ...parts.map((p) => partId(step.stepId, p.part))].flatMap((id) => byStep.get(id) ?? []), caller.session !== null);
       caller = done.principal;
       sessionName = step.sessionName;
     }
   }
 
+  if (positions.length > L.maxPositions) return { ok: false, issues: ['history: more positions than the contract holds'] };
+  const idle = requests.data.find((r) => !positions.some((p) => p.stepId === r.stepId));
+  if (idle !== undefined) return { ok: false, issues: [`requests: ${idle.stepId} is a permission that its step does not need`] };
   const status = positions.map((p) => p.classification?.engineStatus ?? 'unknown');
   const denied = positions[status.indexOf('denied-in-every-region')];
   if (denied !== undefined) return finish('denied-at-a-position', denied.stepId);

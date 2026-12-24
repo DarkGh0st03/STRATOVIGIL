@@ -14,7 +14,7 @@ import { Arn, LocalId } from './primitives.js';
 import { AssumeRoleStep, InitialSession } from './transition-history.js';
 
 export const PATH_SPEC_SCHEMA = 'stratovigil.path-spec/v0.1';
-export const PATH_SPEC_LIMITS = Object.freeze({ maxSteps: 16 });
+export const PATH_SPEC_LIMITS = Object.freeze({ maxSteps: 16, maxRequests: 48 });
 
 const { sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = AssumeRoleStep.shape;
 
@@ -37,7 +37,7 @@ export const PathSpec = z.strictObject({
     .max(PATH_SPEC_LIMITS.maxSteps)
     .refine((s) => new Set(s.map((x) => x.stepId)).size === s.length, 'every step has an id of its own'),
   /** Checked against the steps later: a missing request is an unknown step, and not a file that cannot be read. */
-  requests: z.array(PositionRequest).max(PATH_SPEC_LIMITS.maxSteps),
+  requests: z.array(PositionRequest).max(PATH_SPEC_LIMITS.maxRequests),
 });
 export type PathSpec = z.infer<typeof PathSpec>;
 export type PathSpecStep = z.infer<typeof PathSpecStep>;

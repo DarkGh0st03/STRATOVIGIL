@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.7.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.8.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -84,6 +84,12 @@ export interface ClassifyRequestInput {
   readonly groups?: GroupSources | undefined;
   /** The snapshot the group evidence was joined to, when `snapshot` is a projection of it: its RFC 8785 digest. */
   readonly base?: string;
+  /**
+   * Permissions the call needs beside its action that are asked in requests of
+   * their own: the step of a history has them. A conclusion then says nothing
+   * of them, and no verification of this request alone confirms it.
+   */
+  readonly apart?: readonly string[];
   /** A lower bound than the declared one. */
   readonly limits?: { readonly maxCells: number };
 }
@@ -333,7 +339,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   }
 
   // A key that no cell decides, and that by its declared domain may hold a value.
-  const mayCarry = isRoleAssumption(prepared.spec.action) ? domains.data.filter((d) => d.values.length > 0 && permissionFor(d.key) !== null && !split.some((k) => k.key === normalizeKey(d.key))) : [];
+  const mayCarry = isRoleAssumption(prepared.spec.action) ? domains.data.filter((d) => d.values.length > 0 && permissionFor(d.key) !== null && input.apart?.includes(permissionFor(d.key) ?? '') !== true && !split.some((k) => k.key === normalizeKey(d.key))) : [];
 
   for (let n = 0; n < cellCount; n++) {
     const at: number[] = [];
@@ -355,7 +361,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     const call = buildEvaluatorCall(cell, prepared.documents);
     const run: EvaluatorRun | null = call.ok ? await input.evaluator.evaluate(call.call) : null;
     if (run !== null) evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
-    const conclusion = concludeRequest({ resolved: cell, run, documents: prepared.documents, ...(call.ok ? {} : { preEvaluationError: { code: call.code, message: call.message } }) });
+    const conclusion = concludeRequest({ ...(input.apart === undefined ? {} : { apart: input.apart }), resolved: cell, run, documents: prepared.documents, ...(call.ok ? {} : { preEvaluationError: { code: call.code, message: call.message } }) });
     const decided = decide(conclusion, resolved, unread, reasons);
     if (decided.decision === 'allow' && mayCarry.length > 0) {
       for (const d of mayCarry) reasons.add('additional-permission-not-modelled', 'evaluation', `the request may carry ${d.key} and then needs ${permissionFor(d.key) ?? ''} as well, which is not evaluated`, d.assumptionId);

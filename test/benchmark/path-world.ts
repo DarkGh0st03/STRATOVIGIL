@@ -13,6 +13,8 @@ export interface Assumption {
   readonly sourceIdentity?: string;
   readonly sessionTags?: readonly string[];
   readonly transitiveTagKeys?: readonly string[];
+  /** With a request for the permission to set the source identity, which the action does not give. */
+  readonly beside?: boolean;
   readonly context?: readonly Json[];
   readonly domains?: readonly Json[];
 }
@@ -43,13 +45,13 @@ export function chain(start: string, moves: readonly Assumption[]): Json {
     },
     start,
     steps: moves.map((m) => ({ kind: 'assume-role', stepId: m.id, roleArn: m.to, sessionName: `session-${m.id}`, sourceIdentity: m.sourceIdentity ?? null, sessionTags: m.sessionTags ?? [], transitiveTagKeys: m.transitiveTagKeys ?? [], sessionPolicy: false })),
-    requests: moves.map((m) => ({
-      stepId: m.id,
+    requests: moves.flatMap((m) => (m.beside === true ? ['', '.set-source-identity'] : ['']).map((part) => ({
+      stepId: `${m.id}${part}`,
       spec: {
         schema: REQUEST_SPEC_SCHEMA,
-        requestId: `req-${m.id}`,
+        requestId: `req-${m.id}${part}`,
         principalArn: m.session ?? m.from,
-        action: 'sts:AssumeRole',
+        action: part === '' ? 'sts:AssumeRole' : 'sts:SetSourceIdentity',
         resourceArn: m.to,
         resourceAccountId: MEMBER,
         sessionPolicy: m.session === undefined ? { state: 'unknown' } : { state: 'none', assumptionId: 'no-session-policy' },
@@ -57,6 +59,6 @@ export function chain(start: string, moves: readonly Assumption[]): Json {
         declaredContext: m.context ?? [],
       },
       domains: m.domains ?? [],
-    })),
+    }))),
   };
 }

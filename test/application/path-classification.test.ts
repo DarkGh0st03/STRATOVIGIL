@@ -46,7 +46,11 @@ const request = (stepId: string, from: string, to: string) => ({
   spec: { schema: REQUEST_SPEC_SCHEMA, requestId: `req-${stepId}`, principalArn: arn(from), action: 'sts:AssumeRole', resourceArn: arn(to), resourceAccountId: A1, sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [] },
   domains: [],
 });
-const REQUESTS = [request('s1', 'user/bob', 'role/app'), request('s2', 'role/app', 'role/twin')];
+const FIRST = request('s1', 'user/bob', 'role/app');
+const SECOND = request('s2', 'role/app', 'role/twin');
+/** The first session has a source identity, which goes on with it: each step needs the permission to set it. */
+const setting = (r: typeof FIRST) => ({ ...r, stepId: `${r.stepId}.set-source-identity`, spec: { ...r.spec, requestId: `${r.spec.requestId}-set`, action: 'sts:SetSourceIdentity' } });
+const REQUESTS = [FIRST, setting(FIRST), SECOND, setting(SECOND)];
 const step = (n: number, from: string, to: string, extra: readonly { name: string; value: string }[] = []) => ({ step: n, family: 'assume-role', actor: principal(from), target: principal(to), parameters: [{ name: 'RoleSessionName', value: `session-s${String(n)}` }, ...extra] });
 const identity = (value: string) => [{ name: 'SourceIdentity', value }];
 const candidate = (second: readonly { name: string; value: string }[]) => ({

@@ -1,13 +1,14 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.9.0,
-verifier 0.9.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.10.0,
+verifier 0.10.0.
 
 ## What it answers
 
 The input is a stored supplied history, the record of its verification, and
-one supplied request for each step. The question for each step is the one of
+one supplied request for each step and for each
+[permission beside it](#the-permissions-beside-a-role-assumption). The question for each step is the one of
 [REQUEST_CLASSIFICATION_MODEL.md](REQUEST_CLASSIFICATION_MODEL.md), asked in
 the state **before** that step: with the effects of the earlier steps, and
 without those of the step itself or of later ones.
@@ -142,11 +143,40 @@ does not document how such a request shows them. Whatever it declares of
 `aws:TagKeys`, `sts:TransitiveTagKeys` and `aws:RequestTag/` for a tag that is
 handed on leaves the position unknown.
 
-A step that passes tags or a source identity, or whose caller has a source
-identity from an earlier step, needs a permission beside its action
-([request model](REQUEST_CLASSIFICATION_MODEL.md)). Its position is unknown,
-with the reason `additional-permission-not-modelled`, unless it is denied. The
-verifier derives this from the steps, not from what the request declares.
+## The permissions beside a role assumption
+
+A role assumption that carries a source identity or tags is one call that needs
+more than one permission. Each has a request of its own, with the identifier of
+the step and a suffix, and a position of its own of kind `part`:
+
+| The step, or the session that acts | Request | Action |
+| --- | --- | --- |
+| passes or hands on a source identity | `<step>.set-source-identity` | `sts:SetSourceIdentity` |
+| passes tags | `<step>.tag-session` | `sts:TagSession` |
+| only hands on transitive tags | `<step>.tag-session` | `sts:TagSession`, if AWS asks for it |
+
+The step is allowed when all its positions are, and denied when one is.
+
+- The engine and the verifier derive the parts from the steps, not from what a
+  request declares. A part without a request is unknown (`no-request`), so the
+  history is unknown too, unless another position is denied. A request for a
+  permission that the step does not need is refused, and so is a step whose
+  identifier is the one of a part.
+- The requests of one step are about one call. They have the same caller,
+  target, network and session policy. A key that both declare has the same value
+  or domain in both; the keys of the resource (`aws:ResourceTag/` and similar)
+  are the exception. Otherwise the part is unknown (`request-mismatch`).
+- An Allow needs a statement in a policy of the caller **and** one in the trust
+  policy, because AWS says that the call fails when either is missing. When only
+  one of them allows it the part is unknown (`permission-in-one-policy`), also
+  where the rules for the action itself would take one as enough.
+- AWS does not say whether tags that are only handed on need the permission
+  again. An Allow settles both readings. Any other answer leaves the part
+  unknown (`permission-not-documented`).
+- The two actions do not have every key of `sts:AssumeRole`. The
+  [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sts.html)
+  does not list `sts:ExternalId` and `sts:RoleSessionName` for them. A policy
+  that tests one of these leaves the part unknown.
 
 ## What the positions give together
 
