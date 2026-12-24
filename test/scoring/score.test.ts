@@ -150,15 +150,17 @@ describe('the report', () => {
 
   it('says which command gave no result, and how it ended', () => {
     const step = (scenarioId: string, command: string, over: Changes): Changes => ({ scenarioId, repetition: 2, command, path: 'p.json', ending: 'exited', exitCode: 0, wallMs: 1, resources: null, outputBytes: 1, ...over });
-    const measurements = [step('a', 'verify', { exitCode: 76 }), step('d', 'classify-path', {}), step('d', 'baseline', { exitCode: 70 }), step('d', 'ingest', { path: null, ending: 'time-limit', exitCode: null })];
+    const measurements = [step('a', 'verify', { exitCode: 76 }), step('d', 'classify-path', {}), step('d', 'baseline', { exitCode: 70 }), step('d', 'ingest', { path: null, ending: 'time-limit', exitCode: null }), step('d', 'verify', { ending: 'unusable-output' })];
     const r = reportOf(development(documents({ gate: { measurements } })));
     expect(r.scenarios.list.map((s) => s.stopped)).toEqual([[], [], [], [
       { repetition: 2, command: 'baseline', path: 'p.json', ending: 'exited', exitCode: 70 },
       { repetition: 2, command: 'ingest', path: null, ending: 'time-limit', exitCode: null },
+      // It ended well, and what it left could not be used.
+      { repetition: 2, command: 'verify', path: 'p.json', ending: 'unusable-output', exitCode: 0 },
     ]]);
     const text = renderScore(r);
     expect(text).toContain('- d: not-evaluable, aborted\n  label: UNKNOWN\n  no result: baseline of p.json, repetition 2, exited with exit code 70\n  no result: ingest, repetition 2, time-limit\n');
-    expect(text.match(/no result: /gu)).toHaveLength(2);
+    expect(text.match(/no result: /gu)).toHaveLength(3);
   });
 
   it('repeats nothing of the labels beyond the label and its key', () => {
