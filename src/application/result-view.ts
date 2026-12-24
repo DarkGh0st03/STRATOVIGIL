@@ -70,6 +70,7 @@ import { bindClassificationRecord } from './classification-record-binding.js';
 import { conditionalStatement } from './conditional-statement.js';
 import { exposureView } from './exposure-view.js';
 import { verifyPublishedRun } from './integrity.js';
+import { networkOfClassification, networkOfEvaluation } from './network-coverage.js';
 import { componentVersions, fail, outputRef, readJson, readPathRun, readSnapshot } from './path-common.js';
 import { NO_RECORD, bindPathRecord, type VerificationBinding } from './path-record-binding.js';
 import { preconditionsOf } from './step-preconditions.js';
@@ -362,7 +363,7 @@ async function pathView(p: ResultViewRequest): Promise<View> {
       registry: registryOf([request.action]),
       catalog: family === null ? [] : [{ familyId: family.familyId, version: CATALOG_VERSION, citations: cited(family.citations) }],
     },
-    coverage: { evidence, missing, policySources: (evaluation?.resolved.coverage ?? []).map((c) => ({ stepId: null, policyClass: c.policyClass, applicability: c.applicability, completeness: c.completeness })) },
+    coverage: { evidence, missing, policySources: (evaluation?.resolved.coverage ?? []).map((c) => ({ stepId: null, policyClass: c.policyClass, applicability: c.applicability, completeness: c.completeness })), network: [networkOfEvaluation(spec.transition.network, evaluation, status === 'VERIFIED')] },
     uncertainty,
     conditional: null,
     provenance: {
@@ -537,7 +538,7 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
     ),
     transitions: at.list.map(({ stepId, spec, transition, step, preconditions }) => ({ step, stepId, actor: spec?.principalArn ?? null, action: spec?.action ?? null, resource: spec?.resourceArn ?? null, preconditions: preconditions(verified), ...transition, outcome: verified ? transition.outcome : null })),
     rules: { decisive, registry: registryOf(specs.map((s) => s.action)), catalog: [] },
-    coverage: { evidence, missing, policySources: at.list.flatMap(({ stepId, classification }) => (classification?.coverage ?? []).map((c) => ({ stepId, ...c }))) },
+    coverage: { evidence, missing, policySources: at.list.flatMap(({ stepId, classification }) => (classification?.coverage ?? []).map((c) => ({ stepId, ...c }))), network: at.list.map((x) => networkOfClassification(x.stepId, x.spec, x.classification, verified)) },
     uncertainty: [...differences, ...report.entries.map(shown)].slice(0, UNCERTAINTY_LIMITS.maxEntries),
     conditional,
     provenance: {

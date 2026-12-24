@@ -15,6 +15,7 @@ import {
   INITIAL_POSSESSION,
   LABEL_WORDS,
   LIMITATION_WORDS,
+  NETWORK_KEYS_READ,
   NONE,
   NOT_AN_AUTHORIZATION,
   NOT_RECORDED,
@@ -116,7 +117,10 @@ const assumptions = (view: ResultView): Block[] => [
   table(['Assumption', 'Statement', 'Used for'], view.assumptions.map((a) => [a.assumptionId, or(a.statement, 'an assumption of the model'), [...a.usedFor, ...(a.initialPossession ? [INITIAL_POSSESSION] : [])].join('; ') || NONE])),
 ];
 
-function missing({ uncertainty, coverage: c, omitted }: ResultView): Block[] {
+/** The keys of each status together, in the order in which the statuses first occur. */
+const keysByStatus = (keys: ResultView['coverage']['network'][number]['keys']): string => [...new Set(keys.map((k) => k.status))].map((s) => `${s}: ${keys.flatMap((k) => (k.status === s ? [k.key] : [])).join(', ')}`).join('; ');
+
+function missing({ outcome, uncertainty, coverage: c, omitted }: ResultView): Block[] {
   const left: (readonly [string, string])[] = [];
   if (omitted.uncertainty > 0) left.push(['Reasons left out', String(omitted.uncertainty)]);
   if (omitted.evidence > 0) left.push(['Gaps of evidence left out', String(omitted.evidence)]);
@@ -124,6 +128,9 @@ function missing({ uncertainty, coverage: c, omitted }: ResultView): Block[] {
   return [
     table(['Step', 'Reason', 'Code', 'About', 'Found in', 'Effect on the outcome'], uncertainty.map((u) => [or(u.stepId, 'all'), UNCERTAINTY_WORDS[u.class], u.code, or(u.subject, TEXT_WITHHELD), or(u.source, TEXT_WITHHELD), u.bearing === 'blocks' ? 'no conclusion with it' : 'recorded']), NO_GAPS),
     table(['Step', 'Policies', 'Applicable', 'Complete'], c.policySources.map((s) => [or(s.stepId, '1'), s.policyClass, s.applicability, s.completeness])),
+    text(NETWORK_KEYS_READ),
+    ...(outcome.content === 'claimed' ? [text(CLAIMED)] : []),
+    table(['Step', 'Network path declared', 'Under the assumption', 'Network keys'], c.network.map((n) => [or(n.stepId, '1'), or(n.state, 'no request was supplied for this step'), or(n.assumptionId, NONE), keysByStatus(n.keys)])),
     table(['Evidence', 'Acquisition', 'Freshness', 'Completeness'], c.evidence.map((e) => [e.evidenceClass, tally(e.status), tally(e.freshness), tally(e.completeness)])),
     ...(c.missing.length === 0 ? [] : [table(['Gap of evidence', 'Account', 'Region', 'Place', 'Acquisition', 'Completeness'], c.missing.map((m) => [m.evidenceClass, or(m.accountId, NONE), or(m.region, NONE), m.selector, m.status, m.completeness]))]),
     ...(left.length === 0 ? [] : [{ kind: 'facts', rows: left } satisfies Block]),
@@ -213,7 +220,7 @@ export function stepDocument(view: ResultView, step: number): ReportDocument | n
     ...view,
     transitions: [found],
     rules: { ...view.rules, decisive: view.rules.decisive.filter(own) },
-    coverage: { ...view.coverage, policySources: view.coverage.policySources.filter(own) },
+    coverage: { ...view.coverage, policySources: view.coverage.policySources.filter(own), network: view.coverage.network.filter(own) },
     // What is not known of the whole history bears on every step.
     uncertainty: view.uncertainty.filter((u) => u.stepId === null || own(u)),
   };

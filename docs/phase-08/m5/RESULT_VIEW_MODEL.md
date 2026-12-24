@@ -5,7 +5,7 @@
 `src/application/classification-record-binding.ts`). `report` and
 `explain` give it to a reader ([REPORT_FORMATS.md](REPORT_FORMATS.md)).
 
-`result-view/v0.1` is one bounded document about one stored run: a validate
+`result-view/v0.2` is one bounded document about one stored run: a validate
 run, or a classify run of a supplied request or history. Every form of a
 report is made from it, so that they cannot say different things.
 
@@ -60,7 +60,7 @@ All are always present, except `exposure`.
 | `configuration` | digests, analysis time, semantic profile, freshness policy, declared domains, bounds, and each value that differs from its default |
 | `transitions` | for each step the actor, the action, the resource, the preconditions with their status, the effect and the digests of the states |
 | `rules` | the deciding statements by policy, document digest and place, and the registry and catalog entries with what they cite |
-| `coverage` | acquisition, freshness and completeness by class of evidence, what is missing, and the policy sources of each request |
+| `coverage` | acquisition, freshness and completeness by class of evidence, what is missing, the policy sources of each request, and its [network](#the-network-of-a-request) |
 | `uncertainty` | why there is no stronger outcome |
 | `conditional` | the `conditional-statement` of a verified CONDITIONAL request, or null |
 | `exposure` | only when the reader names an import: what [another tool reported](../network/IMPORTED_EXPOSURE_MODEL.md) about internet exposure. It is not part of the result, and a verification says nothing about it. Without it the view has the bytes it had before this section existed |
@@ -68,6 +68,31 @@ All are always present, except `exposure`.
 | `omitted` | how many entries were left out of the lists that may be shortened |
 
 `INPUT_ERROR` is marked with `inputError`. It is none of the four labels.
+
+## The network of a request
+
+`coverage.network` has one entry for each step, or one for a single request:
+
+- `state` and `assumptionId`: the network path that the input declares, and the
+  assumption that it rests on. `state` is null for a step without a request.
+- `keys`: each of the condition keys about the network, `aws:SourceIp`,
+  `aws:SourceVpc`, `aws:SourceVpcArn`, `aws:SourceVpce`, `aws:VpcSourceIp`,
+  `aws:VpceAccount`, `aws:VpceOrgID` and `aws:VpceOrgPaths`, with its status.
+
+| status | meaning |
+| --- | --- |
+| `absent`, `present` | the request has one known state of the key, which the declared path, or a declared key, gives |
+| `derived` | the request declares the subnet it comes from (`from-vpc-subnet`), and the evidence about the network gives the key one state, which may be its absence. A key that the request declares as well has the row above |
+| `declared` | the key varies over what the caller declared |
+| `unknown` | a policy may compare it, and nothing says what it is |
+| `not-referenced` | the claim has a conclusion, every class of policies that may apply is complete, every condition was read, and none compares it |
+
+Without a verification that counts and passes every key is `unknown`. Where a
+policy may be missing, was not read whole or was refused by the evaluator, a key
+that no other policy compares is `unknown` as well. For a verified claim
+without a conclusion the other statuses are what the claim says, and
+`outcome.content` is `claimed`. No value is shown, no outcome depends on this
+section, and nothing is contacted.
 
 ## What a view leaves out
 

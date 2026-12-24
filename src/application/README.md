@@ -42,7 +42,7 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 
 **Conditional statements:** `conditional-statement.ts`, `conditionalStatement` (the key and the assumptions of a verified CONDITIONAL outcome of one request, without any value). See `docs/phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md`.
 
-**View of a stored run (M5):** `result-view.ts`, `resultView` (one bounded document from a validate or classify run and, when it counts for that run and this build, the record of its verification), with `path-record-binding.ts` and `classification-record-binding.ts`. Reads only; neither the engine nor an evaluator is reachable. See `docs/phase-08/m5/RESULT_VIEW_MODEL.md`.
+**View of a stored run (M5):** `result-view.ts`, `resultView` (one bounded document from a validate or classify run and, when it counts for that run and this build, the record of its verification), with `path-record-binding.ts`, `classification-record-binding.ts` and `network-coverage.ts` (what is known of the network at each request). Reads only; neither the engine nor an evaluator is reachable. See `docs/phase-08/m5/RESULT_VIEW_MODEL.md`.
 
 **Reports (M5):** `report.ts`, `report` (one new file outside the workspace) and `explain` (text), both from that view and with the store open for reading only. See `docs/phase-08/m5/REPORT_FORMATS.md`.
 

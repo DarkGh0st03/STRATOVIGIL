@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** A hand-written view of a history of two steps in which every kind of entry occurs. */
-import { RESULT_VIEW_TEXTS, ResultView, type VerificationStatus } from '../../src/domain/index.js';
+import { NETWORK_CONDITION_KEYS as KEYS, RESULT_VIEW_TEXTS, ResultView, type VerificationStatus } from '../../src/domain/index.js';
 
 const [ACCOUNT, OTHER] = ['111111111111', '222222222222'];
 export const sha = (c: string): string => c.repeat(64);
 const citation = { source: 'iam-evaluation', section: 'Evaluating identity-based policies', url: 'https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html' };
 
 const VIEW: ResultView = {
-  schema: 'stratovigil.result-view/v0.1',
+  schema: 'stratovigil.result-view/v0.2',
   subject: { kind: 'history', ids: [{ role: 'history', id: 'h-1' }, { role: 'request', id: 'req-1' }], accountIds: [ACCOUNT, OTHER], arns: [`arn:aws:iam::${ACCOUNT}:user/bob`, `arn:aws:iam::${OTHER}:role/app`], uniqueIds: ['AIDABOB0000000000001'] },
   outcome: { engineLabel: 'denied-at-a-position', verificationStatus: 'VERIFIED', exposed: { label: 'REJECTED', provisional: false, blocker: null }, inputError: false, content: 'verified', verification: 'stored-record', notBound: [], notPassed: [], refutation: null },
   scope: { statement: RESULT_VIEW_TEXTS.historyScope, limitations: [RESULT_VIEW_TEXTS.hypotheticalSteps, RESULT_VIEW_TEXTS.modelVersion], authorization: 'not-established' },
@@ -42,6 +42,10 @@ const VIEW: ResultView = {
     evidence: [{ evidenceClass: 'principal', status: [{ value: 'ok', count: 4 }], freshness: [{ value: 'fresh', count: 3 }, { value: 'stale', count: 1 }], completeness: [{ value: 'complete', count: 4 }] }],
     missing: [{ evidenceClass: 'principal', accountId: null, region: null, selector: 'users/eve', status: 'access-denied', completeness: 'unknown' }],
     policySources: [{ stepId: 's1', policyClass: 'identity', applicability: 'applicable', completeness: 'complete' }, { stepId: 's2', policyClass: 'permissions-boundary', applicability: 'unknown', completeness: 'unknown' }],
+    network: [
+      { stepId: 's1', state: 'not-via-vpc-endpoint', assumptionId: 'direct', keys: KEYS.map((key, i) => ({ key, status: (['present', 'absent', 'declared', 'not-referenced', 'derived'] as const)[i % 5] ?? 'unknown' })) },
+      { stepId: 's2', state: null, assumptionId: null, keys: KEYS.map((key) => ({ key, status: 'unknown' })) },
+    ],
   },
   uncertainty: [
     { class: 'incomplete-evidence', code: 'evidence-of-step-one', stage: 'classify', stepId: 's1', bearing: 'recorded', subject: 'users/eve', source: 'principal' },

@@ -130,6 +130,7 @@ export const EXPOSURE_WORDS: Readonly<Record<NonNullable<ResultView['exposure']>
 export const NO_EXPOSURE = 'The source makes no claim, and the result names no resource it could be about.';
 
 export const NOT_AN_AUTHORIZATION = 'This is not an authorization, and it is no evidence that anything was or can be done in a real account.';
+export const NETWORK_KEYS_READ = 'The network path of a request is what its input declares, or follows from the evidence about the subnet that it declares, and no connection was made. The keys are all unknown without a verification that counts. A key is not-referenced only when all the policies that may apply were read and none compares it.';
 export const NO_GAPS = 'No reason is recorded. The limits above still hold.';
 export const RULES_WITHHELD = 'The decision depends on the context, or the list was at its bound. The number of statements left out is given, and not which they are.';
 export const NO_RULES = 'No deciding statement is listed.';

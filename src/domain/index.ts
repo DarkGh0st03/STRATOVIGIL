@@ -38,6 +38,7 @@ export * from './path-binding.js';
 export * from './path-spec.js';
 export * from './analysis-run.js';
 export * from './exposure-evidence.js';
+export * from './network-context.js';
 export * from './result-view.js';
 export * from './report.js';
 export * from './operation-record.js';

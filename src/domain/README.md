@@ -40,4 +40,6 @@ Allowed internal dependencies are declared in `tools/architecture/module-rules.m
 
 **M4c conditional statements (contract v0.1):** `conditional-statement.ts`. See `docs/phase-08/m4c/CONDITIONAL_STATEMENT_MODEL.md`.
 
+**Network keys of a request:** `network-context.ts` (the condition keys about the network, and the status a view gives each of them). See `docs/phase-08/m5/RESULT_VIEW_MODEL.md`.
+
 **Imported internet exposure (contracts v0.1):** `exposure-evidence.ts` (the file a caller supplies, the record made from it and the run that stores both). See `docs/phase-08/network/IMPORTED_EXPOSURE_MODEL.md`.

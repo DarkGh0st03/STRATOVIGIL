@@ -15,13 +15,14 @@ import { ConditionalStatement } from './conditional-statement.js';
 import { PolicyClass } from './evaluation.js';
 import { ExposureSource, ExposureState, NOT_VALIDATED } from './exposure-evidence.js';
 import { HistoryStatus } from './history-classification.js';
+import { NETWORK_CONDITION_KEYS, NetworkKeyStatus } from './network-context.js';
 import { BuildIdentity, EngineLabel, PathCertificate, VerificationStatus } from './path.js';
 import { AccountId, Arn, IamUniqueId, LocalId, NameValue, Sha256Hex, Timestamp } from './primitives.js';
 import { ClassificationStatus } from './request-classification.js';
 import { AcquisitionStatus, EvidenceClass, Freshness } from './snapshot.js';
 import { UNCERTAINTY_LIMITS, UncertaintyClass } from './uncertainty.js';
 
-export const RESULT_VIEW_SCHEMA = 'stratovigil.result-view/v0.1';
+export const RESULT_VIEW_SCHEMA = 'stratovigil.result-view/v0.2';
 export const RESULT_VIEW_LIMITS = Object.freeze({
   maxRules: 256,
   /** Entries of evidence that is missing, over all classes. */
@@ -69,6 +70,17 @@ const Count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const Digest = z.union([Sha256Hex, z.null()]);
 const Step = z.union([LocalId, z.null()]);
 const tally = <T extends z.ZodType>(value: T) => z.array(z.strictObject({ value, count: Count })).max(32);
+
+/** Where the request of a step comes from, by its input, and the state of each network key. */
+const ViewNetwork = z.strictObject({
+  stepId: Step,
+  /** What the request says of its network path; null when no request was supplied for the step. */
+  state: z.union([z.enum(['unknown', 'not-via-vpc-endpoint', 'via-vpc-endpoint', 'by-amazon-s3', 'from-vpc-subnet']), z.null()]),
+  /** The assumption that it rests on; null when nothing is said. */
+  assumptionId: z.union([LocalId, z.null()]),
+  /** Every key, in one order. */
+  keys: z.array(z.strictObject({ key: z.enum(NETWORK_CONDITION_KEYS), status: NetworkKeyStatus })).length(NETWORK_CONDITION_KEYS.length),
+});
 
 export const ViewSubject = z.strictObject({
   kind: z.enum(['path', 'request', 'history', 'declared-path']),
@@ -215,6 +227,7 @@ export const ResultView = z
       evidence: z.array(z.strictObject({ evidenceClass: EvidenceClass, status: tally(AcquisitionStatus), freshness: tally(z.union([Freshness, z.literal('not-applicable')])), completeness: tally(z.enum(['complete', 'incomplete', 'unknown', 'not-applicable'])) })).max(32),
       missing: z.array(z.strictObject({ evidenceClass: EvidenceClass, accountId: z.union([AccountId, z.null()]), region: z.union([z.string().max(64), z.null()]), selector: z.string().max(8192), status: AcquisitionStatus, completeness: z.enum(['complete', 'incomplete', 'unknown', 'not-applicable']) })).max(L.maxMissing),
       policySources: z.array(z.strictObject({ stepId: Step, policyClass: PolicyClass, applicability: z.enum(['applicable', 'not-applicable', 'unknown']), completeness: z.enum(['complete', 'incomplete', 'unknown', 'not-applicable']) })).max(L.maxSteps * 16),
+      network: z.array(ViewNetwork).max(L.maxSteps),
     }),
     uncertainty: z.array(ViewUncertainty).max(UNCERTAINTY_LIMITS.maxEntries),
     conditional: z.union([ConditionalStatement, z.null()]),

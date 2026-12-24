@@ -4,7 +4,7 @@ import { REPORT_SCHEMA, Report, type ResultView } from '../domain/index.js';
 import { canonicalDigest, canonicalize, visibleJson } from '../foundation/index.js';
 
 /** Version of every renderer of this module. It changes with what a report says or how it is written. */
-export const REPORT_RENDERER_VERSION = '0.1.0';
+export const REPORT_RENDERER_VERSION = '0.2.0';
 
 export function renderJson(view: ResultView): Uint8Array {
   const digest = canonicalDigest(view);

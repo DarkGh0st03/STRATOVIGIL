@@ -73,6 +73,7 @@ describe('text', () => {
     expect(part(t, WORDS.TITLES.conclusion)).toContain(`Claim of the engine: a request is denied at its step\nVerification: VERIFIED: ${QUALIFIED}\n`);
     for (const s of [WORDS.STORED_RECORD, WORDS.NOT_AN_AUTHORIZATION, ...sample().scope.limitations]) expect(part(t, WORDS.TITLES.conclusion)).toContain(s);
     expect(t).not.toContain(WORDS.CLAIMED);
+    expect(part(t, WORDS.TITLES.missing)).toContain(WORDS.NETWORK_KEYS_READ);
   });
 
   it('leaves out no entry of the view', () => {
@@ -107,6 +108,7 @@ describe('text', () => {
     expect(c).toContain(WORDS.LABEL_WORDS.UNKNOWN.history);
     expect(c).toContain(`Verification: ${status}: ${WORDS.STATUS_WORDS[status]}`);
     expect(c).toContain(WORDS.CLAIMED);
+    expect(t).toContain(`${WORDS.NETWORK_KEYS_READ}\n\n${WORDS.CLAIMED}\n`);
     expect(c.includes(WORDS.STORED_RECORD)).toBe(status !== 'PENDING');
     expect(c.includes(`Why no record counts: ${WORDS.BINDING_WORDS['other-build']}; ${WORDS.BINDING_WORDS['other-result']}`)).toBe(status === 'PENDING');
     expect(c.includes('Checks not passed: outcome')).toBe(status !== 'PENDING');
@@ -142,8 +144,8 @@ describe('one step', () => {
     const t = renderText(d);
     expect(d.sections.map((s) => s.id)).toEqual(['conclusion', 'steps', 'rules', 'missing']);
     expect(t.startsWith('REJECTED\n')).toBe(true);
-    for (const s of ['Step: 2 (s2)', 'Actor: no request was supplied for this step', 'Outcome at this step: REJECTED', 'policy-of-step-two', 'key-of-step-two', 'Policies: permissions-boundary', WORDS.ONE_STEP, WORDS.NOT_AN_AUTHORIZATION]) expect(t).toContain(s);
-    for (const s of ['(s1)', 'policy-of-step-one', 'evidence-of-step-one', 'Policies: identity']) expect(t).not.toContain(s);
+    for (const s of ['Step: 2 (s2)', 'Actor: no request was supplied for this step', 'Outcome at this step: REJECTED', 'policy-of-step-two', 'key-of-step-two', 'Policies: permissions-boundary', 'Step: s2; Network path declared: no request was supplied for this step; Under the assumption: none; Network keys: unknown: aws:SourceIp, ', WORDS.ONE_STEP, WORDS.NOT_AN_AUTHORIZATION]) expect(t).toContain(s);
+    for (const s of ['(s1)', 'policy-of-step-one', 'evidence-of-step-one', 'Policies: identity', 'Under the assumption: direct']) expect(t).not.toContain(s);
     expect(stepDocument(sample(), 3)).toBeNull();
   });
 

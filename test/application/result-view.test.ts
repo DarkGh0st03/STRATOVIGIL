@@ -18,7 +18,7 @@ import { CommandFailure } from '../../src/application/path-common.js';
 import { evidenceCoverage, resultView, type ResultViewRequest } from '../../src/application/result-view.js';
 import { verify } from '../../src/application/verify.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { PATH_LIMITS, REQUEST_SPEC_SCHEMA, RESULT_VIEW_LIMITS, RESULT_VIEW_TEXTS, ResultView, UNCERTAINTY_LIMITS, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
+import { NETWORK_CONDITION_KEYS, PATH_LIMITS, REQUEST_SPEC_SCHEMA, RESULT_VIEW_LIMITS, RESULT_VIEW_TEXTS, ResultView, UNCERTAINTY_LIMITS, type CanonicalRef, type RequestSpec } from '../../src/domain/index.js';
 import { canonicalBytes, canonicalDigest } from '../../src/foundation/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { LONG_TERM, S1, assumeStep, historyDoc, straight } from '../validation/history-world.js';
@@ -116,8 +116,9 @@ describe('a path of one step', () => {
     expect(after.outcome).toMatchObject({ engineLabel: expected.engineLabel, verificationStatus: expected.verificationStatus, exposed: expected.exposedAfterVerification, content: expected.verificationStatus === 'VERIFIED' ? 'verified' : 'claimed', verification: 'stored-record', notBound: [], refutation: expected.certificate?.refutation ?? null });
     const inspected = await inspect({ workspace: p.workspace, run: p.run, verification: p.verification });
     expect(after.outcome.exposed).toEqual((inspected as { summary: Json }).summary['exposed']);
-    // Only the outcome and the run that verified it tell the two views apart.
-    const rest = ({ provenance, ...v }: ResultView): unknown => ({ ...v, outcome: null, provenance: { ...provenance, verificationRunId: null } });
+    // Only the outcome, the keys of the network and the run that verified it tell the two views apart.
+    expect(before.coverage.network.flatMap((n) => n.keys).every((k) => k.status === 'unknown')).toBe(true);
+    const rest = ({ provenance, coverage, ...v }: ResultView): unknown => ({ ...v, outcome: null, coverage: { ...coverage, network: coverage.network.map((n) => ({ ...n, keys: null })) }, provenance: { ...provenance, verificationRunId: null } });
     expect(rest(after)).toEqual(rest(before));
     // The same input gives the same bytes.
     expect(canonicalBytes(await view(p.workspace, p.run, p.verification))).toEqual(canonicalBytes(after));
@@ -181,6 +182,14 @@ describe('a path of one step', () => {
     expect([refuted > 0, unknown > 0]).toEqual([true, true]);
   });
 
+  it('shows the network that its request declares, and what is known of the keys that the policies compare', async () => {
+    const plain = await pathRun('t1a');
+    const { coverage } = await view(plain.workspace, plain.run, plain.verification);
+    expect(coverage.network).toEqual([{ stepId: null, state: 'not-via-vpc-endpoint', assumptionId: expect.any(String) as unknown, keys: NETWORK_CONDITION_KEYS.map((key) => ({ key, status: 'not-referenced' })) }]);
+    const silent = await pathRun('t1a', { spec: (s) => void ((s['transition'] as Json)['network'] = { state: 'unknown' }) });
+    expect((await view(silent.workspace, silent.run)).coverage.network[0]).toMatchObject({ state: 'unknown', assumptionId: null });
+  });
+
   it('an input error is none of the four labels', async () => {
     const p = await pathRun('t1a', { spec: (s) => void ((s['transition'] as { request: { parameters: unknown[] } }).request.parameters = [{ name: 'DurationSeconds', value: '900' }]) });
     const v = await view(p.workspace, p.run, p.verification);
@@ -197,6 +206,7 @@ describe('a classification of a request', () => {
       expect(before.outcome).toMatchObject({ verificationStatus: 'PENDING', exposed: { label: 'UNKNOWN', provisional: false, blocker: 'verification-pending' }, content: 'claimed', notBound: ['no-record'] });
       const v = await view(p.workspace, p.run, p.verification);
       expect(v.outcome).toMatchObject({ verificationStatus: 'VERIFIED', exposed: { label, provisional: false, blocker: null }, content: 'verified', notBound: [] });
+      expect([before, v].map((x) => [...new Set(x.coverage.network.flatMap((n) => n.keys.map((k) => k.status)))])).toEqual([['unknown'], ['not-referenced']]);
       expect(v.subject).toMatchObject({ kind: 'request', ids: [{ role: 'request', id: 'req-1' }] });
       expect(v.transitions).toEqual([{ step: 1, stepId: null, actor: CALLER, action: 'sts:AssumeRole', resource: TARGET, preconditions: [], effect: null, stateBefore: null, stateAfter: null, outcome: null }]);
       expect(v.rules.decisive.map((d) => d.policyClass)).toEqual(label === 'VALIDATED' ? expect.arrayContaining(['identity', 'trust']) : ['identity']);
@@ -211,6 +221,7 @@ describe('a classification of a request', () => {
     const v = await view(p.workspace, p.run, p.verification);
     expect(v.outcome).toMatchObject({ exposed: { label: 'CONDITIONAL', provisional: false } });
     expect(v.conditional).toMatchObject({ dependsOn: 'aws:sourceip', authorization: 'not-established' });
+    expect(v.coverage.network).toEqual([{ stepId: null, state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint', keys: NETWORK_CONDITION_KEYS.map((key) => ({ key, status: key === 'aws:SourceIp' ? 'declared' : 'not-referenced' })) }]);
     expect(v.rules.decisive).toEqual([]);
     expect(v.omitted.rules).toBeGreaterThan(0);
     expect(JSON.stringify(v)).not.toContain('203.0.');
@@ -276,6 +287,9 @@ describe('a classification of a history', () => {
       [['request-is-of-the-principal-of-the-step', 'state', 'satisfied'], ['role-exists', 'state', 'satisfied'], ['authorization', 'iam-decision', 'unknown'], ['call-succeeds', 'operation', 'unknown']],
       [['request-is-of-the-principal-of-the-step', 'state', 'unknown'], ['authorization', 'iam-decision', 'unknown'], ['call-succeeds', 'operation', 'unknown'], ['visibility', 'operation', 'unknown']],
     ]);
+    // Each step has the network of its own request, and nothing is known of a step without one.
+    expect(open.coverage.network.map((n) => [n.stepId, n.state, n.assumptionId])).toEqual([['s1', 'not-via-vpc-endpoint', 'no-endpoint'], ['o1', null, null], ['o2', null, null], ['o3', null, null]]);
+    expect(open.coverage.network.slice(1).every((n) => n.keys.every((k) => k.status === 'unknown'))).toBe(true);
     expect(open.uncertainty.filter((u) => u.code === 'no-request').map((u) => u.stepId)).toEqual(['o1', 'o2', 'o3']);
     expect(open.scope.limitations).toContain(RESULT_VIEW_TEXTS.hypotheticalSteps);
 
