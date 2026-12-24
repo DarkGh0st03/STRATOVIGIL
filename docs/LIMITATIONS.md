@@ -27,7 +27,7 @@ documents named here have the details; each of them ends with its own limits.
 ## Input
 
 - Synthetic bundles in the format of the project. No collection from AWS and no
-  import from another tool ([INFORMATION_MODEL.md](phase-08/m1/INFORMATION_MODEL.md)).
+  reader for the output format of another tool ([INFORMATION_MODEL.md](phase-08/m1/INFORMATION_MODEL.md)).
 - One request, or one declared path without branches. Nothing is searched for,
   completed or proposed.
 - Bounds on every size, with a refusal above them
@@ -53,7 +53,11 @@ documents named here have the details; each of them ends with its own limits.
   [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context).
   Any other is an assumption, and an outcome is as good as that assumption.
 - **VPC endpoint policies** are not in the evidence. A request has to declare
-  that it does not pass through one.
+  that it does not pass through one. The network path is not derived from
+  subnets, routes or endpoints.
+- **Internet exposure** is not analysed. What another tool reported can be
+  imported and repeated in a report. It is not validated and changes no outcome
+  ([IMPORTED_EXPOSURE_MODEL.md](phase-08/network/IMPORTED_EXPOSURE_MODEL.md)).
 
 What is outside these lines gives `UNKNOWN` or a refusal. It is not guessed.
 

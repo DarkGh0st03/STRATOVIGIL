@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { ProfileUse } from './analysis-run.js';
 import { ConditionalStatement } from './conditional-statement.js';
 import { PolicyClass } from './evaluation.js';
+import { ExposureSource, ExposureState, NOT_VALIDATED } from './exposure-evidence.js';
 import { HistoryStatus } from './history-classification.js';
 import { BuildIdentity, EngineLabel, PathCertificate, VerificationStatus } from './path.js';
 import { AccountId, Arn, IamUniqueId, LocalId, NameValue, Sha256Hex, Timestamp } from './primitives.js';
@@ -27,6 +28,8 @@ export const RESULT_VIEW_LIMITS = Object.freeze({
   maxMissing: 256,
   maxSteps: 64,
   maxAssumptions: 1024,
+  /** Resources of imported exposure. */
+  maxExposure: 256,
   /** Canonical bytes of a view. A larger one is refused, never cut. */
   maxBytes: 8 * 1024 * 1024,
 });
@@ -144,6 +147,38 @@ export const ViewUncertainty = z.strictObject({
   source: z.union([z.string().max(4096), z.null()]),
 });
 
+const ClaimCounts = z.strictObject({ exposed: Count, notExposed: Count, undetermined: Count });
+
+/**
+ * Internet exposure as another tool reported it, only when the reader named
+ * the run that imported it. It is not part of the result: nothing above rests
+ * on it, and a verification says nothing about it.
+ */
+export const ViewExposure = z.strictObject({
+  validation: z.literal(NOT_VALIDATED),
+  runId: Sha256Hex,
+  evidenceId: LocalId,
+  evidenceSha256: Sha256Hex,
+  source: ExposureSource,
+  /** First those that the result names. */
+  resources: z
+    .array(
+      z.strictObject({
+        arn: Arn,
+        inResult: z.boolean(),
+        /** Null when no claim was supplied. */
+        inSnapshot: z.union([z.boolean(), z.null()]),
+        state: z.union([ExposureState, z.literal('not-supplied')]),
+        /** Every claim by what it says, so that no state hides one: fresh, and older, undated or later than the analysis time. */
+        current: ClaimCounts,
+        notCurrent: ClaimCounts,
+      }),
+    )
+    .max(L.maxExposure),
+  omitted: Count,
+  coverage: z.strictObject({ snapshotResources: Count, withClaim: Count, withoutClaim: Count }),
+});
+
 export const ResultView = z
   .strictObject({
     schema: z.literal(RESULT_VIEW_SCHEMA),
@@ -183,6 +218,8 @@ export const ResultView = z
     }),
     uncertainty: z.array(ViewUncertainty).max(UNCERTAINTY_LIMITS.maxEntries),
     conditional: z.union([ConditionalStatement, z.null()]),
+    /** Left out when no import was named. */
+    exposure: ViewExposure.optional(),
     provenance: z.strictObject({
       runId: Sha256Hex,
       runSemanticDigest: Sha256Hex,

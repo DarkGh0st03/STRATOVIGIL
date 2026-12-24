@@ -22,6 +22,7 @@ import { classify } from './classify.js';
 import { classifyPath } from './classify-path.js';
 import { GROUP_BUNDLE_FILE } from './group-input.js';
 import { BUNDLE_FILE, ingest, type IngestOptions, type IngestOutcome } from './ingest.js';
+import { importExposure } from './import-exposure.js';
 import { inspect } from './inspect.js';
 import { recorded, type Operation } from './operation-record.js';
 import { REPORT_FORMATS, explain, report as writeReport } from './report.js';
@@ -68,14 +69,19 @@ const USAGE = [
   '              exposed label of a validate run (MC8a); a verification record',
   '              counts only when bound to this result and this build.',
   '  report --workspace <dir> --run <validate-run-id or classify-run-id>',
-  '           [--verification <verify-run-id>] --format json|html --output <new file>',
+  '           [--verification <verify-run-id>] [--exposure <import-run-id>]',
+  '           --format json|html --output <new file>',
   '              report of a stored run in one new file outside the workspace. A',
   '              verification counts only when its record is named and bound to',
   '              this result and this build. Evaluates and verifies nothing.',
   '  explain --workspace <dir> --run <validate-run-id or classify-run-id>',
-  '           [--verification <verify-run-id>] [--step <n>]',
+  '           [--verification <verify-run-id>] [--exposure <import-run-id>] [--step <n>]',
   '              the same report as text: what was concluded, step by step why,',
   '              what is assumed and what is missing.',
+  '  import-exposure --workspace <dir> --run <ingest-run-id> --exposure <file>',
+  '              stores internet exposure as another tool reported it, with its',
+  '              source and time. Checks nothing and contacts nothing; no outcome',
+  '              depends on it. `report` and `explain` can repeat it.',
   '  access-review --fixture <dir> --config <file> [--output summary|evidence]',
   '              read-only IAM group evidence review of a synthetic group bundle:',
   '              groups, members, policy attachments, documents, gaps and',
@@ -215,7 +221,7 @@ function reportVerification(outcome: CommandOutcome | IngestOutcome, io: CliIo):
   return code === EXIT_OK && outcome.kind === 'published' && outcome.summary['verificationStatus'] === 'FAILED' ? EXIT_VERIFICATION_FAILED : code;
 }
 
-const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'classify-path', 'baseline', 'seal', 'gate', 'verify-classification', 'report', 'explain'];
+const COMMANDS = ['ingest', 'validate', 'verify', 'inspect', 'access-review', 'classify', 'classify-path', 'baseline', 'seal', 'gate', 'verify-classification', 'report', 'explain', 'import-exposure'];
 
 /** Names a known command only: arguments may hold paths, or a secret pasted by mistake. */
 function unsupported(args: readonly string[], io: CliIo): number {
@@ -272,6 +278,12 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     const options = { workspace: at.workspace, run: at.flags.get('--run') ?? '' };
     return reportVerification(await run({ command, ...options, files: {} }, () => verifyRun(options)), io);
   }
+  if (command === 'import-exposure') {
+    const at = parseLocated(rest, 'write', ['--run', '--exposure'], ['--run', '--exposure']);
+    if (at === null) return unsupported(args, io);
+    const options = { workspace: at.workspace, run: at.flags.get('--run') ?? '', exposure: at.flags.get('--exposure') ?? '' };
+    return report(await run({ command, workspace: at.workspace, run: options.run, files: { exposure: options.exposure } }, () => importExposure(options)), io);
+  }
   if (command === 'access-review') {
     const flags = parseFlags(rest, ['--fixture', '--config', '--output'], ['--fixture', '--config']);
     const output = flags?.get('--output') ?? 'summary';
@@ -324,16 +336,16 @@ async function dispatch(args: readonly string[], io: CliIo): Promise<number> {
     return report(await inspect({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null }), io);
   }
   if (command === 'report') {
-    const at = parseLocated(rest, 'read', ['--run', '--verification', '--format', '--output'], ['--run', '--format', '--output']);
+    const at = parseLocated(rest, 'read', ['--run', '--verification', '--exposure', '--format', '--output'], ['--run', '--format', '--output']);
     const format = REPORT_FORMATS.find((f) => f === at?.flags.get('--format'));
     if (at === null || format === undefined) return unsupported(args, io);
-    return report(await writeReport({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, format, output: at.flags.get('--output') ?? '' }), io);
+    return report(await writeReport({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, exposure: at.flags.get('--exposure') ?? null, format, output: at.flags.get('--output') ?? '' }), io);
   }
   if (command === 'explain') {
-    const at = parseLocated(rest, 'read', ['--run', '--verification', '--step'], ['--run']);
+    const at = parseLocated(rest, 'read', ['--run', '--verification', '--exposure', '--step'], ['--run']);
     const step = at?.flags.get('--step') ?? null;
     if (at === null || (step !== null && !/^[1-9][0-9]{0,2}$/u.test(step))) return unsupported(args, io);
-    const outcome = await explain({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, step: step === null ? null : Number(step) });
+    const outcome = await explain({ workspace: at.workspace, run: at.flags.get('--run') ?? '', verification: at.flags.get('--verification') ?? null, exposure: at.flags.get('--exposure') ?? null, step: step === null ? null : Number(step) });
     if (outcome.kind !== 'text') return report(outcome, io);
     io.out(outcome.text.trimEnd());
     return EXIT_OK;

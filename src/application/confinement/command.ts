@@ -53,6 +53,7 @@ interface CommandProfile {
 const always = (writes: Writes) => (): Writes => writes;
 const OVER_A_RUN = { '--workspace': { kind: 'workspace', required: true }, '--run': { kind: 'run', required: true } } as const;
 const VERIFIED = { ...OVER_A_RUN, '--verification': { kind: 'run', required: false } } as const;
+const SHOWN = { ...VERIFIED, '--exposure': { kind: 'run', required: false } } as const;
 const GROUPS = { '--group-fixture': { kind: 'directory', required: false }, '--group-config': { kind: 'file', required: false } } as const;
 const ASKED = { ...OVER_A_RUN, '--request': { kind: 'file', required: true }, '--domains': { kind: 'file', required: false }, ...GROUPS } as const;
 
@@ -62,8 +63,9 @@ const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
   validate: { flags: { ...OVER_A_RUN, '--spec': { kind: 'file', required: true } }, writes: always('run') },
   verify: { flags: OVER_A_RUN, writes: always('run') },
   inspect: { flags: VERIFIED, writes: always('nothing') },
-  report: { flags: { ...VERIFIED, '--format': { kind: 'text', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
-  explain: { flags: { ...VERIFIED, '--step': { kind: 'text', required: false } }, writes: always('nothing') },
+  'import-exposure': { flags: { ...OVER_A_RUN, '--exposure': { kind: 'file', required: true } }, writes: always('run') },
+  report: { flags: { ...SHOWN, '--format': { kind: 'text', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
+  explain: { flags: { ...SHOWN, '--step': { kind: 'text', required: false } }, writes: always('nothing') },
   classify: { flags: { ...ASKED, '--output': { kind: 'text', required: false } }, writes: (values) => (values.get('--output') === 'run' ? 'run' : 'nothing') },
   'classify-path': { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS }, writes: always('run') },
   baseline: { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
@@ -96,8 +98,10 @@ export const USAGE = [
   '  validate --workspace <dir> --run <ingest-run-id> --spec <file>',
   '  verify --workspace <dir> --run <validate-run-id>',
   '  inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]',
-  '  report --workspace <dir> --run <run-id> [--verification <verify-run-id>] --format json|html --output <new file>',
-  '  explain --workspace <dir> --run <run-id> [--verification <verify-run-id>] [--step <n>]',
+  '  import-exposure --workspace <dir> --run <ingest-run-id> --exposure <file>',
+  '  report --workspace <dir> --run <run-id> [--verification <verify-run-id>] [--exposure <import-run-id>]',
+  '           --format json|html --output <new file>',
+  '  explain --workspace <dir> --run <run-id> [--verification <verify-run-id>] [--exposure <import-run-id>] [--step <n>]',
   '  classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]',
   '           [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]',
   '  classify-path --workspace <dir> --run <ingest-run-id> --path <file>',

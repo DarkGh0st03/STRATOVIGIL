@@ -225,7 +225,7 @@ describe('every other command', () => {
 
   it('has no flag for labels: one command has it, once', async () => {
     const { files } = await world();
-    const all = ['ingest', 'validate', 'verify', 'inspect', 'report', 'explain', 'classify', 'classify-path', 'baseline', 'seal', 'gate', 'verify-classification', 'access-review'];
+    const all = ['ingest', 'validate', 'verify', 'inspect', 'report', 'explain', 'classify', 'classify-path', 'baseline', 'seal', 'gate', 'verify-classification', 'access-review', 'import-exposure'];
     for (const command of all) expect([command, (await confined([command, '--labels', files['--labels']])).code]).toEqual([command, 64]);
     expect(await refused(['seal', '--protocol', files['--labels'], '--results', directory(), '--output', path.join(directory(), 'o.json')])).toContain('may not be given to a run');
     const source = readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'application', 'confinement', 'command.ts'), 'utf8');

@@ -80,10 +80,11 @@ describe('text', () => {
     const leaves = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'number' ? [String(v)] : typeof v === 'object' && v !== null ? Object.values(v).flatMap(leaves) : []);
     const { omitted, uncertainty, ...rest } = sample();
     for (const leaf of [...leaves({ ...rest, schema: null, outcome: null }), ...uncertainty.flatMap((u) => leaves({ code: u.code, subject: u.subject, stepId: u.stepId }))]) {
-      if (['not-established', 'not-used'].includes(leaf)) continue;
+      if (['not-established', 'not-used', 'not-supplied'].includes(leaf)) continue;
       expect(t).toContain(leaf);
     }
     expect(t).toContain(`Statements left out: ${String(omitted.rules)}`);
+    for (const r of rest.exposure?.resources ?? []) expect(t).toContain(`Resource: ${r.arn}; Part of the result: ${r.inResult ? 'yes' : 'no'}; In the snapshot: ${r.inSnapshot === null ? WORDS.NOT_RECORDED : 'yes'}; What the claims say: ${WORDS.EXPOSURE_WORDS[r.state]}; Exposed: ${String(r.current.exposed)}; Not exposed: ${String(r.current.notExposed)}; Undetermined: ${String(r.current.undetermined)}; Not current: exposed: ${String(r.notCurrent.exposed)}; Not current: not exposed: ${String(r.notCurrent.notExposed)}; Not current: undetermined: ${String(r.notCurrent.undetermined)}\n`);
     const cut = text({ ...sample(), omitted: { evidence: 5, rules: 0, uncertainty: 9 } });
     expect(cut).toContain('Reasons left out: 9\nGaps of evidence left out: 5\n');
   });

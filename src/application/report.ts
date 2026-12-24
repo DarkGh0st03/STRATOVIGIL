@@ -18,6 +18,8 @@ export interface ViewedRunOptions {
   readonly workspace: WorkspaceLocation;
   readonly run: string;
   readonly verification: string | null;
+  /** The run that imported internet exposure; null or absent when none is named. */
+  readonly exposure?: string | null;
   /** Test seam: the running build. */
   readonly build?: BuildIdentity;
 }
@@ -40,7 +42,7 @@ async function withView<T>(options: ViewedRunOptions, work: (view: ResultView) =
     if (!opened.ok) return opened.outcome;
     const { store } = opened;
     try {
-      return await work(await resultView({ store, run: options.run, verification: options.verification, ...(options.build === undefined ? {} : { build: options.build }) }));
+      return await work(await resultView({ store, run: options.run, verification: options.verification, exposure: options.exposure ?? null, ...(options.build === undefined ? {} : { build: options.build }) }));
     } finally {
       await store.dispose();
     }

@@ -11,14 +11,18 @@ verifier. It derives no label.
 ## Commands
 
 ```
-stratovigil report  --workspace <dir> --run <id> [--verification <id>] --format json|html --output <new file>
-stratovigil explain --workspace <dir> --run <id> [--verification <id>] [--step <n>]
+stratovigil report  --workspace <dir> --run <id> [--verification <id>] [--exposure <id>] --format json|html --output <new file>
+stratovigil explain --workspace <dir> --run <id> [--verification <id>] [--exposure <id>] [--step <n>]
 ```
 
 Both open the workspace for reading only. Neither evaluates or verifies. A
 verification counts when its record is named, is about this result and was
 made by this build. Without one the outcome is `UNKNOWN` or provisional, and
 the report says why.
+
+`--exposure` names a run of `import-exposure`. The report then repeats, in a
+section of its own, what another tool reported about internet exposure
+([IMPORTED_EXPOSURE_MODEL.md](../network/IMPORTED_EXPOSURE_MODEL.md)).
 
 `report` creates its file and never replaces one. It does not follow a link at
 the end of the path, and refuses a place in the workspace, also when the way

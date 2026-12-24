@@ -2,7 +2,8 @@
 
 Status: for every command of the product: `ingest`, `validate`, `verify`,
 `inspect`, `report`, `explain`, `classify`, `classify-path`, `baseline`, `seal`,
-`gate`, `score`, `verify-classification` and `access-review`. It is a separate entry point,
+`gate`, `score`, `verify-classification`, `access-review` and
+`import-exposure`. It is a separate entry point,
 `node dist/application/confinement/main.js`; the native commands are unchanged
 and stay limited to controlled synthetic input. Verified on Linux with Docker
 Engine 29. **Docker Desktop has not been tried.**

@@ -103,6 +103,7 @@ stratovigil report --workspace <dir> --run <validate-run-id or classify-run-id> 
             --format json|html --output <new file>
 stratovigil explain --workspace <dir> --run <validate-run-id or classify-run-id> [--verification <verify-run-id>]
             [--step <n>]
+stratovigil import-exposure --workspace <dir> --run <ingest-run-id> --exposure <file>
 stratovigil access-review --fixture <dir> --config <file> [--output summary|evidence]
 stratovigil classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]
             [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]
@@ -120,6 +121,11 @@ times, for workspaces that it only reads. One that publishes then takes `--into
 `classify-path` takes one declared path of several steps, with every step and
 every request written by its caller. It looks for no path and completes none.
 See [PATH_COMMAND.md](docs/phase-08/m5/PATH_COMMAND.md).
+
+`import-exposure` stores the internet exposure of resources as another tool
+reported it. `report` and `explain` repeat it with `--exposure <import-run-id>`.
+It is not validated and no outcome depends on it. See
+[IMPORTED_EXPOSURE_MODEL.md](docs/phase-08/network/IMPORTED_EXPOSURE_MODEL.md).
 
 The JSON a command prints holds visible characters only: control characters,
 characters that change the reading direction and unusual spaces are written as

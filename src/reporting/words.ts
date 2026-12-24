@@ -18,6 +18,7 @@ export const TITLES = Object.freeze({
   rules: 'What the conclusion rests on',
   assumptions: 'What is assumed',
   missing: 'What is missing or not known',
+  exposure: 'Internet exposure reported by another tool',
   configuration: 'How it was computed',
   provenance: 'Where it comes from',
 });
@@ -117,6 +118,16 @@ export const LIMITATION_WORDS: Readonly<Record<ConditionalStatement['limitations
   'reachability-not-established': 'It does not say that the environment can take those values.',
   'success-not-established': 'A granted request may still fail, or not be made.',
 });
+
+export const EXPOSURE_NOT_VALIDATED = 'STRATOVIGIL did not validate this. It repeats what the named source reported, tested no connection, and the outcome does not depend on it.';
+export const EXPOSURE_WORDS: Readonly<Record<NonNullable<ResultView['exposure']>['resources'][number]['state'], string>> = Object.freeze({
+  'reported-exposed': 'the source reports it as exposed',
+  'reported-not-exposed': 'the source reports it as not exposed',
+  conflicting: 'the source makes claims that exclude each other',
+  unknown: 'the claims do not determine it',
+  'not-supplied': 'the source says nothing about it',
+});
+export const NO_EXPOSURE = 'The source makes no claim, and the result names no resource it could be about.';
 
 export const NOT_AN_AUTHORIZATION = 'This is not an authorization, and it is no evidence that anything was or can be done in a real account.';
 export const NO_GAPS = 'No reason is recorded. The limits above still hold.';

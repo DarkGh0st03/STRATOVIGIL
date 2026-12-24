@@ -4,6 +4,7 @@ export { classifyDocument, type DocumentClassification } from './documents.js';
 export { normalize, aliasOfTarget, targetKey, type NormalizeInput } from './normalize.js';
 export { IdentityRegistry, aliasKey, identityIdOf, type AliasKind, type IdentityDraftInput, type RegistryIdentity, type Resolved } from './identities.js';
 export { applicabilityOf, currentListingCompleteness, currentSlotStatus } from './applicability.js';
+export { EXPOSURE_RULE_VERSION, exposureRecord } from './exposure.js';
 export { NORMALIZER_VERSION, acquisitionStatus, freshness, quality } from './rules.js';
 export { expectedOperation, parseIamArn, validateGroupBundle, type GroupParsedContent, type GroupValidationResult, type ValidatedGroupBundle, type ValidatedGroupObservation } from './group-validate.js';
 export { GROUP_COMPONENT, GROUP_EVIDENCE_VERSION, groupConfigDigest, normalizeGroupEvidence, type GroupNormalizeInput } from './group-normalize.js';

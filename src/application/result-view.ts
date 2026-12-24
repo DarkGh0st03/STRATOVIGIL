@@ -67,6 +67,7 @@ import { CLASSIFICATION_EVALUATION_DEADLINE_MS, classifyOutputs, readAnalysisRun
 import { buildIdentity, classificationBuildIdentity } from './build-info.js';
 import { bindClassificationRecord } from './classification-record-binding.js';
 import { conditionalStatement } from './conditional-statement.js';
+import { exposureView } from './exposure-view.js';
 import { verifyPublishedRun } from './integrity.js';
 import { componentVersions, fail, outputRef, readJson, readPathRun, readSnapshot } from './path-common.js';
 import { NO_RECORD, bindPathRecord, type VerificationBinding } from './path-record-binding.js';
@@ -80,6 +81,8 @@ export interface ResultViewRequest {
   readonly run: string;
   /** The run that published a verification record; null when none is named. */
   readonly verification: string | null;
+  /** The run that imported internet exposure to repeat next to the result; null or absent when none is named. */
+  readonly exposure?: string | null;
   /** Test seams: the running build. */
   readonly components?: ComponentVersions;
   readonly build?: BuildIdentity;
@@ -532,5 +535,6 @@ async function classificationView(p: ResultViewRequest): Promise<View> {
 export async function resultView(p: ResultViewRequest): Promise<ResultView> {
   const run = await p.store.readRun(p.run);
   if (!run.ok) return fail('store-error', 'run', { code: run.error.code, message: run.error.message });
-  return run.value.manifest.schema === ANALYSIS_RUN_SCHEMA ? classificationView(p) : pathView(p);
+  const view = await (run.value.manifest.schema === ANALYSIS_RUN_SCHEMA ? classificationView(p) : pathView(p));
+  return p.exposure === undefined || p.exposure === null ? view : finished({ ...view, exposure: await exposureView(p.store, p.exposure, view) });
 }

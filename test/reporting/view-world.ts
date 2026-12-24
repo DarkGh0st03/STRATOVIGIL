@@ -48,6 +48,19 @@ const VIEW: ResultView = {
     { class: 'context-gap', code: 'key-of-step-two', stage: 'classify', stepId: 's2', bearing: 'blocks', subject: null, source: null },
   ],
   conditional: null,
+  exposure: {
+    validation: 'not-validated-by-stratovigil',
+    runId: sha('0'),
+    evidenceId: 'exposure-1',
+    evidenceSha256: sha('1'),
+    source: { tool: 'some-scanner', toolVersion: '4.2', method: 'configuration-analysis' },
+    resources: [
+      { arn: 'arn:aws:s3:::asked-bucket', inResult: true, inSnapshot: null, state: 'not-supplied', current: { exposed: 0, notExposed: 0, undetermined: 0 }, notCurrent: { exposed: 0, notExposed: 0, undetermined: 0 } },
+      { arn: 'arn:aws:s3:::other-bucket', inResult: false, inSnapshot: true, state: 'unknown', current: { exposed: 11, notExposed: 0, undetermined: 12 }, notCurrent: { exposed: 13, notExposed: 18, undetermined: 19 } },
+    ],
+    omitted: 14,
+    coverage: { snapshotResources: 17, withClaim: 1, withoutClaim: 16 },
+  },
   provenance: {
     runId: sha('7'),
     runSemanticDigest: sha('8'),

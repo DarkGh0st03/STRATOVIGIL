@@ -350,6 +350,24 @@ describe('a workspace that is given', () => {
     await same(['verify-classification', ...asked, '--classification', file('claim.json', claim.out)]);
   });
 
+  it('imports exposure, and repeats it in a report as the native commands do', async () => {
+    const evidence = { schema: 'stratovigil.exposure-evidence/v0.1', evidenceId: 'e-1', origin: 'synthetic', source: { tool: 'some-scanner', toolVersion: '1', method: 'manual' }, claims: [{ claimId: 'c-1', resourceArn: 'arn:aws:s3:::other', claim: 'exposed', observedAt: 'unknown' }] };
+    const imported = await confined(['import-exposure', '--workspace', validated.workspace, '--run', ingestRun, '--exposure', file('exposure.json', JSON.stringify(evidence))]);
+    expect(imported.code, JSON.stringify(imported.report)).toBe(0);
+    const shown = ['--workspace', imported.workspace, ...view.slice(2, 4), '--exposure', String(parse(imported.out)['runId'])];
+    const [native, output] = [scratch.fresh('native.json'), scratch.fresh('report.json')];
+    expect(await runCli(['report', ...shown, '--format', 'json', '--output', native], { out: () => undefined, error: () => undefined })).toBe(0);
+    expect((await confined(['report', ...shown, '--format', 'json', '--output', output], { publishes: false })).code).toBe(0);
+    expect(readFileSync(output).equals(readFileSync(native))).toBe(true);
+    expect(readFileSync(output, 'utf8')).toContain('not-validated-by-stratovigil');
+    const explained = await confined(['explain', ...shown], { publishes: false });
+    expect([explained.code, explained.out.includes('"some-scanner", version "1"')]).toEqual([0, true]);
+    // No other command has the flag, and a run that must be another kind is refused.
+    const inspected = await confined(['inspect', ...shown], { publishes: false });
+    expect([inspected.code, inspected.records]).toEqual([64, []]);
+    expect((await confined(['verify', '--workspace', imported.workspace, '--run', String(parse(imported.out)['runId'])])).code).toBe(65);
+  });
+
   it('publishes a classification, which is verified as any other run', async () => {
     const classified = await confined(['classify', ...asked, '--output', 'run']);
     expect(classified.code, JSON.stringify(classified.report)).toBe(0);

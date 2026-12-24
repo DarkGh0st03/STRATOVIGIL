@@ -177,6 +177,12 @@ these. `validate`, for one candidate of one step, does not use them.
 - [READING_REPORTS.md](phase-08/m5/READING_REPORTS.md): an example from
   evidence to a page, and what each part says and does not say.
 
+## Imported network evidence
+
+- [IMPORTED_EXPOSURE_MODEL.md](phase-08/network/IMPORTED_EXPOSURE_MODEL.md):
+  internet exposure that another tool reported: its file, its command, how a
+  report repeats it, and why no outcome depends on it.
+
 ## Separate inputs and outputs (M6)
 
 - [STORE_LAYERS.md](phase-08/m6/STORE_LAYERS.md): workspaces that a command

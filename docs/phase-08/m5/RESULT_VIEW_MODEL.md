@@ -49,7 +49,7 @@ as `UNKNOWN` when the engine says `REJECTED`, and as provisional when it says
 
 ## Sections
 
-All are always present.
+All are always present, except `exposure`.
 
 | section | content |
 | --- | --- |
@@ -63,6 +63,7 @@ All are always present.
 | `coverage` | acquisition, freshness and completeness by class of evidence, what is missing, and the policy sources of each request |
 | `uncertainty` | why there is no stronger outcome |
 | `conditional` | the `conditional-statement` of a verified CONDITIONAL request, or null |
+| `exposure` | only when the reader names an import: what [another tool reported](../network/IMPORTED_EXPOSURE_MODEL.md) about internet exposure. It is not part of the result, and a verification says nothing about it. Without it the view has the bytes it had before this section existed |
 | `provenance` | run ids, digests, versions and the build that shows the result |
 | `omitted` | how many entries were left out of the lists that may be shortened |
 

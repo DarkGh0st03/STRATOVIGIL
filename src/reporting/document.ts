@@ -10,12 +10,15 @@ import {
   BINDING_WORDS,
   CLAIMED,
   ENGINE_WORDS,
+  EXPOSURE_NOT_VALIDATED,
+  EXPOSURE_WORDS,
   INITIAL_POSSESSION,
   LABEL_WORDS,
   LIMITATION_WORDS,
   NONE,
   NOT_AN_AUTHORIZATION,
   NOT_RECORDED,
+  NO_EXPOSURE,
   NO_GAPS,
   NO_RULES,
   ONE_STEP,
@@ -127,6 +130,19 @@ function missing({ uncertainty, coverage: c, omitted }: ResultView): Block[] {
   ];
 }
 
+/** Nothing when no import was named: a report without one says nothing about exposure. */
+function exposure({ exposure: e }: ResultView): Section[] {
+  if (e === undefined) return [];
+  return [
+    section('exposure', [
+      text(EXPOSURE_NOT_VALIDATED),
+      { kind: 'facts', rows: [['Validation', e.validation], ['The source calls itself', `"${e.source.tool}", version "${e.source.toolVersion}"`], ['It calls its method', `"${e.source.method}"`], ['It calls the evidence', `"${e.evidenceId}"`], ['Evidence, SHA-256', e.evidenceSha256], ['Import run', e.runId]] },
+      table(['Resource', 'Part of the result', 'In the snapshot', 'What the claims say', 'Exposed', 'Not exposed', 'Undetermined', 'Not current: exposed', 'Not current: not exposed', 'Not current: undetermined'], e.resources.map((r) => [r.arn, yes(r.inResult), r.inSnapshot === null ? NOT_RECORDED : yes(r.inSnapshot), EXPOSURE_WORDS[r.state], ...[r.current, r.notCurrent].flatMap((c) => [c.exposed, c.notExposed, c.undetermined].map(String))]), NO_EXPOSURE),
+      { kind: 'facts', rows: [['Resources of the snapshot', String(e.coverage.snapshotResources)], ['With a claim', String(e.coverage.withClaim)], ['Without a claim, so nothing is known', String(e.coverage.withoutClaim)], ...(e.omitted === 0 ? [] : [['Resources left out', String(e.omitted)] as const])] },
+    ]),
+  ];
+}
+
 function configuration({ configuration: c }: ResultView): Block[] {
   return [
     {
@@ -181,6 +197,7 @@ export function reportDocument(view: ResultView): ReportDocument {
       section('rules', rules(view)),
       section('assumptions', assumptions(view)),
       section('missing', missing(view)),
+      ...exposure(view),
       section('configuration', configuration(view)),
       section('provenance', provenance(view)),
     ],

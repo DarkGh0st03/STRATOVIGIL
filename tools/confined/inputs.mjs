@@ -279,6 +279,12 @@ const ASKED = {
   sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [],
 };
 const CLASSIFY = ['classify', '--workspace', '@workspace', '--run', '@ingest', '--request', `@input/${REQUEST}`, '--output', 'run'];
+const EXPOSURE = 'exposure.json';
+const REPORTED = {
+  schema: 'stratovigil.exposure-evidence/v0.1', evidenceId: 'e-1', origin: 'synthetic', source: { tool: 'some-scanner', toolVersion: '1', method: 'unknown' },
+  claims: [{ claimId: 'c-1', resourceArn: TARGET, claim: 'exposed', observedAt: 'unknown' }],
+};
+const IMPORT = ['import-exposure', '--base', '@workspace', '--into', '@new', '--run', '@ingest', '--exposure', `@input/${EXPOSURE}`];
 /** @param {Files} files */
 const markup = (files) => { HOSTILE.find((c) => c.name === MARKUP)?.change(files); };
 /** @type {readonly LaterCase[]} */
@@ -290,5 +296,7 @@ export const LATER = [
   { name: 'classify: a request with a member given twice', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t.replace('"requestId":', '"requestId":"x","requestId":')); }, args: CLASSIFY, exit: 65, publishes: true },
   { name: 'classify: a request larger than its bound', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t + ' '.repeat(16 * 1024 * 1024)); }, args: CLASSIFY, exit: 65, publishes: true },
   { name: 'classify: a request made of nested lists', needs: 'classify', change: (f) => { f[REQUEST] = bytes('['.repeat(60_000)); }, args: CLASSIFY, exit: 65, publishes: true },
+  { name: 'import-exposure: an ordinary file', needs: 'import-exposure', change: (f) => { f[EXPOSURE] = REPORTED; }, args: IMPORT, exit: 0, publishes: true },
+  { name: 'import-exposure: markup in the name of the source', needs: 'import-exposure', change: (f) => { f[EXPOSURE] = { ...REPORTED, source: { ...REPORTED.source, tool: `<script>${CANARY}` } }; }, args: IMPORT, exit: 65, publishes: true },
   { name: 'verify: a read-only base and a separate output', needs: '--base', args: ['verify', '--base', '@workspace', '--into', '@new', '--run', '@validate'], exit: 0, publishes: true },
 ];
