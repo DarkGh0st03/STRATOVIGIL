@@ -12,7 +12,7 @@
  * placeholder semantics).
  */
 import path from 'node:path';
-import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION } from '../foundation/index.js';
+import { PRODUCT_LICENSE, PRODUCT_NAME, PRODUCT_VERSION, visibleJson } from '../foundation/index.js';
 import { accessReview } from './access-review.js';
 import type { ClassificationInputOptions } from './classification-inputs.js';
 import { classify } from './classify.js';
@@ -177,16 +177,18 @@ function classificationInputs({ flags, workspace }: Located): ClassificationInpu
 
 const groupFiles = (groups: ClassificationInputOptions['groups']): Operation['files'] => ({ 'group-config': groups?.config ?? null, 'group-bundle': groups === null ? null : path.join(groups.fixture, GROUP_BUNDLE_FILE) });
 
+const printedJson = (value: unknown): string => visibleJson(JSON.stringify(value, null, 2));
+
 function report(outcome: CommandOutcome | IngestOutcome, io: CliIo): number {
   switch (outcome.kind) {
     case 'published':
-      io.out(JSON.stringify(outcome.summary, null, 2));
+      io.out(printedJson(outcome.summary));
       return EXIT_OK;
     case 'input-error':
-      io.error(JSON.stringify({ result: 'input-error', stage: outcome.stage, issues: outcome.issues, published: false }, null, 2));
+      io.error(printedJson({ result: 'input-error', stage: outcome.stage, issues: outcome.issues, published: false }));
       return EXIT_DATAERR;
     case 'store-error':
-      io.error(JSON.stringify({ result: 'store-error', stage: outcome.stage, ...('issues' in outcome ? { issues: outcome.issues } : { message: outcome.message }), published: false }, null, 2));
+      io.error(printedJson({ result: 'store-error', stage: outcome.stage, ...('issues' in outcome ? { issues: outcome.issues } : { message: outcome.message }), published: false }));
       return EXIT_IOERR;
   }
 }
@@ -212,7 +214,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
   try {
     return await dispatch(args, io);
   } catch {
-    io.error(JSON.stringify({ result: 'internal-failure', message: 'the command stopped on an unforeseen condition; nothing is concluded from it' }, null, 2));
+    io.error(printedJson({ result: 'internal-failure', message: 'the command stopped on an unforeseen condition; nothing is concluded from it' }));
     return EXIT_INTERNAL;
   }
 }

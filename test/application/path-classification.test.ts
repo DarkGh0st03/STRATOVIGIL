@@ -15,7 +15,7 @@ import { exposePath, type ExposePathResult, type ExposedPath, type SuppliedPath 
 import { LONG_TERM_CAPABILITY, PathBindingVerification, REQUEST_SPEC_SCHEMA } from '../../src/domain/index.js';
 import { A1 } from '../evidence/helpers.js';
 import { BOB, M1_EVIDENCE, TWIN } from '../validation/operation-world.js';
-import { LONG_TERM, S1, assumeStep, historyDoc } from '../validation/history-world.js';
+import { HENV, LONG_TERM, S1, assumeStep, historyDoc } from '../validation/history-world.js';
 import { withStore } from './ancestry-world.js';
 import { BUILD, PROFILE, storeHistory, storedHistoryWorld, type StoredHistory, type StoredHistoryWorld } from './stored-history-world.js';
 
@@ -96,6 +96,16 @@ describe('the outcome of a declared candidate path', () => {
     expect(brief(p).slice(0, 2)).toEqual([true, 'VERIFIED']);
     const mixed = got(await again(e, plain, { candidate: candidate([]) }, p.binding));
     expect([mixed.history.verification.verificationStatus, ...brief(mixed)]).toEqual(['FAILED', true, 'VERIFIED', 'UNKNOWN', 'UNKNOWN', null]);
+  });
+
+  it('is UNKNOWN for a history that starts from a state already changed, whatever a binding says', async () => {
+    const steps = [assumeStep('s1', LONG_TERM(BOB), { sourceIdentity: 'alice' }), assumeStep('s2', S1, { target: TWIN, sourceIdentity: 'carol' })];
+    const later = await storeHistory(w, { ...historyDoc(steps), pre: { environmentDigest: HENV.environmentDigest, overlayDigest: HENV.steps.at(-1)?.overlay.overlayDigest } }, PROFILE);
+    const e = got(await run(later));
+    expect(e.binding.issues.map((i) => i.code)).toEqual(['initial-state']);
+    expect(brief(e).slice(0, 2)).toEqual([false, 'VERIFIED']);
+    const claimed = got(await again(e, later, {}, { ...e.binding, bound: true, issues: [] }));
+    expect([claimed.verification.verificationStatus, claimed.outcome]).toEqual(['FAILED', 'UNKNOWN']);
   });
 
   it('nothing is exposed without a candidate, a binding and a verified history', async () => {

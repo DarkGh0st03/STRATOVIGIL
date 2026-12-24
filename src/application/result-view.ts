@@ -11,6 +11,8 @@
  * from this module. Texts of an artefact that may repeat a value or a
  * document are left out. See docs/phase-08/m5/RESULT_VIEW_MODEL.md.
  */
+import type {
+  Snapshot} from '../domain/index.js';
 import {
   ANALYSIS_RUN_SCHEMA,
   CandidatePath,
@@ -35,7 +37,6 @@ import {
   RequestClassification,
   RequestSpec,
   ResultView,
-  Snapshot,
   SuppliedHistoryManifest,
   TransitionHistoryRecord,
   TransitionRecord,
@@ -67,7 +68,7 @@ import { buildIdentity, classificationBuildIdentity } from './build-info.js';
 import { bindClassificationRecord } from './classification-record-binding.js';
 import { conditionalStatement } from './conditional-statement.js';
 import { verifyPublishedRun } from './integrity.js';
-import { componentVersions, fail, outputRef, readJson, readPathRun } from './path-common.js';
+import { componentVersions, fail, outputRef, readJson, readPathRun, readSnapshot } from './path-common.js';
 import { NO_RECORD, bindPathRecord, type VerificationBinding } from './path-record-binding.js';
 
 const L = RESULT_VIEW_LIMITS;
@@ -123,7 +124,7 @@ async function ingestOf(store: ArtifactStore, named: { readonly dependsOnRuns: r
   const configuration = (await readJson(store, manifest.semantic.configuration, 'ingest-configuration')) as { readonly config?: unknown };
   const config = IngestConfig.safeParse(configuration.config);
   if (!config.success) return fail('input-error', 'ingest-configuration', { code: 'malformed-object', message: 'the ingest configuration does not follow the contract this build reads' });
-  return { runId, manifest: manifest as RunManifest, snapshot: await object(store, snapshot, Snapshot, 'snapshot'), config: config.data };
+  return { runId, manifest: manifest as RunManifest, snapshot: await readSnapshot(store, snapshot), config: config.data };
 }
 
 /** The coverage of the evidence by class, and every cell of it that is not complete and fresh; those over the bound are counted. */

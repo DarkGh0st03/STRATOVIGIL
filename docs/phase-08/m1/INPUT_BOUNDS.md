@@ -82,6 +82,25 @@ Observations from the sources:
 | Candidate set | 4 MiB, depth 16 | operator file. |
 | Object read back from the store | 64 MiB | canonical artefacts are re-decoded and re-canonicalised on read. |
 
+Every command that reads a snapshot takes it up to that size; the other
+artefacts of a run are read up to 8 MiB.
+
+## What fits
+
+Measured with copies of one role of the T1a fixture, each with two listings, a
+trust policy and no permissions boundary (Node 26, 4 cores):
+
+| Roles | Bundle | Snapshot | `ingest` | `validate` |
+| --- | --- | --- | --- | --- |
+| 850 | 2.6 MB | 11.0 MB | 5 s, 0.4 GB of memory | 6 s, 0.5 GB |
+| 5,000 | 15.1 MB | 64.2 MB | 33 s, 1.0 GB of memory | 35 s, 1.0 GB |
+| 5,600 | 17.0 MB | none | refused at once: the bundle is over its bound | |
+
+A little over 5,000 such roles the snapshot passes the size the store takes,
+and `ingest` ends with an error of the store and publishes no run. Group
+evidence has a lower bound of its own: its adapter takes a snapshot with up to
+1,024 listings, which is about 500 roles, and says so when it refuses one.
+
 The bounds and their profile name are part of the semantic configuration, so
 changing a bound changes the semantic configuration digest (ST11).
 

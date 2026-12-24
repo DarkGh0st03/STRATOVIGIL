@@ -10,7 +10,8 @@
  * not reachable from this module.
  */
 import { WorkerEvaluator, readOperatorFile } from '../adapters/index.js';
-import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, IngestConfig, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, Snapshot, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
+import type { Snapshot} from '../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, CONFIG_LIMITS, IngestConfig, POLICY_DOCUMENT_LIMITS, SPEC_JSON_LIMITS, type ArtifactRef, type CanonicalRef, type RunManifest } from '../domain/index.js';
 import { adaptGroupEvidence, classifyDocument, type GroupEvidenceSupply } from '../evidence/index.js';
 import { canonicalDigest, decodeJson, sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
@@ -18,7 +19,7 @@ import { CLASSIFICATION_EVALUATION_DEADLINE_MS } from './analysis-run.js';
 import { decodeOrFail, readGroupInput, readOrFail, type GroupInput } from './group-input.js';
 import { publishGroupEvidence } from './group-lineage.js';
 import { verifyPublishedRun } from './integrity.js';
-import { CommandFailure, fail, readJson } from './path-common.js';
+import { CommandFailure, fail, readSnapshot } from './path-common.js';
 import type { SuppliedRequestInput } from './request-exposure.js';
 import type { CommandOutcome } from './validate.js';
 import { openWorkspace, workspaceProblem, type WorkspaceLocation } from './workspace.js';
@@ -72,7 +73,7 @@ async function ingestRun(store: ArtifactStore, runId: string): Promise<{ readonl
   if (manifest.schema !== 'stratovigil.run-manifest/v0.1') return fail('input-error', 'ingest-run', { code: 'not-an-ingest-run', message: 'the run is not an ingest run' });
   const ref = manifest.semantic.outputs.find((o) => o.role === 'snapshot')?.ref;
   if (ref === undefined) return fail('input-error', 'ingest-run', { code: 'no-snapshot', message: 'the ingest run has no snapshot' });
-  return { manifest, snapshot: Snapshot.parse(await readJson(store, ref, 'snapshot')) };
+  return { manifest, snapshot: await readSnapshot(store, ref) };
 }
 
 /** The exact bytes and the configuration a snapshot was made from. */

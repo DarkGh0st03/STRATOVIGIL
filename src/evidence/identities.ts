@@ -125,6 +125,8 @@ export class IdentityRegistry<E extends string = EntityType> {
   private readonly drafts = new Map<string, Draft<E>>();
   private readonly aliases = new Map<string, AliasEntry>();
   private states: Map<string, AliasState> | null = null;
+  /** Existence computed for exactly these states; asked for once for each reference resolved. */
+  private existence: { readonly states: Map<string, AliasState>; readonly byId: Map<string, { existence: IdentityExistence; reason: string }> } | null = null;
 
   private alias(alias: string): AliasEntry {
     let entry = this.aliases.get(alias);
@@ -269,13 +271,16 @@ export class IdentityRegistry<E extends string = EntityType> {
 
   /** Existence of every identity at the analysis time, with its reason. */
   private existenceById(): Map<string, { existence: IdentityExistence; reason: string }> {
+    const states = this.allStates();
+    if (this.existence?.states === states) return this.existence.byId;
     const out = new Map<string, { existence: IdentityExistence; reason: string }>();
-    for (const s of this.allStates().values()) {
+    for (const s of states.values()) {
       for (const id of s.resolution.identities) out.set(id, { existence: 'unknown', reason: s.existenceReason });
       for (const id of s.superseded) out.set(id, { existence: 'superseded', reason: 'a later incarnation is ordered by deletion evidence' });
       const identified = s.resolution.identified;
       if (identified !== null) out.set(identified, { existence: s.resolution.existence, reason: s.existenceReason });
     }
+    this.existence = { states, byId: out };
     return out;
   }
 

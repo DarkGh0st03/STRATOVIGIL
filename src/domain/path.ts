@@ -23,6 +23,7 @@
  */
 import { z } from 'zod';
 import type { JsonLimits } from '../foundation/index.js';
+import { MAX_STORED_OBJECT_BYTES } from './input-bounds.js';
 import { Attribution, EvaluatorCall, PolicyClass, RequestConclusion, RequestSpec, ResolvedRequest } from './evaluation.js';
 import { CanonicalRef, RawRef } from './refs.js';
 import { AccountId, Arn, IamUniqueId, LocalId, NameValue, Sha256Hex, Timestamp } from './primitives.js';
@@ -64,6 +65,21 @@ export const SPEC_JSON_LIMITS: JsonLimits = Object.freeze({
   maxElements: 1_000,
   maxNodes: 100_000,
   maxNumberLength: 32,
+});
+
+/**
+ * Bounded decoding of a snapshot, and of what an ingest run is checked from.
+ * The byte bound is the one of the store: a snapshot that could be stored can
+ * be read by every later command.
+ */
+export const SNAPSHOT_JSON_LIMITS: JsonLimits = Object.freeze({
+  maxBytes: MAX_STORED_OBJECT_BYTES,
+  maxDepth: 64,
+  maxStringLength: MAX_STORED_OBJECT_BYTES,
+  maxMembers: 100_000,
+  maxElements: 10_000_000,
+  maxNodes: 50_000_000,
+  maxNumberLength: 64,
 });
 
 /** Bounded decoding of path artefacts read back as untrusted input (TB8). */

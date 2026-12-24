@@ -120,6 +120,10 @@ times, for workspaces that it only reads. One that publishes then takes `--into
 every request written by its caller. It looks for no path and completes none.
 See [PATH_COMMAND.md](docs/phase-08/m5/PATH_COMMAND.md).
 
+The JSON a command prints holds visible characters only: control characters,
+characters that change the reading direction and unusual spaces are written as
+JSON escapes, so an imported name can neither move nor hide text.
+
 After `npm run build`, run them as `node dist/application/main.js <command>`.
 Two demonstrations use the bundled fixtures: `npm run demo:ingest` and
 `npm run demo:m3`.

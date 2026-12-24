@@ -17,7 +17,6 @@ import {
   CLASSIFICATION_CHECK_SCHEMA,
   ClassificationCheck,
   ClassificationRunManifest,
-  Snapshot,
   type BuildIdentity,
   type CanonicalRef,
   type ClassificationCheckId,
@@ -30,7 +29,7 @@ import { profileOfThisBuild } from './classification-objects.js';
 import { repeatClassification, suppliedHistoryOf } from './classification-use.js';
 import { verifyGroupAdapterLineage } from './group-lineage.js';
 import { verifyPublishedRun } from './integrity.js';
-import { fail, readJson, storeCanonical } from './path-common.js';
+import { fail, readJson, readSnapshot, storeCanonical } from './path-common.js';
 import { exposePath } from './path-exposure.js';
 import { classificationCheckConfiguration, classificationCheckVersions } from './classification-record-binding.js';
 
@@ -139,7 +138,7 @@ async function pathCheck(store: ArtifactStore, m: ClassificationRunManifest, pat
   if (m.inputs.scope !== 'history') return answer('fail', 'the classification is not one of a history');
   // The outcome of a path rests on the one of its history: without that there is nothing to compare.
   if (status === 'INCONCLUSIVE') return answer('inconclusive', 'the classification of the history was not verified');
-  const snapshot = Snapshot.parse(await readJson(store, m.inputs.snapshot, 'snapshot'));
+  const snapshot = await readSnapshot(store, m.inputs.snapshot);
   const candidate = await readJson(store, path.candidate, 'candidate');
   const r = await exposePath(await readJson(store, path.binding, 'path-binding'), await readJson(store, m.classification, 'classification'), { ...(await suppliedHistoryOf(store, m, snapshot, evaluator)), candidate });
   if (!r.ok) return answer('fail', 'the binding of the path does not follow its contract');

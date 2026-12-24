@@ -19,6 +19,7 @@ import {
   EVALUATION_CONTRACT_VERSION,
   PATH_CONTRACT_VERSION,
   PATH_RUN_MANIFEST_SCHEMA,
+  SNAPSHOT_JSON_LIMITS,
   Snapshot as SnapshotSchema,
   type CandidateRecords as CandidateRecordsType,
   type CanonicalRef,
@@ -29,7 +30,7 @@ import {
   type RunManifest,
   type Snapshot,
 } from '../domain/index.js';
-import { PRODUCT_NAME, PRODUCT_VERSION, decodeJson } from '../foundation/index.js';
+import { PRODUCT_NAME, PRODUCT_VERSION, decodeJson, type JsonLimits } from '../foundation/index.js';
 import type { ArtifactRef } from '../domain/index.js';
 import type { ArtifactStore, PublishedRun } from '../ports/index.js';
 import { ASSUME_ROLE_MODEL_VERSION, CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
@@ -100,13 +101,16 @@ export function execution(started: Date): RunExecution {
   };
 }
 
-export async function readJson(store: ArtifactStore, ref: ArtifactRef, stage: string): Promise<unknown> {
+export async function readJson(store: ArtifactStore, ref: ArtifactRef, stage: string, limits: JsonLimits = ARTEFACT_JSON_LIMITS): Promise<unknown> {
   const bytes = await store.read(ref);
   if (!bytes.ok) fail('store-error', stage, { code: bytes.error.code, message: bytes.error.message });
-  const decoded = decodeJson(bytes.ok ? bytes.value : new Uint8Array(), ARTEFACT_JSON_LIMITS);
+  const decoded = decodeJson(bytes.ok ? bytes.value : new Uint8Array(), limits);
   if (!decoded.ok) fail('store-error', stage, { code: 'decode', message: decoded.error.code });
   return decoded.ok ? decoded.value : null;
 }
+
+/** A stored snapshot, whatever size the store admits. */
+export const readSnapshot = async (store: ArtifactStore, ref: ArtifactRef): Promise<Snapshot> => SnapshotSchema.parse(await readJson(store, ref, 'snapshot', SNAPSHOT_JSON_LIMITS));
 
 export async function storeCanonical(store: ArtifactStore, value: unknown, expected: CanonicalRef | null, stage: string): Promise<CanonicalRef> {
   const put = await store.putCanonical(value);
@@ -136,7 +140,7 @@ export async function readVerifiedIngestRun(store: ArtifactStore, runId: string)
   const recordsRef = output('candidate-records');
   if (snapshotRef === null) return fail('input-error', 'ingest-run', { code: 'no-snapshot', message: 'the ingest run has no snapshot' });
   if (recordsRef === null) return fail('input-error', 'ingest-run', { code: 'no-candidates', message: 'the ingest run was published without a candidate set' });
-  const snapshot = SnapshotSchema.parse(await readJson(store, snapshotRef, 'snapshot'));
+  const snapshot = await readSnapshot(store, snapshotRef);
   const records = CandidateRecords.parse(await readJson(store, recordsRef, 'candidate-records'));
   const candidates = new Map<string, { ref: CanonicalRef; candidate: CandidatePath }>();
   for (const r of records.records) {

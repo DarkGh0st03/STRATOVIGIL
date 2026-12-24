@@ -33,7 +33,6 @@
  * untrusted place as the store binds nothing.
  */
 import {
-  ARTEFACT_JSON_LIMITS,
   AnyRunManifest,
   BUNDLE_LIMITS,
   CONFIG_LIMITS,
@@ -45,6 +44,7 @@ import {
   M1_OVERLAY_ADAPTER_CONTRACT_VERSION,
   M1_OVERLAY_ADAPTER_SCHEMA,
   RUN_MANIFEST_SCHEMA,
+  SNAPSHOT_JSON_LIMITS,
   Snapshot as SnapshotSchema,
   type ArtifactRef,
   type CanonicalRef,
@@ -514,7 +514,7 @@ async function lineage(request: M1AdapterLineageRequest): Promise<M1AdapterLinea
   await intactRun(store, manifest);
 
   // 6. The snapshot of the run and the rest of the output binding.
-  const snapshotParsed = SnapshotSchema.safeParse(decoded(await readObject(store, snapshotRef, 'snapshot'), ARTEFACT_JSON_LIMITS, 'the snapshot'));
+  const snapshotParsed = SnapshotSchema.safeParse(decoded(await readObject(store, snapshotRef, 'snapshot'), SNAPSHOT_JSON_LIMITS, 'the snapshot'));
   if (!snapshotParsed.success) return fail('inconsistent', 'run-mismatch', 'the snapshot of the run does not match its schema');
   const snapshot = snapshotParsed.data;
   if (snapshot.semanticConfigDigest !== derived) fail('inconsistent', 'config-digest', 'the snapshot records another semantic configuration digest than the one derived from the raw configuration of the run');

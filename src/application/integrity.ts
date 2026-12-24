@@ -30,7 +30,7 @@ import {
   CandidateRecords,
   GraphModel,
   IngestConfig,
-  MAX_STORED_OBJECT_BYTES,
+  SNAPSHOT_JSON_LIMITS,
   Snapshot as SnapshotSchema,
   SnapshotManifest as SnapshotManifestSchema,
   type ArtifactRef,
@@ -49,20 +49,14 @@ import { INGEST_PROTOCOL, coverageSummaryOf, semanticConfigDigest, semanticConfi
 
 /** Explicit traversal bounds. */
 export const INTEGRITY_LIMITS = Object.freeze({
-  /** References named by the manifest plus references followed inside artefacts. */
-  maxReferences: 20_000,
-  /** Object reads (each verified by the store). */
-  maxObjectReads: 20_000,
-});
-
-const OBJECT_LIMITS: JsonLimits = Object.freeze({
-  maxBytes: MAX_STORED_OBJECT_BYTES,
-  maxDepth: 64,
-  maxStringLength: MAX_STORED_OBJECT_BYTES,
-  maxMembers: 100_000,
-  maxElements: 10_000_000,
-  maxNodes: 50_000_000,
-  maxNumberLength: 64,
+  /**
+   * References named by the manifest plus references followed inside
+   * artefacts. A snapshot of 5,000 roles, close to the size the store takes,
+   * has about 22,000.
+   */
+  maxReferences: 200_000,
+  /** Object reads (each verified by the store): two for each retained document, and the artefacts of the run. */
+  maxObjectReads: 25_000,
 });
 
 export interface IntegrityIssue {
@@ -121,7 +115,7 @@ class Walker {
     return read.value;
   }
 
-  async json(ref: ArtifactRef, what: string, limits: JsonLimits = OBJECT_LIMITS): Promise<JsonValue> {
+  async json(ref: ArtifactRef, what: string, limits: JsonLimits = SNAPSHOT_JSON_LIMITS): Promise<JsonValue> {
     const decoded = decodeJson(await this.bytes(ref, what), limits);
     if (!decoded.ok) fail(`${what}-decode`, `${what} does not decode: ${decoded.error.code}`);
     return decoded.value;

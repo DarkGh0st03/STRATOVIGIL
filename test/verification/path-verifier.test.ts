@@ -225,6 +225,23 @@ describe('versions, build and evaluator', () => {
     expect(failed(record)).toEqual([]);
   });
 
+  it.each([
+    ['permissions-boundary', { by: 'singleton' }, 'a permissions boundary that is set'],
+    ['identity-managed-attachment', { by: 'policy-arn', policyArn: 'arn:aws:iam::111111111111:policy/t1-managed' }, 'managed policy attachments'],
+  ] as const)('a caller with a %s, which this verification does not read, is INCONCLUSIVE, not FAILED', async (slotClass, slotKey, what) => {
+    const { inputs } = base('t1a');
+    const caller = 'arn:aws:iam::111111111111:role/t1-caller#';
+    const none = inputs.snapshot.policySlots.find((x) => x.slotClass === 'permissions-boundary' && x.owner.includes(caller));
+    if (none === undefined) throw new Error('no slot of the boundary');
+    const content = { state: 'attached-policy', target: { by: 'policy-arn', policyArn: 'arn:aws:iam::111111111111:policy/t1-managed' } } as const;
+    const set = { ...none, slotId: `slot:${none.owner}:${slotClass}:${JSON.stringify(slotKey)}`, slotClass, slotKey, status: 'present' as const, content, absenceJustification: null };
+    const snapshot = { ...inputs.snapshot, policySlots: [...inputs.snapshot.policySlots.filter((x) => x.slotId !== set.slotId), set] };
+    const record = await check(verifyPath, inputs, { snapshot });
+    expect(record.verificationStatus).toBe('INCONCLUSIVE');
+    expect(JSON.stringify(record.checks.filter((c) => c.status === 'inconclusive'))).toContain(`${what} `);
+    expect(failed(record)).toEqual([]);
+  });
+
   it('a replay timeout is INCONCLUSIVE, never VERIFIED', async () => {
     const record = await check(verifyPath, base('t1d').inputs, { evaluator: fake({ kind: 'operational-error', code: 'timeout', message: 'deadline' }) });
     expect(record.verificationStatus).toBe('INCONCLUSIVE');

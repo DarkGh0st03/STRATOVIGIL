@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +61,26 @@ describe('CLI shell', () => {
       expect(result.error[0]).toMatch(/unsupported command/);
     },
   );
+});
+
+describe('printed JSON', () => {
+  it('writes what a terminal acts on or does not show as escapes, and keeps the value', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'stratovigil-cli-'));
+    try {
+      const hidden = 'k\u009b2J\u202eevil\u2066\u200b\u2028\u007f\u00a0\u{e0041}\u001b[31m é';
+      const config = path.join(dir, 'config.json');
+      writeFileSync(config, JSON.stringify({ [hidden]: 1 }));
+      const fixture = path.join(root, 'test', 'fixtures', 'm3', 't1a');
+      const result = await run(['ingest', '--fixture', fixture, '--config', config, '--workspace', path.join(dir, 'ws')]);
+      const text = result.error.join('\n');
+      expect(result.code).toBe(EXIT_DATAERR);
+      expect(JSON.stringify(JSON.parse(text))).toContain(JSON.stringify(hidden).slice(1, -1));
+      expect(text.replaceAll('\n', '')).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u);
+      expect(text).toContain('k\\u009b2J\\u202eevil\\u2066\\u200b\\u2028\\u007f\\u00a0\\udb40\\udc41\\u001b[31m é');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('M3 commands on runs that do not exist', () => {

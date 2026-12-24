@@ -96,7 +96,7 @@ function pathSpec(account: string, start: string, moves: readonly Move[], over: 
 }
 
 const of = named(MEMBER);
-const [APP, OTHER] = [of('role/app'), of('role/other')];
+const [APP, OTHER, STRONG, NAMED] = [of('role/app'), of('role/other'), of('role/strong'), of('role/named')];
 const SESSION = `arn:aws:sts::${MEMBER}:assumed-role/target/session-s1`;
 /** A user allowed by its one group assumes a role, and the session of that role assumes another. */
 const CHAIN: readonly Move[] = [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: SESSION }];
@@ -111,13 +111,15 @@ let operationsFixture: string;
 beforeAll(async () => {
   requireBuild();
   ({ groups } = await groupRun());
-  const role = (arn: string, uniqueId: string, inline: Readonly<Record<string, object>>) => ({ arn, type: 'role' as const, uniqueId, trust: doc(trusts()), inline, boundary: null });
+  const role = (arn: string, uniqueId: string, inline: Readonly<Record<string, object>>, condition?: object) => ({ arn, type: 'role' as const, uniqueId, trust: doc(trusts(condition)), inline, boundary: null });
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: APP }), deny(undefined, { Resource: OTHER })) }),
+      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), deny(undefined, { Resource: OTHER })) }),
       role(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       role(OTHER, 'AROAOTHEROTHEROTHER1', {}),
+      role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { Bool: { 'aws:MultiFactorAuthPresent': 'true' } }),
+      role(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:ExternalId': 'x-1' } }),
     ],
   });
   operationsFixture = SCRATCH.fresh('operations');
@@ -183,6 +185,37 @@ describe('one declared path of several steps', () => {
     expect(view.outcome).toMatchObject({ exposed: { label: 'UNKNOWN' }, verificationStatus: 'VERIFIED', notBound: [] });
     expect(view.uncertainty.filter((u) => u.bearing === 'blocks')).toEqual([{ class: 'input-mismatch', code: 'path-parameter', stage: 'path', stepId: 's2', bearing: 'blocks', subject: 'RoleSessionName', source: 'the candidate, the history and its requests' }]);
     expect(JSON.stringify(view)).not.toContain('a-secret-name');
+  });
+
+  /** The chain that ends at another role, with what the request of its last step declares. */
+  const ending = (to: string, declared: Json): Json => {
+    const spec = pathSpec(MEMBER, BOB, [CHAIN[0] as Move, { id: 's2', from: TARGET, to, session: SESSION }]);
+    const last = (spec['requests'] as Json[])[1] as Json;
+    Object.assign(last, { domains: declared['domains'] ?? [], spec: { ...(last['spec'] as Json), declaredContext: declared['context'] ?? [] } });
+    return spec;
+  };
+  const domain = (key: string, values: readonly string[]): Json => ({ key, valued: 'single', absent: false, empty: false, values, assumptionId: 'no-endpoint' });
+
+  it('depends on the one key that decides, from the command to the view', async () => {
+    const key = 'aws:MultiFactorAuthPresent';
+    const context = [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }];
+    const r = printed(await classified(at, ending(STRONG, { context, domains: [domain(key, ['true', 'false'])] })));
+    expect([r['bound'], r['outcome'], r['dependsOn']]).toEqual([true, 'CONDITIONAL', key.toLowerCase()]);
+    const v = await verified(at, r['runId']);
+    expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'CONDITIONAL']);
+    expect((await viewed(at, r['runId'], v['runId'])).outcome.exposed.label).toBe('CONDITIONAL');
+  });
+
+  it('is UNKNOWN when a request gives an external identifier the path does not name', async () => {
+    const key = 'sts:ExternalId';
+    const declared = (value: Json): Json => ({ context: [{ key, value, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } }] });
+    for (const form of [{ domains: [domain(key, ['x-1'])] }, declared({ state: 'present', value: 'x-1' }), declared({ state: 'present', value: ['x-1'] })]) {
+      const r = printed(await classified(at, ending(NAMED, form)));
+      expect([r['bound'], r['outcome'], r['differences']]).toEqual([false, 'UNKNOWN', [{ code: 'parameter', stepId: 's2', subject: 'ExternalId' }]]);
+      expect((await verified(at, r['runId']))['outcome']).toBe('UNKNOWN');
+    }
+    const without = printed(await classified(at, ending(NAMED, declared({ state: 'known-absent' }))));
+    expect([without['bound'], without['outcome'], (await verified(at, without['runId']))['outcome']]).toEqual([true, 'REJECTED', 'REJECTED']);
   });
 
   it('is about the present role of a name, not an earlier one', async () => {

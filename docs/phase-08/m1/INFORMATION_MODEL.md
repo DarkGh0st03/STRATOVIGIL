@@ -403,8 +403,8 @@ after this check passes (`publishVerifiedRun`, store error at stage
   records re-derive from the candidate set.
 - Run outcome follows the snapshot blockers.
 
-Traversal is schema-driven, with explicit bounds (`INTEGRITY_LIMITS`: 20,000
-references, 20,000 object reads) and no recursive discovery. This is artefact
+Traversal is schema-driven, with explicit bounds (`INTEGRITY_LIMITS`: 200,000
+references, 25,000 object reads) and no recursive discovery. This is artefact
 integrity verification for this build, not the independent semantic verifier
 of later milestones; it cannot re-check a document that was not retained
 against the original file, and hash integrity is still not authentication.

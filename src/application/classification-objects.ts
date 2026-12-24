@@ -4,7 +4,7 @@
  * MC4): the objects in canonical form, the reasons of a refusal and the
  * report that belongs to an outcome. The engine is not imported.
  */
-import { ARTEFACT_JSON_LIMITS, CLASSIFICATION_RUN_LIMITS, FRAGMENT_PROFILE_SCHEMA, currentFragmentProfileDigest, type CanonicalRef, type SemanticProfileName, type Snapshot, type UncertaintyReport } from '../domain/index.js';
+import { CLASSIFICATION_RUN_LIMITS, FRAGMENT_PROFILE_SCHEMA, SNAPSHOT_JSON_LIMITS, currentFragmentProfileDigest, type CanonicalRef, type SemanticProfileName, type Snapshot, type UncertaintyReport } from '../domain/index.js';
 import { canonicalBytes, decodeJson, sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore } from '../ports/index.js';
 import type { ExposedHistoryClassification } from './history-exposure.js';
@@ -63,7 +63,7 @@ export interface Held {
 export const sameRef = (a: CanonicalRef, b: CanonicalRef): boolean => a.sha256 === b.sha256 && a.size === b.size;
 
 function decoded(bytes: Uint8Array, maxBytes: number, what: string): unknown {
-  const d = decodeJson(bytes, { ...ARTEFACT_JSON_LIMITS, maxBytes });
+  const d = decodeJson(bytes, { ...SNAPSHOT_JSON_LIMITS, maxBytes });
   return d.ok ? d.value : fail(d.error.category === 'out-of-bound' ? 'limit' : 'object', `the ${what} does not decode: ${d.error.message}`);
 }
 export function held(value: unknown, what: string): Held {
