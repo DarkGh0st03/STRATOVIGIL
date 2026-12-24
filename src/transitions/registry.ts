@@ -356,7 +356,7 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
     ],
     limitations: [
       AUTHORIZATION_ONLY,
-      { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key; not evaluated here', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
+      { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key, which is a request of its own', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
       { text: 'whether a declared VPC endpoint exists, has that policy and reaches the bucket is not evaluated', citations: [C('VPCE', 'Control access to VPC endpoints using endpoint policies')] },
       { text: 'object existence and versions are not evaluated, and who owns the object is what the request declares', citations: [C('S3-OBJECT-AUTH', 'Object context: the requester must have permissions from the object owner')] },
     ],

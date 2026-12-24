@@ -16,7 +16,7 @@ import { verifyHistoryClassification, verifyPathBinding, verifyTransitionHistory
 import { CTX, assumeStep, historyDoc, opClaim, opStep } from '../validation/history-world.js';
 import { APP, BOB } from '../validation/operation-world.js';
 import { MEMBER, MEMBER2 } from '../validation/world.js';
-import { BUCKET, OBJECT, PLAIN, PROFILE, historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
+import { BUCKET, ENCRYPTED, KEY, OBJECT, PLAIN, PROFILE, historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
 import { CALLER, TARGET, assumed, doc, environment } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -41,7 +41,11 @@ describe('the contract of the step', () => {
     ['a pattern of one character', { objectArn: `${BUCKET}/a?` }, false],
     ['an access point', { objectArn: `arn:aws:s3:eu-west-1:${MEMBER}:accesspoint/a/object/b` }, false],
     ['a role', { objectArn: CALLER }, false],
-    ['an object with a key of KMS', { encryption: { state: 'kms', assumptionId: 'k' } }, false],
+    ['an object with a key of KMS', { encryption: ENCRYPTED }, true],
+    ['a key without a name', { encryption: { state: 'kms', assumptionId: 'k' } }, false],
+    ['an alias of a key', { encryption: { ...ENCRYPTED, keyArn: `arn:aws:kms:eu-west-1:${MEMBER}:alias/data` } }, false],
+    ['a key that nobody answers for', { encryption: { state: 'kms', keyArn: KEY } }, false],
+    ['a key beside the assumption that there is none', { encryption: { ...PLAIN, keyArn: KEY } }, false],
     ['an encryption nobody answers for', { encryption: { state: 'without-kms' } }, false],
     ['no encryption', { encryption: undefined }, false],
     ['more than it says', { version: 'v1' }, false],

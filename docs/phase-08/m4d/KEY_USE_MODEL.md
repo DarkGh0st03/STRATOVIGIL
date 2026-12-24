@@ -65,8 +65,9 @@ is `UNKNOWN`.
 
 - Whether the key is enabled, and whether it encrypted the data, is not
   evaluated.
-- That Amazon S3 makes the call is what the request says. Nothing here
-  compares it with a request for the object.
+- That Amazon S3 makes the call is what the request says. Only in a history is
+  it compared with a
+  [request for the object](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-reading).
 - A Deny of the key policy that names the account of the caller is denied by
   the evaluator without the statement that does it. The outcome is `UNKNOWN`,
   with `deny-not-robust`.

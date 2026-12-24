@@ -135,9 +135,9 @@ const OUTCOME: Readonly<Record<ClassificationStatus, ExposedOutcome>> = Object.f
  * (`sts:SetSourceIdentity`, `sts:TagSession`) for what the step itself
  * passes. What it inherits from an earlier session is composition. A launch
  * needs `ec2:RunInstances` for each resource, and a role that the service can
- * assume.
+ * assume; the reading of an object that a key encrypts needs `kms:Decrypt`.
  */
-export const needsMore = (step: PathStep | null): boolean => step?.kind === 'launch-instance' || (step?.kind === 'assume-role' && (step.sourceIdentity !== null || step.sessionTags.length + step.transitiveTagKeys.length > 0));
+export const needsMore = (step: PathStep | null): boolean => step?.kind === 'launch-instance' || (step?.kind === 'read-object' && step.encryption.state === 'kms') || (step?.kind === 'assume-role' && (step.sourceIdentity !== null || step.sessionTags.length + step.transitiveTagKeys.length > 0));
 
 export type IsolatedClaim = { readonly ok: true; readonly classification: RequestClassification; readonly outcome: ExposedOutcome } | { readonly ok: false; readonly reason: BaselineReason };
 

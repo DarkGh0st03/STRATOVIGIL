@@ -114,15 +114,18 @@ export const LAUNCHED_SESSION_NAME = 'i-00000000000000000';
 /**
  * The reading of one object of Amazon S3. Nothing changes and the same caller
  * goes on. How the object is encrypted is an assumption: with a key of AWS
- * KMS the call needs a permission on that key too, which is not asked for
- * here, so such an object has no step.
+ * KMS the caller needs `kms:Decrypt` on that key too, which has a request of
+ * its own.
  */
 export const ReadObjectStep = z.strictObject({
   kind: z.literal('read-object'),
   stepId: LocalId,
   actor: HistoryActor,
   objectArn: z.string().max(2048).regex(/^arn:(?:aws|aws-us-gov|aws-cn):s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[^*?]+$/u, 'not one object of a bucket'),
-  encryption: z.strictObject({ state: z.literal('without-kms'), assumptionId: LocalId }),
+  encryption: z.discriminatedUnion('state', [
+    z.strictObject({ state: z.literal('without-kms'), assumptionId: LocalId }),
+    z.strictObject({ state: z.literal('kms'), keyArn: z.string().regex(/^arn:(?:aws|aws-cn|aws-us-gov):kms:[a-z0-9-]{1,32}:[0-9]{12}:key\/[A-Za-z0-9-]{1,64}$/u, 'not one key'), assumptionId: LocalId }),
+  ]),
 });
 
 /** An instance of Amazon EC2. */

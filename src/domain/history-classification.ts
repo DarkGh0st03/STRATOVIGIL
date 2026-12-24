@@ -43,6 +43,8 @@ export const partId = (stepId: string, part: StepPart): string => `${stepId}.${p
  * of `iam:PassRole`.
  */
 export const launchPartId = (stepId: string, n: number): string => `${stepId}.resource-${String(n)}`;
+/** The place of `kms:Decrypt` for a step that reads an object which a key encrypts. */
+export const decryptPartId = (stepId: string): string => `${stepId}.decrypt`;
 
 /** The request supplied for one step, or for a part of it by the name of that part; it is never derived from the step. */
 export const PositionRequest = z.strictObject({ stepId: LocalId, spec: z.unknown(), domains: z.array(z.unknown()).max(REQUEST_CLASSIFICATION_LIMITS.maxDomains) });

@@ -29,6 +29,7 @@ import {
   RequestSpec,
   STEP_PARTS,
   WrittenDocument,
+  decryptPartId,
   launchPartId,
   partId,
   type ClassificationReason,
@@ -56,7 +57,7 @@ import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 import { serviceTrustOpen } from './service-trust.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.12.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.13.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -200,7 +201,8 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
   const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
   if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
-  if (step.kind === 'operation' || step.kind === 'read-object') return null;
+  if (step.kind === 'read-object') return part === null ? null : unlikeDecrypt(spec, domains, step);
+  if (step.kind === 'operation') return null;
   if (step.kind === 'launch-instance') return unlikeLaunch(spec, step);
   const passed = declared(spec, 'sts:sourceidentity');
   // A session hands its source identity on, whether or not the step names it again.
@@ -236,6 +238,17 @@ function unlikeLaunch(spec: RequestSpec, step: LaunchInstanceStep): string | nul
   return tag === undefined ? null : `${tag.key} is declared, and the launch gives no tags`;
 }
 
+/** Why a request is not the call that Amazon S3 makes to read the key of this object, or null. */
+function unlikeDecrypt(spec: RequestSpec, domains: PositionRequest['domains'], step: ReadObjectStep): string | null {
+  if (spec.network.state !== 'by-amazon-s3') return 'the call with the key is not said to be made by Amazon S3';
+  // The object, or its bucket when Amazon S3 uses a key of the bucket.
+  const can = [step.objectArn, step.objectArn.slice(0, step.objectArn.indexOf('/'))];
+  const about = (d: { readonly key: string }): boolean => normalizeKey(d.key) === 'kms:encryptioncontext:aws:s3:arn';
+  const said = spec.declaredContext.filter(about).every((d) => d.justification.kind !== 'environment' && d.value.state === 'present' && typeof d.value.value === 'string' && can.includes(d.value.value));
+  const open = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).filter(about).every((d) => !d.absent && !d.empty && d.values.every((v) => can.includes(v)));
+  return said && open ? null : 'the encryption context is not that of the object or of its bucket';
+}
+
 /** A permission that a step needs beside its action, with the name of its place. `certain` is false when AWS does not say whether it does. */
 interface Part {
   readonly id: string;
@@ -249,10 +262,12 @@ interface Part {
  * The permissions the act of a step needs beside its action. For a role
  * assumption they come from what the step passes or the acting session hands
  * on; whether transitive tags that are only handed on need `sts:TagSession`
- * is not documented. A launch needs one for each of its resources.
+ * is not documented. A launch needs one for each of its resources, and the
+ * reading of an object one for the key that encrypts it.
  */
 function partsOf(step: Step, caller: HistoryPrincipalRecord): Part[] {
-  if (step.kind === 'operation' || step.kind === 'read-object') return [];
+  if (step.kind === 'operation') return [];
+  if (step.kind === 'read-object') return step.encryption.state === 'kms' ? [{ id: decryptPartId(step.stepId), action: 'kms:Decrypt', resource: step.encryption.keyArn, certain: true }] : [];
   if (step.kind === 'launch-instance') return step.resources.map((resource, i) => ({ id: launchPartId(step.stepId, i + 1), action: 'ec2:RunInstances', resource, certain: true }));
   const passes = step.sessionTags.length + step.transitiveTagKeys.length > 0;
   const part = (name: StepPart, certain: boolean): Part => ({ id: partId(step.stepId, name), action: STEP_PARTS[name], resource: null, certain });
@@ -260,7 +275,7 @@ function partsOf(step: Step, caller: HistoryPrincipalRecord): Part[] {
 }
 
 /** The names a step can have for its places, whatever its caller. */
-const namesOf = (s: Step): string[] => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : s.kind === 'launch-instance' ? s.resources.map((_r, i) => launchPartId(s.stepId, i + 1)) : [])];
+const namesOf = (s: Step): string[] => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : s.kind === 'launch-instance' ? s.resources.map((_r, i) => launchPartId(s.stepId, i + 1)) : s.kind === 'read-object' && s.encryption.state === 'kms' ? [decryptPartId(s.stepId)] : [])];
 
 /**
  * Everything a request declares of a key that every request of one call has
@@ -279,11 +294,14 @@ function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains
   return new Map([...said].map(([key, what]) => [key, digestOf(what)]));
 }
 
-/** In what two requests of one call contradict each other, or null. */
-function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains']): string | null {
-  if (digestOf([a.sessionPolicy, a.network]) !== digestOf([b.sessionPolicy, b.network])) return 'the session policy or the network is not that of the other request of the step';
+/** What a call that a service makes for the caller does not have from the first one: how it came, and through what. */
+const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce(?:account|orgid|orgpaths)|securetransport|useragent|referer|viaawsservice|calledvia(?:first|last)?)$/u;
+
+/** In what two requests of one call contradict each other, or null. `byService`: a service makes the first one because of the other. */
+function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], byService: boolean): string | null {
+  if (digestOf([a.sessionPolicy, byService ? null : a.network]) !== digestOf([b.sessionPolicy, byService ? null : b.network])) return 'the session policy or the network is not that of the other request of the step';
   const other = sharedDeclarations(b, db);
-  for (const [key, what] of sharedDeclarations(a, da)) if (other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
+  for (const [key, what] of sharedDeclarations(a, da)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
   return null;
 }
 
@@ -451,7 +469,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       else {
         const { data } = spec;
         const apart = time.apart(data, request.domains);
-        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains)).find((w) => w !== null) ?? apart;
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind === 'read-object')).find((w) => w !== null) ?? apart;
         together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));

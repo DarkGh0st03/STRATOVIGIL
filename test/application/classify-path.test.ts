@@ -102,6 +102,7 @@ const of = named(MEMBER);
 const [APP, OTHER, STRONG, NAMED, MARKED, UNMARKED] = [of('role/app'), of('role/other'), of('role/strong'), of('role/named'), of('role/marked'), of('role/unmarked')];
 const [LAUNCHER, WORKER, CLOSED] = [of('role/launcher'), of('role/worker'), of('role/closed')];
 const SESSION = `arn:aws:sts::${MEMBER}:assumed-role/target/session-s1`;
+const [KEY, CLOSED_KEY] = ['1234abcd', '5678abcd'].map((id) => `arn:aws:kms:eu-west-1:${MEMBER}:key/${id}`) as [string, string];
 /** A user allowed by its one group assumes a role, and the session of that role assumes another. */
 const CHAIN: readonly Move[] = [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: SESSION }];
 const inA1 = named(A1);
@@ -119,7 +120,7 @@ beforeAll(async () => {
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), allow(undefined, { Action: ['sts:AssumeRole', SET], Resource: [MARKED, UNMARKED] }), deny(undefined, { Resource: OTHER }), allow(undefined, { Action: 's3:GetObject', Resource: 'arn:aws:s3:::data-1/open/*' })) }),
+      role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), allow(undefined, { Action: ['sts:AssumeRole', SET], Resource: [MARKED, UNMARKED] }), deny(undefined, { Resource: OTHER }), allow(undefined, { Action: 's3:GetObject', Resource: 'arn:aws:s3:::data-1/open/*' }), allow(undefined, { Action: 'kms:Decrypt', Resource: KEY })) }),
       role(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       role(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { StringEquals: { 'aws:UserAgent': 'console' } }),
@@ -130,7 +131,11 @@ beforeAll(async () => {
       { ...role(WORKER, 'AROAWORKERWORKERWOR1', { ask: doc(allow(undefined, { Resource: APP })) }), trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }) },
       role(CLOSED, 'AROACLOSEDCLOSEDCLO1', { ask: doc(allow(undefined, { Resource: APP })) }),
     ],
-    resources: [{ arn: 'arn:aws:s3:::data-1', type: 'bucket', account: MEMBER, region: null, policy: null }],
+    resources: [
+      { arn: 'arn:aws:s3:::data-1', type: 'bucket', account: MEMBER, region: null, policy: null },
+      { arn: KEY, type: 'key', account: MEMBER, policy: doc({ Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: 'kms:*', Resource: '*' }) },
+      { arn: CLOSED_KEY, type: 'key', account: MEMBER, policy: doc({ Effect: 'Allow', Principal: { AWS: BOB }, Action: 'kms:*', Resource: '*' }) },
+    ],
   });
   operationsFixture = SCRATCH.fresh('operations');
   mkdirSync(operationsFixture);
@@ -388,7 +393,19 @@ describe('a path that ends with the reading of an object', () => {
     expect(printed(await classified(at, through('*', [])))['bound']).toBe(false);
   });
 
-  it('takes no object with a key of KMS', async () => {
+  it.each([[KEY, 'VALIDATED'], [CLOSED_KEY, 'REJECTED']])('with the key %s is %s, which verify obtains again', async (keyArn, expected) => {
+    const spec = thenReads(pathSpec(MEMBER, BOB, CHAIN.slice(0, 1)), 'arn:aws:s3:::data-1/open/a.txt', { from: TARGET, session: SESSION, keyArn });
+    const r = printed(await classified(at, spec));
+    expect([r['bound'], r['differences'], r['outcome']]).toEqual([true, [], expected]);
+    const v = await verified(at, r['runId']);
+    expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', expected]);
+    expect(JSON.stringify(await viewed(at, r['runId'], v['runId']))).toContain('the key has no grants');
+    // Without the request for the key nothing is concluded.
+    const open = printed(await classified(at, { ...spec, requests: (spec['requests'] as Json[]).slice(0, -1) }));
+    expect([open['bound'], open['outcome']]).toEqual([false, 'UNKNOWN']);
+  });
+
+  it('takes no key without its ARN', async () => {
     const spec = reads('open/a.txt');
     const [first, last] = spec['steps'] as [Json, Json];
     expect(await refusal(at, { ...spec, steps: [first, { ...last, encryption: { state: 'kms', assumptionId: 'no-kms-key' } }] })).toEqual(['path: malformed-path']);

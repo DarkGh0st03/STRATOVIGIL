@@ -17,7 +17,7 @@ import type { EvidenceClass } from '../domain/index.js';
 import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const CATALOG_VERSION = '0.6.0';
+export const CATALOG_VERSION = '0.7.0';
 
 export type FamilyStatus =
   /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
@@ -121,19 +121,20 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   },
   {
     familyId: 's3-get-object',
-    version: '0.2.0',
+    version: '0.3.0',
     title: 's3:GetObject on an object',
     status: 'request-context',
     inputs: [
       { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity' },
       { name: 'object ARN', classification: 'D', note: 'the bucket must resolve to a current resource' },
       { name: 'owner of the object', classification: 'A', note: 'needed for an authorisation: the account of the bucket, and whether the bucket has ACLs disabled' },
+      { name: 'KMS key ARN', classification: 'A', note: 'the key that encrypts the object, or that none does' },
     ],
-    preconditions: ['bucket exists at the analysis time', 's3:GetObject on the object ARN is authorised'],
+    preconditions: ['bucket exists at the analysis time', 's3:GetObject on the object ARN is authorised', 'kms:Decrypt on the key is authorised, when one encrypts the object'],
     requiredEvidence: [...PRINCIPAL_EVIDENCE, 'resource', 'resource-policy'],
-    requestContexts: [{ registryEntry: 's3', action: 's3:GetObject', resource: 'object ARN' }],
+    requestContexts: [{ registryEntry: 's3', action: 's3:GetObject', resource: 'object ARN' }, { registryEntry: 'kms-key', action: 'kms:Decrypt', resource: 'key ARN' }],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['a bucket of another account', 'what an ACL grants', 'access points', 'kms:Decrypt for an object encrypted with a KMS key is a request of its own'],
+    unsupported: ['a bucket of another account', 'what an ACL grants', 'access points'],
     citations: [{ source: 'S3-ACL', section: 'ACL overview' }, { source: 'S3-BPA', section: 'Block Public Access' }, { source: 'S3-OBJECT-AUTH', section: 'How Amazon S3 authorizes a request for an object operation' }],
   },
   {

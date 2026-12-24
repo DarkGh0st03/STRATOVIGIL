@@ -47,8 +47,8 @@ export interface HistoryCase {
   readonly last?: Assume | null;
   /** `s2` launches an instance with the role `target`, in place of assuming it. */
   readonly launch?: Partial<Pick<LaunchInstanceStep, 'instanceProfile' | 'resources'>>;
-  /** After that the session of `target`, or that of `app` when it assumed nothing, reads an object (`r1`). `own` is a policy of `target`, `bucket` that of the bucket. */
-  readonly reads?: { readonly own?: object; readonly bucket?: object; readonly step?: Partial<Pick<ReadObjectStep, 'objectArn' | 'encryption'>> };
+  /** After that the session of `target`, or that of `app` when it assumed nothing, reads an object (`r1`). `own` is a policy of `target`, `bucket` that of the bucket and `key` that of the key, when the step has one: its request (`r1.decrypt`) is then there unless it is left out. */
+  readonly reads?: { readonly own?: object; readonly bucket?: object; readonly key?: object; readonly step?: Partial<Pick<ReadObjectStep, 'objectArn' | 'encryption'>> };
   /** After that the session of `target` assumes `app` again (`s3`). */
   readonly returns?: true;
   /** Changes of the requests, by step; null leaves the request out. That of a permission beside the step (`s2.tag-session`) is there only when it is named here. */
@@ -64,10 +64,13 @@ export const PROFILE = { arn: `arn:aws:iam::${MEMBER}:instance-profile/target`, 
 /** The object that a step reads, of the account of every role here. */
 export const BUCKET = 'arn:aws:s3:::data-1';
 export const OBJECT = `${BUCKET}/reports/a.txt`;
+export const KEY = `arn:aws:kms:eu-west-1:${MEMBER}:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+export const ENCRYPTED = { state: 'kms', keyArn: KEY, assumptionId: 'encrypts-the-object' } as const;
 export const PLAIN = { state: 'without-kms', assumptionId: 'no-kms-key' } as const;
 export type HistoryInput = Omit<ClassifyHistoryInput, 'store'> & { readonly store: MemoryStore; readonly groupEvidence?: unknown };
 
 const NO_ENDPOINT = { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' } as const;
+const BY_S3 = { state: 'by-amazon-s3', assumptionId: 'read-from-s3' } as const;
 const NO_SESSION_POLICY = { state: 'none', assumptionId: 'no-session-policy' } as const;
 
 /** The documented call of a change, with the parameter whose value it writes. */
@@ -95,7 +98,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: c.appTrust ?? roleTrust, inline: { ...(c.inline ?? { ask: doc(allow()) }), itself: doc(CHANGES_ITSELF) }, boundary: null },
       { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })), ...(c.reads?.own === undefined ? {} : { read: c.reads.own }) }, boundary: null },
     ],
-    ...(c.reads === undefined ? {} : { resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: null, policy: c.reads.bucket ?? null }] }),
+    ...(c.reads === undefined ? {} : { resources: [{ arn: BUCKET, type: 'bucket', account: MEMBER, region: null, policy: c.reads.bucket ?? null }, ...(c.reads.key === undefined ? [] : [{ arn: KEY, type: 'key', account: MEMBER, policy: c.reads.key }])] }),
     ...c.world,
   });
   const evidence = world(built.observations, built.files, built.config);
@@ -173,6 +176,12 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
       const own = c.requests?.[id];
       return own == null ? [] : [{ stepId: id, spec: { ...acts[stepId], requestId: `req-${id}`, action: STEP_PARTS[part], ...own }, domains: [...(c.domains?.[id] ?? [])] }];
     });
+    const encryption = stepId === 'r1' ? c.reads?.step?.encryption : undefined;
+    const own = c.requests?.['r1.decrypt'];
+    if (encryption?.state === 'kms' && own !== null) {
+      const spec = { ...acts['r1'], objectOwner: undefined, requestId: 'req-r1.decrypt', action: 'kms:Decrypt', resourceArn: encryption.keyArn, network: BY_S3, keyGrants: { state: 'none', assumptionId: 'no-grants' }, ...own };
+      beside.push({ stepId: 'r1.decrypt', spec: Object.fromEntries(Object.entries(spec).filter(([, v]) => v !== undefined)), domains: [...(c.domains?.['r1.decrypt'] ?? [])] });
+    }
     // One for each resource of a launch, and they are there unless they are left out.
     const resources = (stepId === 's2' ? launched : []).flatMap((resourceArn, i): PositionRequest[] => {
       const id = `s2.resource-${String(i + 1)}`;

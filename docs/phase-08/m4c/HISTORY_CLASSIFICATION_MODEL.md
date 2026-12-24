@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.12.0,
-verifier 0.12.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.13.0,
+verifier 0.13.0.
 
 ## What it answers
 
@@ -223,6 +223,18 @@ steps before it leave. It is decided as
 [every request of this kind](../m4d/OBJECT_ACCESS_MODEL.md): it declares who
 owns the object, and the policy of the bucket is the one of the evidence, which
 no step can change.
+
+When the step says that a key of AWS KMS encrypts the object, a second request
+belongs to it, `step.decrypt`: `kms:Decrypt` with that key, by the same caller,
+decided as [every request with a key](../m4d/KEY_USE_MODEL.md). Without it the
+history is `UNKNOWN`. A denial of either decides.
+
+| What the request for the key says | Condition |
+| --- | --- |
+| `network` | `by-amazon-s3`: Amazon S3 makes the call for the caller |
+| session policy, and the keys of the caller and of the time | as in the request for the object |
+| address, endpoint, `aws:SecureTransport`, `aws:UserAgent`, `aws:Referer`, `aws:CalledVia...` | its own: the call reaches AWS KMS in another way than the first one reached Amazon S3 |
+| `kms:EncryptionContext:aws:s3:arn`, when declared | the ARN of the object, or that of its bucket. A domain can hold both |
 
 ## What the positions give together
 

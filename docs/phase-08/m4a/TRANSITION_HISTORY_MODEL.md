@@ -102,10 +102,16 @@ modelled either.
 ### 2.3 The reading of an object
 
 A step `read-object` is one call of `s3:GetObject`. It names the object by its
-ARN, `arn:aws:s3:::bucket/key`, without a pattern, and the assumption that no
-key of AWS KMS encrypts it. With such a key the call would also need
-`kms:Decrypt`, which no step asks for yet, so an object of that kind cannot be
-written down. Nothing changes: the same caller makes the next step, and what
+ARN, `arn:aws:s3:::bucket/key`, without a pattern, and says as an assumption
+how the object is encrypted:
+
+| `encryption.state` | Meaning |
+| --- | --- |
+| `without-kms` | no key of AWS KMS encrypts it |
+| `kms`, with `keyArn` | that key does, named by its ARN and not by an alias. The caller then needs `kms:Decrypt` on it too, which has a request of its own |
+
+The assumption is not compared with anything. AWS asks for the key to be in the
+region of the bucket, which is not checked either. Nothing changes: the same caller makes the next step, and what
 the object holds is not modelled.
 
 ## 3. Outcomes

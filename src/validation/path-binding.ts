@@ -22,6 +22,7 @@ import {
   PositionRequest,
   RequestSpec,
   STEP_FAMILY,
+  decryptPartId,
   launchPartId,
   partId,
   StateWriteSet,
@@ -82,7 +83,10 @@ function actOf(raw: unknown): Act | null {
     return { family: STEP_FAMILY['launch-instance'], action: 'iam:PassRole', targetId: target.identityId, parameters: new Map([['InstanceProfileArn', instanceProfile.arn], ...resources.map((arn, i): [string, string] => [`Resource.${String(i + 1)}`, arn])]), written: null };
   }
   const read = ReadObjectStep.safeParse(raw);
-  if (read.success) return { family: STEP_FAMILY['read-object'], action: 's3:GetObject', targetId: null, objectArn: read.data.objectArn, parameters: new Map(), written: null };
+  if (read.success) {
+    const { objectArn, encryption } = read.data;
+    return { family: STEP_FAMILY['read-object'], action: 's3:GetObject', targetId: null, objectArn, parameters: new Map(encryption.state === 'kms' ? [['KmsKeyArn', encryption.keyArn]] : []), written: null };
+  }
   const claim = OperationClaim.safeParse(OperationStep.safeParse(raw).data?.claim);
   if (!claim.success) return null;
   const entry = operationEntry(claim.data.operation);
@@ -162,7 +166,7 @@ function sessionState(held: InitialSession | undefined): Map<string, string | nu
   return said;
 }
 
-/** The names of the requests a step has beside its own: a launch for each resource, a role assumption for what it passes or its session hands on. */
+/** The names of the requests a step has beside its own: a launch for each resource, a role assumption for what it passes or its session hands on, the reading of an object for its key. */
 function partsOfSteps(history: TransitionHistory): Map<string, string[]> {
   const { session } = history.initial;
   let identity = (session?.sourceIdentity ?? null) !== null;
@@ -175,6 +179,8 @@ function partsOfSteps(history: TransitionHistory): Map<string, string[]> {
         [identity, handedOn] = [false, false];
         return [[launch.data.stepId, launch.data.resources.map((_r, i) => launchPartId(launch.data.stepId, i + 1))]];
       }
+      const read = ReadObjectStep.safeParse(raw);
+      if (read.success) return read.data.encryption.state === 'kms' ? [[read.data.stepId, [decryptPartId(read.data.stepId)]]] : [];
       const step = AssumeRoleStep.safeParse(raw);
       if (!step.success) return [];
       const { stepId, sourceIdentity, sessionTags, transitiveTagKeys } = step.data;
@@ -250,6 +256,11 @@ export function bindPath(input: BindPathInput): BindPathResult {
     }
     const read = ReadObjectStep.safeParse(raw).data;
     if (read !== undefined && !claimed.has(read.encryption.assumptionId)) open('assumption', read.encryption.assumptionId, stepId);
+    if (read?.encryption.state === 'kms') {
+      services.add('kms');
+      accounts.add(accountOf(read.encryption.keyArn));
+      regions.add(read.encryption.keyArn.split(':')[3] ?? '');
+    }
 
     const requestOf = (id: string) => {
       const own = requests.data.filter((r) => r.stepId === id);

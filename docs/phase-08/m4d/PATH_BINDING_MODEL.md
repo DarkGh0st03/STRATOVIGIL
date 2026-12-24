@@ -48,10 +48,10 @@ issue with a code, the step it is about and a subject. Nothing is repaired.
 | `target` | the principal the step is on, by ARN |
 | `parameter` | every parameter once, with the same text |
 | `free-parameter` | the candidate leaves no parameter open |
-| `request` | exactly one readable request for each step, for each [permission beside a role assumption](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption) and for each [resource of a launch](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-requests-of-a-launch), and no other |
+| `request` | exactly one readable request for each step, for each [permission beside a role assumption](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption), for each [resource of a launch](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-requests-of-a-launch) and for the [key of an object](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-reading), and no other |
 | `goal` | the action and the resource of the last step; for a launch, `iam:PassRole` on the role; for a reading, `s3:GetObject` on the object, as a `resource` |
 | `assumption` | every assumption of a request, of a declared key domain, of an instance profile or of the encryption of an object is declared by the candidate, by identifier, and no identifier twice |
-| `domain` | the accounts and services of the path, the account that the request of a reading names for the bucket, and the regions its requests and launches name, are inside the domain of the candidate, and the steps inside its bound |
+| `domain` | the accounts and services of the path, the account that the request of a reading names for the bucket, the account and the region of its key, and the regions its requests and launches name, are inside the domain of the candidate, and the steps inside its bound |
 
 A candidate may declare more assumptions, accounts, services or steps than the
 path uses.
@@ -75,7 +75,8 @@ For a launch: `InstanceProfileArn`, and `Resource.1`, `Resource.2` and so on in
 the order of the step. The use of the credentials of the instance is no
 transition of its own, so the family `instance-credentials` has no step.
 
-The reading of an object has no parameters. Its target is the object.
+For the reading of an object: `KmsKeyArn` when the history says that a key
+encrypts it, and nothing otherwise. The target is the object.
 
 A document is compared by its text. The step holds a digest of the content it
 writes, and the document with that content is supplied beside the history. The

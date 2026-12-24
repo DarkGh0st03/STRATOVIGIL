@@ -137,6 +137,11 @@ describe('the baseline next to the product', () => {
       const [b, p] = [await measured(reads(key)), await product(reads(key))];
       expect([b.outcome, p['bound'], p['outcome']]).toEqual([expected, true, expected]);
     }
+    // The permission on the key is not asked for here, and a denial of the object does not need it.
+    for (const [key, expected] of [['open', 'UNKNOWN'], ['closed', 'REJECTED']] as const) {
+      const spec = thenReads(chain(BOB, [FIRST, second(APP)]), `${BUCKET}/${key}`, { from: APP, session: sessionIn(APP, 's2'), keyArn: `arn:aws:kms:eu-west-1:${MEMBER}:key/1234abcd` });
+      expect((await measured(spec)).outcome).toBe(expected);
+    }
     const question = (spec: Json) => isolatedSteps(PathSpec.parse(spec), snapshot)[2]?.question;
     const refused = { ask: false, reason: { code: 'request-mismatch', stage: 'input' } };
     expect(question(reads('open'))).toMatchObject({ ask: true, sessionAdded: true });

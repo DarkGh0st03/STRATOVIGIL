@@ -42,7 +42,7 @@ import { m1ContentValue } from '../evidence/index.js';
 import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.8.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.9.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -78,8 +78,8 @@ interface Described {
   readonly complete: boolean;
   /** The ARNs a launch names beside its role, and what it assumes of its instance profile. */
   readonly launch?: { readonly arns: readonly string[]; readonly assumptionId: string };
-  /** For the reading of an object, whose ARN is the target: what it assumes of the encryption. */
-  readonly read?: { readonly assumptionId: string };
+  /** For the reading of an object, whose ARN is the target: what it assumes of the encryption, and the key, if one encrypts it. */
+  readonly read?: { readonly assumptionId: string; readonly key: string | null };
   /** The parameters whose text only a document has, and the content of the state after the step. */
   readonly documents: ReadonlyMap<string, string>;
 }
@@ -127,7 +127,11 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       };
     }
     const object = ReadObjectStep.safeParse(raw).data;
-    if (object !== undefined) return { stepId: object.stepId, family: 's3-get-object', actor, target: object.objectArn, action: 's3:GetObject', asked: [object.stepId], parameters: [], complete: true, read: { assumptionId: object.encryption.assumptionId }, documents: new Map() };
+    if (object !== undefined) {
+      const { stepId, objectArn, encryption } = object;
+      const key = encryption.state === 'kms' ? encryption.keyArn : null;
+      return { stepId, family: 's3-get-object', actor, target: objectArn, action: 's3:GetObject', asked: key === null ? [stepId] : [stepId, `${stepId}.decrypt`], parameters: key === null ? [] : [['KmsKeyArn', key]], complete: true, read: { assumptionId: encryption.assumptionId, key }, documents: new Map() };
+    }
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
     const claim = OperationClaim.safeParse(operation.data?.claim);
@@ -249,7 +253,8 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const buckets = path.flatMap((d) => (d.read === undefined ? [] : [specs.get(d.stepId)?.spec.resourceAccountId ?? []].flat()));
   // An image can be named without an account.
   const launched = path.flatMap((d) => d.launch?.arns ?? []).map((a) => a.split(':'));
-  const outside = (launched.length > 0 && !c.domain.services.includes('ec2')) || launched.some(([, , , region = '', account = '']) => (region !== '' && !c.domain.regions.includes(region)) || (account !== '' && !c.domain.accountIds.includes(account)));
+  const keys = path.flatMap((d) => d.read?.key ?? []).map((a) => a.split(':'));
+  const outside = (launched.length > 0 && !c.domain.services.includes('ec2')) || (keys.length > 0 && !c.domain.services.includes('kms')) || [...launched, ...keys].some(([, , , region = '', account = '']) => (region !== '' && !c.domain.regions.includes(region)) || (account !== '' && !c.domain.accountIds.includes(account)));
   const inside = !outside && buckets.every((a) => c.domain.accountIds.includes(a)) && arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
   // A region a request names, alone, in a list or in a domain, is one of the candidate.
   const regions = path.flatMap((d) => d.asked).flatMap((id) => {

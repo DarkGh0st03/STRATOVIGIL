@@ -47,8 +47,8 @@ import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { accountOf, serviceOpensSession } from './reconstruct.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.12.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.12.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.13.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.13.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -103,6 +103,8 @@ interface Place {
   readonly apart: ReadonlySet<string>;
   /** For a permission of its own: the step it belongs to, whether AWS says that the call needs it, and whether it has to be in the trust policy too. */
   readonly of: { readonly stepId: string; readonly documented: boolean; readonly trusted: boolean } | null;
+  /** For the use of a key: the object that it encrypts. Amazon S3 makes this call. */
+  readonly encrypts?: string;
   /** Whether the caller's session has a session policy; null for long-term credentials. */
   readonly sessionPolicy: boolean | null;
 }
@@ -169,6 +171,8 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       const step = ReadObjectStep.safeParse(h.steps[i]).data;
       if (step?.stepId !== done.stepId) return null;
       places.push({ ...common, kind: 'read-object', action: 's3:GetObject', target: { arn: step.objectArn }, tags: null, apart: new Set(), of: null });
+      const { encryption } = step;
+      if (encryption.state === 'kms') places.push({ ...common, stepId: `${step.stepId}.decrypt`, kind: 'part', action: 'kms:Decrypt', target: { arn: encryption.keyArn }, tags: null, apart: new Set(), encrypts: step.objectArn, of: { stepId: step.stepId, documented: true, trusted: false } });
     } else if (done.kind === 'launch-instance') {
       const step = LaunchInstanceStep.safeParse(h.steps[i]).data;
       if (step?.stepId !== done.stepId) return null;
@@ -204,17 +208,24 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
 /** Keys whose value is about the resource of one request: another request of the call can have another. */
 const ONE_RESOURCE = /^(?:aws:resource.*|ec2:resourcetag\/.*|ec2:owner|ec2:.*(?:id|name))$/u;
 
-/** Whether two requests of one call say the same of the caller, the network and the call. What each says of its resource is its own. */
-function oneCall(a: PositionRequest, b: PositionRequest): boolean {
+/** Keys about how a request came: one that a service makes has others than the request that it serves. */
+const HOW_IT_CAME: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths', 'aws:securetransport', 'aws:useragent', 'aws:referer', 'aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast']);
+
+/**
+ * Whether two requests of one call say the same of the caller, the network
+ * and the call. What each says of its resource is its own, and so is the
+ * network when a service makes one of them (`served`).
+ */
+function oneCall(a: PositionRequest, b: PositionRequest, served: boolean): boolean {
   const [mine, its] = [a, b].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
   if (mine?.spec === undefined || its?.spec === undefined) return true;
   const text = (v: unknown): string | null => {
     const d = canonicalDigest(v);
     return d.ok ? d.value : null;
   };
-  if (text(mine.spec.sessionPolicy) !== text(its.spec.sessionPolicy) || text(mine.spec.network) !== text(its.spec.network)) return false;
+  if (text(mine.spec.sessionPolicy) !== text(its.spec.sessionPolicy) || (!served && text(mine.spec.network) !== text(its.spec.network))) return false;
   const about = (r: typeof mine, key: string): string | null => text([(r.spec?.declaredContext ?? []).filter((d) => foldKey(d.key) === key).map((d) => [d.value, d.justification]), r.domains.filter((d) => d !== undefined && foldKey(d.key) === key).map((d) => ({ ...d, key }))]);
-  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => foldKey(d.key)).filter((k) => ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k)));
+  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => foldKey(d.key)).filter((k) => ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k) && !(served && HOW_IT_CAME.has(k))));
   const other = keysOf(its);
   return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key));
 }
@@ -283,9 +294,20 @@ function endOf(places: readonly Place[], at: number, until: number, during: (fro
   return Math.min(whenGiven(places, giver, during)[1], ...during(pastStep(places, giver), until).issues) + hours * 3_600_000;
 }
 
+/** Whether a request with a key is the one of Amazon S3 for this object: the encryption context is its ARN or that of its bucket. */
+function decrypts(spec: RequestSpec, domains: PositionRequest['domains'], object: string): boolean {
+  const [bucket] = object.split('/');
+  const fits = (v: unknown): boolean => v === object || v === bucket;
+  const isContext = (key: string): boolean => foldKey(key) === 'kms:encryptioncontext:aws:s3:arn';
+  if (spec.network.state !== 'by-amazon-s3') return false;
+  if (spec.declaredContext.some((d) => isContext(d.key) && (d.justification.kind === 'environment' || d.value.state !== 'present' || !fits(d.value.value)))) return false;
+  return domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).every((d) => !isContext(d.key) || (!d.absent && !d.empty && d.values.every(fits)));
+}
+
 /** Whether the request is the act of the position. */
 function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place, callerArn: string, targetArn: string | null): boolean {
   if (spec.principalArn !== callerArn || spec.action !== p.action || targetArn === null || spec.resourceArn !== targetArn) return false;
+  if (p.encrypts !== undefined && !decrypts(spec, domains, p.encrypts)) return false;
   if (p.sessionPolicy === true && spec.sessionPolicy.state === 'none') return false;
   if (p.sessionPolicy === false && spec.sessionPolicy.state === 'declared') return false;
   const tagOf = (key: string): string | null => (p.tags !== null && foldKey(key).startsWith('aws:requesttag/') ? foldKey(key).slice('aws:requesttag/'.length) : null);
@@ -444,7 +466,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       const { stepId, documented, trusted } = place.of;
       const [mine] = own;
       const sameCall = walked.places.slice(0, i).filter((p) => p.stepId === stepId || p.of?.stepId === stepId).flatMap((p) => requests.data.filter((r) => r.stepId === p.stepId));
-      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r))) {
+      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r, place.encrypts !== undefined))) {
         at('FAILED', 'UNKNOWN', 'the requests of the step are not about one call');
         continue;
       }

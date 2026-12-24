@@ -103,7 +103,7 @@ an endpoint is `UNKNOWN`.
 - An object encrypted with a KMS key also needs `kms:Decrypt` on the key. That
   is a [request of its own](KEY_USE_MODEL.md), and the outcome of this one does not say it. A
   [step that reads an object](../m4a/TRANSITION_HISTORY_MODEL.md#23-the-reading-of-an-object)
-  assumes that there is no such key.
+  asks for both.
 - A Deny of the bucket policy that names the account of the caller is denied
   by the evaluator without the statement that does it. The outcome is
   `UNKNOWN`, with `deny-not-robust`.
