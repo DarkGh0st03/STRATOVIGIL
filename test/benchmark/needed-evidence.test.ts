@@ -130,6 +130,30 @@ describe('what the principals of a path need', () => {
     expect(seen(alone.snapshot, null, PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }])).candidate)).toEqual([]);
   });
 
+  it('is as large as the largest of two values that contradict each other', () => {
+    const attachment = (s: string): boolean => /[sr]cp-attachment/.test(s);
+    // The second value of a predicate, beside the one that the world gives.
+    const also = (s: Snapshot, predicate: string, value: Snapshot['assertions'][number]['value']): Snapshot => {
+      const first = s.assertions.find((a) => a.predicate === predicate);
+      if (first === undefined) throw new Error(`no assertion of ${predicate}`);
+      return { ...s, assertions: [...s.assertions, { ...first, value }] };
+    };
+    const managed = without(whole({ management: MEMBER }), attachment);
+    expect(seen(also(managed, 'org.managementAccountId', { state: 'present', value: MGMT })).some((g) => g.includes('scp-attachment'))).toBe(true);
+    const off = without(whole({ rcp: 'disabled' }), attachment);
+    const enabled = whole().snapshot.assertions.find((a) => a.predicate === 'org.policyType.RESOURCE_CONTROL_POLICY');
+    if (enabled === undefined) throw new Error('no policy type in the world');
+    expect(seen(off).some((g) => g.includes('rcp-attachment'))).toBe(false);
+    expect(seen(also(off, enabled.predicate, enabled.value)).some((g) => g.includes('rcp-attachment'))).toBe(true);
+  });
+
+  it('does not repeat a policy whose observation failed, which is a gap of the normalizer', () => {
+    const { snapshot } = whole();
+    const denied = { ...snapshot, observations: snapshot.observations.map((o) => (o.evidenceClass === 'managed-policy' && o.subjectKey.includes(`"${ATTACHED}"`) ? { ...o, status: 'access-denied' as const, documents: [] } : o)) };
+    expect(denied.observations).not.toEqual(snapshot.observations);
+    expect(seen(denied)).toEqual([]);
+  });
+
   it('ends on units that are each above the other', () => {
     const [a, b] = [OU_ID, 'ou-root-bbbbbbbb'];
     const w = whole({ ous: [{ id: a, parent: b }, { id: b, parent: a }] });

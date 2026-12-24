@@ -484,6 +484,26 @@ describe('what a run needs before it starts', () => {
     expect(readdirSync(b.results)).not.toContain('journal.json');
     expect(readdirSync(path.join(b.results, 'records'))).toHaveLength(1);
   });
+
+  it('is a host that can keep a result: one that could not be written is no abort of a scenario', async () => {
+    const b = fresh();
+    let commands = 0;
+    // Somebody takes the place of the first result while the command runs.
+    const taken = async (s: Started): ReturnType<FakeRuntime['behaviour']> => {
+      const ended = await product(s);
+      if ((commands += 1) === 1) {
+        const place = path.join(b.results, 'passes/001/1/ingest');
+        mkdirSync(place, { recursive: true });
+        writeFileSync(path.join(place, 'theirs'), 'x');
+      }
+      return ended;
+    };
+    expect(refused(await benched(b, taken))).toEqual(['stopped']);
+    expect(commands).toBe(1);
+    const [name = ''] = readdirSync(path.join(b.results, 'records'));
+    expect(readJson(path.join(b.results, 'records', name))).toMatchObject({ ending: 'not-written', exitCode: 0 });
+    expect(readdirSync(b.results)).not.toContain('journal.json');
+  });
 });
 
 describe('the commands on the host', () => {
