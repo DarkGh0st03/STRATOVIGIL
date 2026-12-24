@@ -19,11 +19,11 @@
  * step: that the candidate and its history differ, that a session has another
  * name than the step that opens it, that two conditions exclude each other.
  */
-import { DeclaredKeyDomain, RequestSpec, projectedSession, type BaselineReason, type ClassificationStatus, type EntityRef, type ExposedOutcome, type PathSpec, type RequestClassification, type Snapshot } from '../domain/index.js';
+import { DeclaredKeyDomain, RequestSpec, STEP_PARTS, decryptPartId, launchPartId, partId, projectedSession, type BaselineReason, type ClassificationStatus, type EntityRef, type ExposedOutcome, type PathSpec, type RequestClassification, type Snapshot } from '../domain/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { classifyRequest, normalizeKey, type GroupSources } from '../validation/index.js';
+import { LAUNCH_KEYS, apartFrom, classifyRequest, inBoth, normalizeKey, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
 
-export const ISOLATED_STEP_BASELINE_VERSION = '0.4.0';
+export const ISOLATED_STEP_BASELINE_VERSION = '0.5.0';
 
 type PathStep = PathSpec['steps'][number];
 
@@ -31,10 +31,22 @@ type PathStep = PathSpec['steps'][number];
 export type IsolatedQuestion =
   | { readonly ask: true; readonly spec: RequestSpec; readonly domains: readonly unknown[]; readonly snapshot: Snapshot; readonly sessionAdded: boolean }
   | { readonly ask: false; readonly reason: BaselineReason };
+/** A permission that a step needs beside its action. */
+export interface IsolatedPart {
+  readonly stepId: string;
+  readonly action: string;
+  readonly resource: string;
+  /** AWS says that the call needs the permission. Of tags that a session only hands on it does not: a denial then says nothing. */
+  readonly documented: boolean;
+}
 export interface IsolatedStep {
   readonly position: number;
   readonly step: PathStep | null;
-  /** What the path supplies as the request of the step. */
+  /** Null for the action of the step. */
+  readonly part: IsolatedPart | null;
+  /** The permissions beside the action that are asked for next to it. */
+  readonly apart: readonly string[];
+  /** What the path supplies as the request of the step, or of the part. */
   readonly request: PathSpec['requests'][number] | null;
   readonly question: IsolatedQuestion;
 }
@@ -65,6 +77,8 @@ const PASSED: readonly (readonly [string, (s: Extract<PathStep, { readonly kind:
   ['sts:transitivetagkeys', (s) => s.transitiveTagKeys],
 ];
 const REQUEST_TAG = 'aws:requesttag/';
+/** Only temporary credentials have an issue time and, except in a role assumption, which can pass a code of its own, a second factor. */
+const NOT_OF_A_USER = ['aws:tokenissuetime', 'aws:multifactorauthpresent', 'aws:multifactorauthage'];
 
 /**
  * Whether a request says of its own step, or of the credentials of a user,
@@ -75,15 +89,17 @@ const REQUEST_TAG = 'aws:requesttag/';
  */
 function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unknown[], byUser: boolean, bySession: boolean): boolean {
   const handedOn = (key: string): boolean => bySession && key === 'sts:sourceidentity' && step.kind === 'assume-role' && step.sourceIdentity === null;
-  const settled = [...(byUser ? ['aws:tokenissuetime'] : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
-  const isTag = (key: string): boolean => step.kind === 'assume-role' && key.startsWith(REQUEST_TAG);
+  const without = !byUser ? [] : step.kind === 'assume-role' ? NOT_OF_A_USER.slice(0, 1) : NOT_OF_A_USER;
+  const settled = [...without, ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
+  const isTag = (key: string): boolean => step.kind !== 'operation' && key.startsWith(REQUEST_TAG);
   // Malformed domains are refused where the request is classified.
   const open = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).map((d) => normalizeKey(d.key));
   if (open.some((key) => settled.includes(key) || isTag(key))) return true;
   return spec.declaredContext.some((d) => {
     const key = normalizeKey(d.key);
     const { value: v } = d;
-    if (byUser && key === 'aws:tokenissuetime') return v.state === 'present';
+    if (without.includes(key)) return v.state === 'present' || d.justification.kind === 'environment';
+    if ((step.kind === 'launch-instance' || step.kind === 'read-object') && (settled.includes(key) || isTag(key)) && d.justification.kind === 'environment') return true;
     if (step.kind !== 'assume-role' || handedOn(key)) return false;
     if (isTag(key)) return step.sessionTags.some((t) => t.toLowerCase() === key.slice(REQUEST_TAG.length)) !== (v.state === 'present');
     const passed = PASSED.find(([name]) => name === key)?.[1](step);
@@ -96,18 +112,43 @@ function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unkn
 const arnOf = (e: EntityRef): string | null => (e.kind === 'principal' ? e.arn : null);
 const objectOf = (e: EntityRef): string | null => (e.kind === 'resource' ? e.arn : null);
 
-function questionOf(transition: PathSpec['candidate']['transitions'][number] | undefined, step: PathStep | undefined, request: PathSpec['requests'][number] | null, snapshot: Snapshot): IsolatedQuestion {
+/** Why a request is not about what its step does, or null: for a part also next to the requests of the same call before it. */
+function unlikeStep(step: PathStep, part: IsolatedPart | null, spec: RequestSpec, domains: readonly unknown[]): string | null {
+  if (step.kind === 'operation') return unlikeChange(spec, [...domains], step.parameters);
+  if (step.kind === 'launch-instance') return unlikeLaunch(spec, step);
+  return step.kind === 'read-object' && part !== null ? unlikeDecrypt(spec, [...domains], step) : null;
+}
+
+/** The action of a step and what it is done to. */
+const actOf = (step: PathStep): readonly [action: string, resource: string] => (step.kind === 'operation' ? [step.operation, step.targetArn] : step.kind === 'read-object' ? ['s3:GetObject', step.objectArn] : [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', step.roleArn]);
+
+/** What a step needs beside its action, as far as the step says it, and what else the path has a request for. */
+function partsOf(step: PathStep, supplied: ReadonlySet<string>): readonly IsolatedPart[] {
+  if (step.kind === 'launch-instance') return step.resources.map((resource, i) => ({ stepId: launchPartId(step.stepId, i + 1), action: 'ec2:RunInstances', resource, documented: true }));
+  if (step.kind === 'read-object') return step.encryption.state === 'kms' ? [{ stepId: decryptPartId(step.stepId), action: 'kms:Decrypt', resource: step.encryption.keyArn, documented: true }] : [];
+  if (step.kind === 'operation') return [];
+  // A session hands on what it has: then only the path has a request for the permission, and the step does not say why.
+  const passes = { 'set-source-identity': step.sourceIdentity !== null, 'tag-session': step.sessionTags.length + step.transitiveTagKeys.length > 0 };
+  const names = (['set-source-identity', 'tag-session'] as const).filter((name) => passes[name] || supplied.has(partId(step.stepId, name)));
+  return names.map((name) => ({ stepId: partId(step.stepId, name), action: STEP_PARTS[name], resource: step.roleArn, documented: name === 'set-source-identity' || passes[name] }));
+}
+
+type Supplied = PathSpec['requests'][number];
+function questionOf(transition: PathSpec['candidate']['transitions'][number] | undefined, step: PathStep | undefined, part: IsolatedPart | null, request: Supplied | null, before: readonly Supplied[], snapshot: Snapshot): IsolatedQuestion {
   if (transition === undefined || step === undefined) return no('no-step');
   if (request === null) return no('no-request');
   const parsed = RequestSpec.safeParse(request.spec);
   if (!parsed.success) return no('request-malformed');
   const spec = parsed.data;
   const [actorArn, target] = [arnOf(transition.actor), step.kind === 'read-object' ? objectOf(transition.target) : arnOf(transition.target)];
-  const [action, resource] = step.kind === 'operation' ? [step.operation, step.targetArn] : step.kind === 'read-object' ? ['s3:GetObject', step.objectArn] : [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', step.roleArn];
-  if (actorArn === null || spec.action !== action || spec.resourceArn !== resource || target !== resource) return no('request-mismatch');
+  const [action, resource] = actOf(step);
+  if (actorArn === null || spec.action !== (part?.action ?? action) || spec.resourceArn !== (part?.resource ?? resource) || target !== resource) return no('request-mismatch');
   const actor = currentPrincipal(snapshot, actorArn);
   if (actor === null || (step.kind !== 'read-object' && currentPrincipal(snapshot, resource) === null)) return no('absent-in-initial-snapshot');
-  if (saysOtherwise(step, spec, request.domains, actor.entityType === 'user', spec.principalArn !== actorArn)) return no('request-mismatch');
+  if (saysOtherwise(step, spec, request.domains, actor.entityType === 'user', spec.principalArn !== actorArn) || unlikeStep(step, part, spec, request.domains) !== null) return no('request-mismatch');
+  // The requests of one call are made together, by one session and over one network.
+  const others = before.flatMap((r) => { const other = RequestSpec.safeParse(r.spec); return other.success ? [{ spec: other.data, domains: r.domains }] : []; });
+  if (others.some((o) => spec.principalArn !== o.spec.principalArn || apartFrom(spec, request.domains, o.spec, o.domains, step.kind, snapshot) !== null)) return no('request-mismatch');
   const ask = (asked: Snapshot): IsolatedQuestion => ({ ask: true, spec, domains: request.domains, snapshot: asked, sessionAdded: asked !== snapshot });
   if (spec.principalArn === actorArn) return ask(snapshot);
   const sessionName = sessionOf(actor, spec.principalArn);
@@ -118,32 +159,46 @@ function questionOf(transition: PathSpec['candidate']['transitions'][number] | u
   return ask({ ...snapshot, identities: [...snapshot.identities, session.identity], aliases: [...snapshot.aliases, session.alias], effective: [...snapshot.effective, ...session.effective] });
 }
 
-/** Every step of a path as a question of its own. Each one depends on its own step and on the initial snapshot only. */
+/** Every step of a path as a question of its own, and after it those for what its call needs beside its action. Each one depends on its own step and on the initial snapshot only. */
 export function isolatedSteps(path: PathSpec, snapshot: Snapshot): IsolatedStep[] {
   const { transitions } = path.candidate;
-  return Array.from({ length: Math.max(transitions.length, path.steps.length) }, (_, i): IsolatedStep => {
+  const supplied = new Set(path.requests.map((r) => r.stepId));
+  const asked: IsolatedStep[] = [];
+  for (let i = 0; i < Math.max(transitions.length, path.steps.length); i++) {
     const step = path.steps[i];
-    const request = path.requests.find((r) => r.stepId === step?.stepId) ?? null;
-    return { position: i + 1, step: step ?? null, request, question: questionOf(transitions[i], step, request, snapshot) };
-  });
+    const parts = step === undefined ? [] : partsOf(step, supplied);
+    const before: Supplied[] = [];
+    for (const part of [null, ...parts]) {
+      const request = path.requests.find((r) => r.stepId === (part ?? step)?.stepId) ?? null;
+      asked.push({ position: asked.length + 1, step: step ?? null, part, apart: part === null && step?.kind === 'assume-role' ? parts.map((p) => p.action) : [], request, question: questionOf(transitions[i], step, part, request, before, snapshot) });
+      if (request !== null) before.push(request);
+    }
+  }
+  return asked;
 }
 
 const OUTCOME: Readonly<Record<ClassificationStatus, ExposedOutcome>> = Object.freeze({ 'allowed-in-every-region': 'VALIDATED', 'denied-in-every-region': 'REJECTED', 'depends-on-context': 'CONDITIONAL', unknown: 'UNKNOWN' });
 
-/**
- * Whether the call of a step needs a permission beside its action
- * (`sts:SetSourceIdentity`, `sts:TagSession`) for what the step itself
- * passes. What it inherits from an earlier session is composition. A launch
- * needs `ec2:RunInstances` for each resource, and a role that the service can
- * assume; the reading of an object that a key encrypts needs `kms:Decrypt`.
- */
-export const needsMore = (step: PathStep | null): boolean => step?.kind === 'launch-instance' || (step?.kind === 'read-object' && step.encryption.state === 'kms') || (step?.kind === 'assume-role' && (step.sourceIdentity !== null || step.sessionTags.length + step.transitiveTagKeys.length > 0));
+/** Why an answer cannot be used although the request has one, or null. */
+async function openOf({ step, part }: Pick<IsolatedStep, 'step' | 'part'>, spec: RequestSpec, snapshot: Snapshot, c: RequestClassification, store: ArtifactStore): Promise<BaselineReason | null> {
+  if (part !== null && step?.kind === 'assume-role') {
+    if (!part.documented && c.engineStatus !== 'allowed-in-every-region' && c.engineStatus !== 'unknown') return { code: 'permission-not-documented', stage: 'evaluation' };
+    // AWS asks for these in a policy of the caller and in the trust policy.
+    return inBoth(c) ? null : { code: 'permission-in-one-policy', stage: 'evaluation' };
+  }
+  // A role that the service cannot assume gives the instance no credentials.
+  if (part !== null || step?.kind !== 'launch-instance' || c.engineStatus === 'denied-in-every-region') return null;
+  return (await serviceTrustOpen({ snapshot, passes: spec, store })) === null ? null : { code: 'service-trust-not-established', stage: 'sources' };
+}
 
-export type IsolatedClaim = { readonly ok: true; readonly classification: RequestClassification; readonly outcome: ExposedOutcome } | { readonly ok: false; readonly reason: BaselineReason };
+/** The claim of the engine; `open` is why it has no outcome in its step all the same. */
+export type IsolatedClaim = { readonly ok: true; readonly classification: RequestClassification; readonly outcome: ExposedOutcome; readonly open: BaselineReason | null } | { readonly ok: false; readonly reason: BaselineReason };
 
 /** The claim of the engine for one question. The group evidence is about users: a session inherits no policy of a group. */
-export async function claimOf(question: Extract<IsolatedQuestion, { readonly ask: true }>, use: { readonly store: ArtifactStore; readonly evaluator: Evaluator; readonly groups: GroupSources | undefined }): Promise<IsolatedClaim> {
+export async function claimOf(asked: Pick<IsolatedStep, 'step' | 'part' | 'apart'>, question: Extract<IsolatedQuestion, { readonly ask: true }>, use: { readonly store: ArtifactStore; readonly evaluator: Evaluator; readonly groups: GroupSources | undefined }): Promise<IsolatedClaim> {
   const { spec, domains, snapshot, sessionAdded } = question;
-  const c = await classifyRequest({ snapshot, spec, domains, store: use.store, evaluator: use.evaluator, groups: sessionAdded ? undefined : use.groups });
-  return c.ok ? { ok: true, classification: c.value, outcome: OUTCOME[c.value.engineStatus] } : { ok: false, reason: { code: 'request-not-classified', stage: 'input' } };
+  const c = await classifyRequest({ snapshot, spec, domains, store: use.store, evaluator: use.evaluator, groups: sessionAdded ? undefined : use.groups, apart: asked.apart });
+  if (!c.ok) return { ok: false, reason: { code: 'request-not-classified', stage: 'input' } };
+  const open = await openOf(asked, spec, snapshot, c.value, use.store);
+  return { ok: true, classification: c.value, outcome: open === null ? OUTCOME[c.value.engineStatus] : 'UNKNOWN', open };
 }

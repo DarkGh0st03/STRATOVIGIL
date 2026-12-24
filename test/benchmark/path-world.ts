@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Synthetic paths of several role assumptions as their caller writes them, for the comparison of the product with its baseline. */
-import { LONG_TERM_CAPABILITY, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA } from '../../src/domain/index.js';
+import { LAUNCHED_SESSION_NAME, LONG_TERM_CAPABILITY, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, SESSION_CAPABILITY } from '../../src/domain/index.js';
 import type { Json } from '../application/classify-world.js';
 import { MEMBER } from '../validation/world.js';
 
@@ -84,5 +84,33 @@ export function thenReads(spec: Json, objectArn: string, over: { readonly from: 
       { stepId: 'r1', spec: { ...asked, requestId: 'req-r1', action: 's3:GetObject', resourceArn: objectArn, objectOwner: { state: 'bucket-owner-enforced', assumptionId: 'owned' } }, domains: [] },
       ...(over.keyArn === undefined ? [] : [{ stepId: 'r1.decrypt', spec: { ...asked, requestId: 'req-r1.decrypt', action: 'kms:Decrypt', resourceArn: over.keyArn, network: { state: 'by-amazon-s3', assumptionId: 'the-key' }, keyGrants: { state: 'none', assumptionId: 'the-key' } }, domains: [] }]),
     ],
+  };
+}
+
+/** The resources of a launch, each with a request of its own. */
+export const LAUNCHED: readonly string[] = ['image/ami-1', 'instance/*', 'volume/*', 'subnet/subnet-1', 'security-group/sg-1', 'network-interface/*'].map((r) => `arn:aws:ec2:eu-west-1:${r.startsWith('image/') ? '' : MEMBER}:${r}`);
+/** A path that begins in a session of `from`, launches an instance with `role` and assumes `to` with the credentials of the instance. */
+export function launches(from: string, role: string, to: string): Json {
+  const spec = chain(from, [{ id: 's1', from, to: role, session: sessionIn(from, 's0') }, { id: 's2', from: role, to, session: sessionIn(role, 's1').replace('session-s1', LAUNCHED_SESSION_NAME) }]);
+  const candidate = spec['candidate'] as Json;
+  const [pass, next] = spec['requests'] as [{ spec: Json }, Json];
+  const [first, second] = candidate['transitions'] as [Json, Json];
+  const instanceProfile = { arn: `arn:aws:iam::${MEMBER}:instance-profile/work`, assumptionId: 'holds' };
+  return {
+    ...spec,
+    startSession: { origin: { kind: 'assume-role' }, sessionName: 'session-s0', sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false },
+    steps: [{ kind: 'launch-instance', stepId: 's1', roleArn: role, instanceProfile, resources: LAUNCHED }, (spec['steps'] as Json[])[1]],
+    requests: [
+      { ...pass, spec: { ...pass.spec, action: 'iam:PassRole' } },
+      ...LAUNCHED.map((resourceArn, i) => ({ stepId: `s1.resource-${String(i + 1)}`, spec: { ...pass.spec, requestId: `req-part-${String(i + 1)}`, action: 'ec2:RunInstances', resourceArn }, domains: [] })),
+      next,
+    ],
+    candidate: {
+      ...candidate,
+      initialState: { foothold: principal(from), capabilities: [SESSION_CAPABILITY], abstractState: [{ name: 'RoleSessionName', value: 'session-s0' }] },
+      transitions: [{ ...first, family: 'pass-role-run-instances', parameters: [{ name: 'InstanceProfileArn', value: instanceProfile.arn }, ...LAUNCHED.map((value, i) => ({ name: `Resource.${String(i + 1)}`, value }))] }, second],
+      assumptions: [...(candidate['assumptions'] as Json[]), { assumptionId: 'holds', statement: 'the profile holds the role' }],
+      domain: { accountIds: [MEMBER], regions: ['eu-west-1'], services: ['iam', 'ec2', 'sts'] },
+    },
   };
 }

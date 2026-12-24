@@ -14,7 +14,7 @@ import { classify } from '../../src/application/classify.js';
 import { classifyPath } from '../../src/application/classify-path.js';
 import { runCli } from '../../src/application/cli.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
-import { isolatedSteps, needsMore } from '../../src/benchmark/index.js';
+import { isolatedSteps } from '../../src/benchmark/index.js';
 import { BASELINE_LIMITS, BaselineResult, PathSpec, Snapshot, isolatedOutcome, type ExposedOutcome } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import { SCRATCH, groupRun, printed, saved, tree, worldRun, type At, type Json } from '../application/classify-world.js';
@@ -23,7 +23,7 @@ import { requireBuild, workerFactory } from '../application/m3-world.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
 import { TARGET, allow, deny, doc, trusts } from '../verification/request-world.js';
-import { chain, principal, sessionIn, thenReads, type Assumption } from './path-world.js';
+import { chain, launches, principal, sessionIn, thenReads, type Assumption } from './path-world.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
 afterAll(() => {
@@ -33,7 +33,7 @@ afterAll(() => {
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
 const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED, UNSOURCED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named'), role('unsourced')];
 const BUCKET = 'arn:aws:s3:::data-1';
-const [AGENT, KNOWN] = ['aws:UserAgent', 'console'];
+const [AGENT, KNOWN, MFA] = ['aws:UserAgent', 'console', 'aws:MultiFactorAuthPresent'];
 const byAgent: Pick<Assumption, 'context' | 'domains'> = {
   context: [{ key: AGENT, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'agent', scope: 'per-request' } }],
   domains: [{ key: AGENT, valued: 'single', absent: false, empty: false, values: [KNOWN, 'other'], assumptionId: 'no-endpoint' }],
@@ -93,6 +93,12 @@ const outcomes = (r: BaselineResult): ExposedOutcome[] => r.steps.map((s) => s.o
 
 describe('the outcome of isolated steps', () => {
   const ALL = ['VALIDATED', 'CONDITIONAL', 'UNKNOWN', 'REJECTED'] as const;
+
+  it('gives every request a place of its own, after the step that asks for it', () => {
+    const places = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', sessionTags: ['team'] }, second(APP)])), snapshot);
+    expect(places.map((s) => [s.position, (s.part ?? s.step)?.stepId])).toEqual([[1, 's1'], [2, 's1.set-source-identity'], [3, 's1.tag-session'], [4, 's2']]);
+  });
+
   it('is the worst one, on every combination of up to four steps', () => {
     let lists: (typeof ALL)[number][][] = [[]];
     let seen = 0;
@@ -174,14 +180,6 @@ describe('the baseline next to the product', () => {
     expect([b.engineOutcome, b.outcome]).toEqual(['CONDITIONAL', 'CONDITIONAL']);
     expect([p['bound'], p['outcome']]).toEqual([true, 'UNKNOWN']);
   });
-
-  it('differs where a session carries a constraint into the next step', async () => {
-    // The second call passes another source identity than the one its session has: it can never be made.
-    const spec = chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', beside: true }, second(APP, { sourceIdentity: 'another', beside: true })]);
-    const [b, p] = [await measured(spec), await product(spec)];
-    expect([p['bound'], p['outcome']]).toEqual([true, 'REJECTED']);
-    expect([b.engineOutcome, b.outcome]).toEqual(['UNKNOWN', 'UNKNOWN']);
-  });
 });
 
 describe('what a step is asked on', () => {
@@ -212,8 +210,9 @@ describe('what a step is asked on', () => {
     const befores: readonly Assumption[] = [second(OTHER), second(STRONG, byAgent), second(APP, { sourceIdentity: 'someone' }), { ...second(GONE) }];
     for (const before of befores) {
       const changed = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, sessionTags: ['team'] }, before, last])), snapshot);
-      expect(digest(changed[2])).toBe(digest(base[2]));
-      expect(digest(changed[1])).not.toBe(digest(base[1]));
+      const of = (all: typeof base, stepId: string): string => digest({ ...all.find((s) => s.request?.stepId === stepId), position: 0 });
+      expect(of(changed, 's3')).toBe(of(base, 's3'));
+      expect(of(changed, 's2')).not.toBe(of(base, 's2'));
     }
     const [plain, denied] = [await measured(chain(BOB, [FIRST, second(APP), last])), await measured(chain(BOB, [FIRST, second(OTHER), last]))];
     expect(denied.steps[2]).toEqual(plain.steps[2]);
@@ -302,10 +301,31 @@ describe('a step that cannot be asked', () => {
     const handed = says('sts:SourceIdentity', 'someone');
     const [b, p] = await Promise.all([measured, product].map((f) => f(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', beside: true }, second(UNSOURCED, { ...handed, beside: true })]))));
     expect([(p as Json)['bound'], (p as Json)['outcome']]).toEqual([true, 'REJECTED']);
-    expect(b).toMatchObject({ engineOutcome: 'REJECTED', outcome: 'REJECTED', steps: [{ outcome: 'UNKNOWN' }, { outcome: 'REJECTED', reasons: [] }] });
+    expect(b).toMatchObject({ engineOutcome: 'REJECTED', outcome: 'REJECTED', steps: [{ stepId: 's1', outcome: 'VALIDATED' }, { stepId: 's1.set-source-identity' }, { stepId: 's2', outcome: 'REJECTED', reasons: [] }, { stepId: 's2.set-source-identity' }] });
     // A user has no session that could hand one on.
     const asked = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, ...handed }])), snapshot)[0]?.question;
     expect(asked).toEqual({ ask: false, reason: { code: 'request-mismatch', stage: 'input' } });
+  });
+
+  it('is unknown when it says something that the credentials of a user, or the step, settle', () => {
+    const varies = (key: string): Json => ({ declaredContext: [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'v', scope: 'per-request' } }] });
+    const present = (key: string): Json => ({ declaredContext: says(key, 'true').context });
+    const never = (key: string): Json => ({ declaredContext: says(key, null).context });
+    const asked = (spec: Json, i: number, change: Json, domains: readonly unknown[] = []): string => {
+      const requests = (spec['requests'] as { readonly spec: Json }[]).map((x, k) => (k === i ? { ...x, spec: { ...x.spec, ...change }, domains } : x));
+      const q = isolatedSteps(PathSpec.parse({ ...spec, requests }), snapshot).find((s) => s.request?.stepId === (requests[i] as unknown as { stepId: string }).stepId)?.question;
+      return q?.ask === true ? 'asked' : (q?.reason.code ?? '');
+    };
+    const [assumes, reads] = [chain(BOB, [FIRST]), thenReads(chain(BOB, [FIRST]), `${BUCKET}/open`, { from: BOB, session: BOB })];
+    const wrong = 'request-mismatch';
+    // A user can pass the code of a second factor when it assumes a role, and not when it reads an object.
+    expect([asked(assumes, 0, present(MFA)), asked(assumes, 0, varies(MFA)), asked(reads, 1, {}), asked(reads, 1, never(MFA)), asked(reads, 1, present(MFA)), asked(reads, 1, varies(MFA)), asked(reads, 1, present('aws:MultiFactorAuthAge'))]).toEqual(['asked', 'asked', 'asked', 'asked', wrong, wrong, wrong]);
+    expect([asked(assumes, 0, varies('aws:TokenIssueTime')), asked(assumes, 0, never('aws:TokenIssueTime'))]).toEqual([wrong, 'asked']);
+    const launch = launches(TARGET, APP, LAST);
+    for (const i of [0, 3]) {
+      expect([asked(launch, i, {}), asked(launch, i, never('ec2:LaunchTemplate')), asked(launch, i, varies('ec2:LaunchTemplate')), asked(launch, i, varies('aws:RequestTag/team')), asked(launch, i, varies('aws:SourceIp'))]).toEqual(['asked', 'asked', wrong, wrong, 'asked']);
+      expect(['ec2:InstanceProfile', 'aws:RequestTag/team', 'aws:SourceIp'].map((key) => asked(launch, i, {}, [{ key, valued: 'single', absent: true, empty: false, values: ['a'], assumptionId: 'no-endpoint' }]))).toEqual([wrong, wrong, 'asked']);
+    }
   });
 
   it('is unknown when a user declares when its token was issued', () => {
@@ -344,18 +364,19 @@ describe('a step that cannot be asked', () => {
 
 describe('what a call needs beside its action', () => {
   it('is asked of what the step itself passes', () => {
-    const step = (over: Partial<Assumption>) => PathSpec.parse(chain(BOB, [{ ...FIRST, ...over }])).steps[0] ?? null;
-    expect([{}, { sourceIdentity: 'someone' }, { sessionTags: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }, { transitiveTagKeys: ['team'] }].map((o) => needsMore(step(o)))).toEqual([false, true, true, true, true]);
-    expect(needsMore(null)).toBe(false);
-    expect(needsMore({ kind: 'operation', stepId: 'o1', operation: 'iam:DetachRolePolicy', targetArn: APP, parameters: {} })).toBe(false);
+    const beside = (over: Partial<Assumption>): unknown[] => isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, ...over }])), snapshot).slice(1).map((s) => [s.part?.stepId, s.part?.action, s.part?.resource, s.part?.documented]);
+    const identity = ['s1.set-source-identity', 'sts:SetSourceIdentity', TARGET, true];
+    const tags = ['s1.tag-session', 'sts:TagSession', TARGET, true];
+    expect([{}, { sourceIdentity: 'someone' }, { sessionTags: ['team'] }, { sessionTags: ['team'], transitiveTagKeys: ['team'] }, { transitiveTagKeys: ['team'] }, { sourceIdentity: 'someone', sessionTags: ['team'] }].map(beside)).toEqual([[], [identity], [tags], [tags], [tags], [identity, tags]]);
+    expect(beside({ beside: true })).toEqual([identity]);
   });
 
-  it('keeps an allowed step unknown, as in the product, and leaves a denied one denied', async () => {
+  it('keeps an allowed step unknown without its request, as in the product, and leaves a denied one denied', async () => {
     const [allowed, denied] = [chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }]), chain(BOB, [FIRST, second(OTHER, { sourceIdentity: 'someone', beside: true })])];
     const [a, d] = [await measured(allowed), await measured(denied)];
-    expect([a.engineOutcome, a.outcome, codes(a, 1)]).toEqual(['UNKNOWN', 'UNKNOWN', ['additional-permission-not-modelled']]);
+    expect([a.engineOutcome, a.outcome, outcomes(a), codes(a, 2)]).toEqual(['UNKNOWN', 'UNKNOWN', ['VALIDATED', 'UNKNOWN'], ['no-request']]);
     expect((await product(allowed))['outcome']).toBe('UNKNOWN');
-    expect([d.engineOutcome, d.outcome, codes(d, 2).includes('additional-permission-not-modelled')]).toEqual(['REJECTED', 'REJECTED', false]);
+    expect([d.engineOutcome, d.outcome, outcomes(d)[1]]).toEqual(['REJECTED', 'REJECTED', 'REJECTED']);
     expect((await product(denied))['outcome']).toBe('REJECTED');
   });
 });

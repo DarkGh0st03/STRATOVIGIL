@@ -237,8 +237,8 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
 }
 
 /** What a launch says of the keys of its requests: the service that gets the role, the instance profile, and that it uses no template and gives no tags. */
-const LAUNCH_KEYS = ['iam:passedtoservice', 'ec2:instanceprofile', 'ec2:launchtemplate', 'aws:tagkeys'];
-function unlikeLaunch(spec: RequestSpec, step: LaunchInstanceStep): string | null {
+export const LAUNCH_KEYS: readonly string[] = ['iam:passedtoservice', 'ec2:instanceprofile', 'ec2:launchtemplate', 'aws:tagkeys'];
+export function unlikeLaunch(spec: RequestSpec, step: Pick<LaunchInstanceStep, 'instanceProfile'>): string | null {
   const says = new Map<string, string | null>([['iam:passedtoservice', 'ec2.amazonaws.com'], ['ec2:instanceprofile', step.instanceProfile.arn], ['ec2:launchtemplate', null]]);
   for (const [key, value] of says) {
     const given = declared(spec, key);
@@ -249,7 +249,7 @@ function unlikeLaunch(spec: RequestSpec, step: LaunchInstanceStep): string | nul
 }
 
 /** Why a request does not name the policy that the step attaches, detaches or sets as a boundary, or null. */
-function unlikeChange(spec: RequestSpec, domains: PositionRequest['domains'], parameters: Readonly<Record<string, string>>): string | null {
+export function unlikeChange(spec: RequestSpec, domains: PositionRequest['domains'], parameters: Readonly<Record<string, string>>): string | null {
   for (const [key, value] of [['iam:policyarn', parameters['PolicyArn']], ['iam:permissionsboundary', parameters['PermissionsBoundary']]] as const) {
     if (value === undefined) continue;
     const given = spec.declaredContext.filter((d) => normalizeKey(d.key) === key);
@@ -277,7 +277,7 @@ class SaidBefore {
 }
 
 /** Why a request is not the call that Amazon S3 makes to read the key of this object, or null. */
-function unlikeDecrypt(spec: RequestSpec, domains: PositionRequest['domains'], step: ReadObjectStep): string | null {
+export function unlikeDecrypt(spec: RequestSpec, domains: PositionRequest['domains'], step: Pick<ReadObjectStep, 'objectArn'>): string | null {
   if (spec.network.state !== 'by-amazon-s3') return 'the call with the key is not said to be made by Amazon S3';
   // The object, or its bucket when Amazon S3 uses a key of the bucket.
   const can = [step.objectArn, step.objectArn.slice(0, step.objectArn.indexOf('/'))];
@@ -358,7 +358,7 @@ const SERVED = /^aws:(?:viaawsservice|calledvia(?:first|last)?)$/u;
 const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce(?:account|orgid|orgpaths)|securetransport|useragent|referer|viaawsservice|calledvia(?:first|last)?)$/u;
 
 /** In what two requests of one step contradict each other, or null. For a reading a service makes the first one because of the other. */
-function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], step: Step['kind'], snapshot: Snapshot): string | null {
+export function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], step: Step['kind'], snapshot: Snapshot): string | null {
   const [byService, oneResource] = [step === 'read-object', step === 'assume-role'];
   if (digestOf([a.sessionPolicy, byService ? null : a.network]) !== digestOf([b.sessionPolicy, byService ? null : b.network])) return 'the session policy or the network is not that of the other request of the step';
   const unserved = byService ? notServed(a, da, b, db, b.network.state === 'not-via-vpc-endpoint' || (b.network.state === 'from-vpc-subnet' && deriveNetwork(snapshot, b.network, b.resourceArn).state !== 'gateway')) : null;
@@ -370,7 +370,7 @@ function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpe
 }
 
 /** Whether every Allow rests on a policy of the caller and on the trust policy: AWS asks for the permission in both. */
-function inBoth(c: RequestClassification): boolean {
+export function inBoth(c: RequestClassification): boolean {
   const classes = (cell: RequestClassification['cells'][number]): (string | undefined)[] => cell.decisive.map((d) => c.policies[d.policy]?.policyClass);
   return c.cells.filter((cell) => cell.decision === 'allow').every((cell) => classes(cell).includes('trust') && classes(cell).some((x) => x === 'identity' || x === 'identity-group'));
 }

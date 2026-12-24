@@ -15,7 +15,7 @@ import { ClassificationReason, ExposedOutcome } from './request-classification.j
 import { BuildIdentity } from './path.js';
 
 export const BASELINE_RESULT_SCHEMA = 'stratovigil.baseline-result/v0.1';
-export const BASELINE_LIMITS = Object.freeze({ maxSteps: 1000, maxReasons: 256 });
+export const BASELINE_LIMITS = Object.freeze({ maxSteps: 2000, maxReasons: 256 });
 
 /**
  * The outcome of a path from the outcomes of its steps, without any order
@@ -31,7 +31,7 @@ export const BaselineReason = ClassificationReason.pick({ code: true, stage: tru
 
 export const BaselineStep = z
   .strictObject({
-    /** From 1, in the order of the path. */
+    /** From 1, in the order of the path; the requests for what a step needs beside its action come after it, each with a place of its own. */
     position: z.number().int().min(1).max(BASELINE_LIMITS.maxSteps),
     /** Null when the candidate has more transitions than the path has steps. */
     stepId: z.union([LocalId, z.null()]),

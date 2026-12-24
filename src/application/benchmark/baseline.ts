@@ -10,10 +10,11 @@
  * verified. An outcome is compared only with one of the same kind.
  */
 import { writeNewFile } from '../../adapters/index.js';
-import { ISOLATED_STEP_BASELINE_VERSION, claimOf, isolatedSteps, needsMore, type IsolatedStep } from '../../benchmark/index.js';
-import { BASELINE_LIMITS, BASELINE_RESULT_SCHEMA, BaselineResult, BaselineStep, PathSpec, STEP_PARTS, currentFragmentProfileDigest, decryptPartId, isolatedOutcome, launchPartId, partId, type BaselineReason, type BuildIdentity, type StepPart } from '../../domain/index.js';
+import { ISOLATED_STEP_BASELINE_VERSION, claimOf, isolatedSteps, type IsolatedStep } from '../../benchmark/index.js';
+import { BASELINE_LIMITS, BASELINE_RESULT_SCHEMA, BaselineResult, BaselineStep, PathSpec, STEP_PARTS, currentFragmentProfileDigest, decryptPartId, isolatedOutcome, launchPartId, partId, type ArtifactRef, type BaselineReason, type BuildIdentity, type ExposedOutcome, type Snapshot, type StepPart } from '../../domain/index.js';
 import { canonicalBytes, canonicalDigest, sha256Hex } from '../../foundation/index.js';
 import { prepareGroupSources, type GroupSources } from '../../validation/index.js';
+import { EvidenceView, serviceOpensSession } from '../../verification/index.js';
 import { analysisVersions } from '../analysis-run.js';
 import { classificationBuildIdentity } from '../build-info.js';
 import { withClassificationInputs, type ClassificationInputOptions, type ClassificationInputs } from '../classification-inputs.js';
@@ -42,30 +43,41 @@ export function reasonsOf(list: readonly BaselineReason[]): BaselineReason[] {
   return all.length <= BASELINE_LIMITS.maxReasons ? all : [...all.slice(0, BASELINE_LIMITS.maxReasons - 1), { code: 'reasons-truncated', stage: 'input' }];
 }
 
+/** The verifier's own answer to whether Amazon EC2 can assume the role that a launch passes, for a claim that has an outcome. */
+async function untrusted({ step, part }: IsolatedStep, snapshot: Snapshot, claimed: ExposedOutcome, { store }: ClassificationInputs['input']): Promise<BaselineReason | null> {
+  if (part !== null || step?.kind !== 'launch-instance' || (claimed !== 'VALIDATED' && claimed !== 'CONDITIONAL')) return null;
+  const role = snapshot.identities.find((i) => i.arn === step.roleArn && i.existence === 'current');
+  const read = async (ref: ArtifactRef): Promise<Uint8Array | null> => {
+    const r = await store.read(ref);
+    return r.ok ? r.value : null;
+  };
+  const open = role === undefined ? 'no role' : await serviceOpensSession(new EvidenceView(snapshot), read, role, role.accountId ?? '');
+  return open === null ? null : { code: 'service-trust-not-established', stage: 'verification' };
+}
+
 async function answer(s: IsolatedStep, input: ClassificationInputs['input'], groups: GroupSources | undefined): Promise<BaselineStep> {
-  const base = { position: s.position, stepId: s.step?.stepId ?? null, requestDigest: s.request === null ? null : digest(s.request.spec) };
+  const base = { position: s.position, stepId: (s.part ?? s.step)?.stepId ?? null, requestDigest: s.request === null ? null : digest(s.request.spec) };
   const unasked = (reason: BaselineReason, asked: { readonly snapshotDigest: string | null; readonly sessionAdded: boolean } = { snapshotDigest: null, sessionAdded: false }): BaselineStep =>
     BaselineStep.parse({ ...base, ...asked, engineOutcome: 'UNKNOWN', classificationDigest: null, verificationStatus: null, outcome: 'UNKNOWN', dependsOn: null, reasons: [reason] });
   const { question } = s;
   if (!question.ask) return unasked(question.reason);
   const { spec, domains, snapshot, sessionAdded } = question;
   const asked = { snapshotDigest: digest(snapshot), sessionAdded };
-  const claim = await claimOf(question, { store: input.store, evaluator: input.evaluator, groups });
+  const claim = await claimOf(s, question, { store: input.store, evaluator: input.evaluator, groups });
   if (!claim.ok) return unasked(claim.reason, asked);
-  const e = await exposeClassification(claim.classification, { ...input, snapshot, spec, domains, groupEvidence: sessionAdded ? undefined : input.groupEvidence });
+  const e = await exposeClassification(claim.classification, { ...input, snapshot, spec, domains, groupEvidence: sessionAdded ? undefined : input.groupEvidence }, s.apart);
   if (!e.ok) return fail('input-error', 'path', ...e.issues.map((message) => ({ code: 'not-classified', message })));
   const { verification, reasons } = e.value;
-  // A denial does not need the other permissions of the call; anything else does.
-  const open = needsMore(s.step) && claim.outcome !== 'REJECTED';
-  const exposed = open ? { outcome: 'UNKNOWN' as const, dependsOn: null } : { outcome: e.value.outcome, dependsOn: e.value.dependsOn };
+  const open = claim.open ?? (await untrusted(s, snapshot, claim.outcome, input));
+  const exposed = open !== null ? { outcome: 'UNKNOWN' as const, dependsOn: null } : { outcome: e.value.outcome, dependsOn: e.value.dependsOn };
   return BaselineStep.parse({
     ...base,
     ...asked,
-    engineOutcome: open ? 'UNKNOWN' : claim.outcome,
+    engineOutcome: claim.outcome,
     classificationDigest: verification.classificationDigest,
     verificationStatus: verification.verificationStatus,
     ...exposed,
-    reasons: reasonsOf([...reasons, ...(open ? [{ code: 'additional-permission-not-modelled', stage: 'input' as const }] : [])]),
+    reasons: reasonsOf([...reasons, ...(open === null ? [] : [open])]),
   });
 }
 
@@ -73,7 +85,6 @@ async function baselineOf({ input, about }: ClassificationInputs, options: Basel
   const parsed = PathSpec.safeParse(input.spec);
   if (!parsed.success) return fail('input-error', 'path', ...parsed.error.issues.slice(0, 20).map((i) => ({ code: 'malformed-path', message: `${i.path.map(String).join('/').slice(0, 256)}: ${i.code}` })));
   const spec = parsed.data;
-  // A permission that a step needs beside its action may have a request too. This baseline does not ask for it, and such a step stays unknown.
   const steps = new Set(spec.steps.flatMap((s) => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : s.kind === 'launch-instance' ? s.resources.map((_r, i) => launchPartId(s.stepId, i + 1)) : s.kind === 'read-object' && s.encryption.state === 'kms' ? [decryptPartId(s.stepId)] : [])]));
   // The files that the classification of the path refuses for their requests are refused here too.
   if (new Set(spec.requests.map((r) => r.stepId)).size !== spec.requests.length || spec.requests.some((r) => !steps.has(r.stepId))) return fail('input-error', 'path', { code: 'requests', message: 'the requests are one for each step at most, and each is of a step' });

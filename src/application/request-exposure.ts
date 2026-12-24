@@ -45,8 +45,8 @@ export interface ExposedClassification {
 }
 export type ExposeResult = { readonly ok: true; readonly value: ExposedClassification } | { readonly ok: false; readonly issues: readonly string[] };
 
-/** Verifies a supplied classification over the present inputs, and exposes what was verified. */
-export async function exposeClassification(classification: RequestClassification, input: SuppliedRequestInput): Promise<ExposeResult> {
+/** Verifies a supplied classification over the present inputs, and exposes what was verified. `apart`: the permissions beside a role assumption that whoever asks verifies by requests of their own. */
+export async function exposeClassification(classification: RequestClassification, input: SuppliedRequestInput, apart: readonly string[] = []): Promise<ExposeResult> {
   const digest = canonicalDigest(classification);
   if (!digest.ok) return { ok: false, issues: ['classification: no canonical form'] };
   // The verifier reads the evidence; that it belongs to this snapshot is what the adapter output shows.
@@ -56,7 +56,7 @@ export async function exposeClassification(classification: RequestClassification
     const r = await input.store.read(ref);
     return r.ok ? r.value : null;
   };
-  const v = await verifyRequestClassification({ classification, spec: input.spec, domains: input.domains, snapshot: input.snapshot, profileDigest: currentFragmentProfileDigest(), read, groupEvidence: input.groupEvidence?.evidence, evaluator: input.evaluator });
+  const v = await verifyRequestClassification({ classification, spec: input.spec, domains: input.domains, snapshot: input.snapshot, profileDigest: currentFragmentProfileDigest(), read, groupEvidence: input.groupEvidence?.evidence, apart: new Set(apart), evaluator: input.evaluator });
   const record = ClassificationVerification.safeParse({
     schema: CLASSIFICATION_VERIFICATION_SCHEMA,
     classificationDigest: digest.value,

@@ -32,25 +32,51 @@ none of it.
 ## How a step is asked
 
 1. The request must be the act of its step: the same action and target, by the
-   actor of the transition or by a session of that role. What it declares about
+   actor of the transition or by a session of that role. The target of a launch
+   is the role, that of a reading the object. What the request declares about
    the session name, the source identity, the tags and the transitive keys must
-   be what the step passes, with no domain for them, and a user has no issue
-   time of a token. Otherwise the step is `UNKNOWN`, as in the product: one step
-   that contradicts itself is no composition. What a session has from an earlier
-   step, such as `aws:SourceIdentity`, is not compared. A session hands its
-   source identity on, so a request made by a session may have
-   `sts:SourceIdentity` although its step names none: the request is asked as it
-   is written. Whether the value is the inherited one only the path can tell,
-   and so the product does and the baseline does not.
+   be what the step passes, with no domain for them, and the same holds for what
+   a launch, the key of an object or the change of a policy settle. A user has no
+   issue time of a token and, except in a role assumption, no second factor.
+   Otherwise the step is `UNKNOWN`, as in the product: one step that contradicts
+   itself is no composition. What a session has from an earlier step, such as
+   `aws:SourceIdentity`, is not compared. A session hands its source identity on,
+   so a request made by a session may have `sts:SourceIdentity` although its step
+   names none: the request is asked as it is written. Whether the value is the
+   inherited one only the path can tell, and so the product does and the baseline
+   does not.
 2. A principal that is not one current identity of the initial snapshot leaves
    the step `UNKNOWN`. It is never `REJECTED` for that.
 3. A session does not exist before the step that opens it. The request is asked
    for the role as the initial snapshot has it, and only the identity of the
    session is added. The result marks the step and names the digest of the
    snapshot that was asked.
-4. A call that passes a source identity or session tags needs a permission
-   beside its action. That permission is not modelled, so the step is `UNKNOWN`
-   unless it is denied, as in the product.
+4. What a call needs beside its action has a request of its own in the path
+   file. Here it is a question of its own too, with a place after that of the
+   step: `ec2:RunInstances` for each resource of a launch, `kms:Decrypt` for the
+   key of an object, `sts:SetSourceIdentity` and `sts:TagSession` for what a role
+   assumption passes. Without the request the place is `UNKNOWN`, as in the
+   product. The requests of one step have to be about one call.
+5. A launch is `UNKNOWN` unless the trust policy of the role in the initial
+   snapshot lets Amazon EC2 assume it. The two permissions of a role assumption
+   have to be in a policy of the caller and in the trust policy. Both rules are
+   those of the product.
+6. A permission that only what a session hands on asks for is a question when the
+   path has a request for it. That it is needed is composition: if the request is
+   missing, the product answers `UNKNOWN` and the baseline does not notice.
+
+So the two have the same requests in front of them. Where no step says anything
+of another one, their outcomes are the same in the tests. A difference is meant
+to come from composition, and not from a question that only one was asked.
+
+This is a change of what the baseline measures, made with version 0.5.0. Before
+it, every launch, every reading of an object with a key and every role
+assumption that passes a source identity or tags stayed `UNKNOWN` here, unless
+it was denied, while the product asked for the other permissions and concluded.
+That was unfair to the baseline: the product gained without any composition. The
+change was made before any scenario was frozen and before any label or result
+existed. What only the composition of steps gives stays outside: the state after
+an earlier step, what its session carries, and conditions of several steps.
 
 ## The outcome of the path
 
@@ -61,7 +87,7 @@ none of it.
 | 3 | a step depends on its context | `CONDITIONAL` |
 | 4 | every step is granted | `VALIDATED` |
 
-The order of the steps has no influence. Several conditional steps give
+Each place counts as a step. Their order has no influence. Several conditional steps give
 `CONDITIONAL`; the product leaves such a path `UNKNOWN`, because it does not
 establish that the conditions can hold together.
 
@@ -87,14 +113,13 @@ its steps, is refused with exit code 65, and nothing is written.
 
 ## Limits
 
-- A path that does not start with a user is `UNKNOWN` in the product, because
-  its histories start with one. The baseline can answer for it. This difference
-  is a limit of the product, not an effect of composition.
+- A path that starts with a role and does not say in which session is `UNKNOWN`
+  in the product. The baseline can answer for it. This difference is a limit of
+  the product, not an effect of composition.
 - A file that names a principal the evidence does not have is refused by
   `classify-path`; the baseline answers `UNKNOWN`.
-- The request of an IAM operation is `UNKNOWN` in both, because the product does
-  not classify it yet. No difference that comes from a changed policy can be
-  shown before it does.
-- The baseline and the product share the classifier, the verifier and the function
-  that adds a session to a snapshot. An error in one of them is in both, and the
-  comparison does not show it.
+- An IAM operation is asked like any other step. That a later step sees the
+  policy it wrote is composition, and only the product shows it.
+- The baseline and the product share the classifier, the verifier, the rules for
+  one step and the function that adds a session to a snapshot. An error in one of
+  them is in both, and the comparison does not show it.
