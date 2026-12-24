@@ -321,6 +321,13 @@ describe('a step that cannot be asked', () => {
     // A user can pass the code of a second factor when it assumes a role, and not when it reads an object.
     expect([asked(assumes, 0, present(MFA)), asked(assumes, 0, varies(MFA)), asked(reads, 1, {}), asked(reads, 1, never(MFA)), asked(reads, 1, present(MFA)), asked(reads, 1, varies(MFA)), asked(reads, 1, present('aws:MultiFactorAuthAge'))]).toEqual(['asked', 'asked', 'asked', 'asked', wrong, wrong, wrong]);
     expect([asked(assumes, 0, varies('aws:TokenIssueTime')), asked(assumes, 0, never('aws:TokenIssueTime'))]).toEqual([wrong, 'asked']);
+    // What a service or an identity provider puts in the credentials of a role a user never has; what a session has comes from an earlier step.
+    for (const key of ['aws:FederatedProvider', 'lambda:SourceFunctionArn', 'ec2:SourceInstanceARN', 'ec2:RoleDelivery', 'aws:Ec2InstanceSourceVpc']) expect([key, asked(assumes, 0, present(key)), asked(reads, 1, varies(key)), asked(reads, 1, never(key))]).toEqual([key, wrong, wrong, 'asked']);
+    const again = chain(BOB, [FIRST, second(APP)]);
+    expect(asked(again, 1, present('aws:FederatedProvider'))).toBe('asked');
+    // One call has one name for its session and one source identity, whichever it hands on.
+    for (const key of ['sts:RoleSessionName', 'sts:SourceIdentity', 'aws:TagKeys', 'aws:RequestTag/team']) expect([key, asked(assumes, 0, varies(key)), asked(again, 1, varies(key))]).toEqual([key, wrong, wrong]);
+    expect([asked(assumes, 0, varies('aws:SourceIp')), asked(again, 1, varies('aws:SourceIdentity'))]).toEqual(['asked', 'asked']);
     const launch = launches(TARGET, APP, LAST);
     for (const i of [0, 3]) {
       expect([asked(launch, i, {}), asked(launch, i, never('ec2:LaunchTemplate')), asked(launch, i, varies('ec2:LaunchTemplate')), asked(launch, i, varies('aws:RequestTag/team')), asked(launch, i, varies('aws:SourceIp'))]).toEqual(['asked', 'asked', wrong, wrong, 'asked']);

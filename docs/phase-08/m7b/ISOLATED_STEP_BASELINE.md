@@ -37,7 +37,9 @@ none of it.
    the session name, the source identity, the tags and the transitive keys must
    be what the step passes, with no domain for them, and the same holds for what
    a launch, the key of an object or the change of a policy settle. A user has no
-   issue time of a token and, except in a role assumption, no second factor.
+   issue time of a token, no key that only a service or an identity provider
+   puts in the credentials of a role and, except in a role assumption, no second
+   factor. What a step settles, or a session hands on, does not vary either.
    Otherwise the step is `UNKNOWN`, as in the product: one step that contradicts
    itself is no composition. What a session has from an earlier step, such as
    `aws:SourceIdentity`, is not compared. A session hands its source identity on,

@@ -32,6 +32,9 @@ session that the path begins in. The requests for what a call needs beside its
 action are read too. Such a request can never be made. The product answers
 `UNKNOWN` and the [baseline](ISOLATED_STEP_BASELINE.md) may answer `REJECTED`,
 so the difference would come from the declaration and not from composition.
+`contradicted-credentials` is the same for a key that only credentials of
+another origin carry, such as `aws:FederatedProvider`, where the caller is a
+user, a session that a role assumption opened, or an instance.
 Unless it is there on purpose, it has to be corrected before the set is closed.
 
 ## Protocol

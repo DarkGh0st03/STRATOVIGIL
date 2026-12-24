@@ -139,7 +139,7 @@ export function bench(options: BenchOptions, dependencies: BenchDependencies): P
 export function check({ scenarios: directory }: { readonly scenarios: string }): Promise<CommandOutcome> {
   return commandOutcome(async () => {
     const { set, setDigest, scenarios } = await loadScenarios(directory);
-    const notices = scenarios.flatMap(({ scenario: { scenarioId }, paths }) => paths.flatMap(({ name, spec }) => contradictedIdentities(spec).map((n) => ({ code: 'contradicted-source-identity', scenarioId, path: name, ...n }))));
+    const notices = scenarios.flatMap(({ scenario: { scenarioId }, paths }) => paths.flatMap(({ name, spec }) => contradictedIdentities(spec).map((n) => ({ code: /sourceidentity$/iu.test(n.key) ? 'contradicted-source-identity' : 'contradicted-credentials', scenarioId, path: name, ...n }))));
     return { result: 'scenario-set-usable', command: 'check', setId: set.setId, scenarios: set.scenarios.length, scenarioSetDigest: setDigest, notices };
   });
 }

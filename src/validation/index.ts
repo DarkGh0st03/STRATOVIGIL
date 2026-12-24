@@ -11,6 +11,7 @@ export {
   type OrgLevel,
   type PolicyResolution,
 } from './resolver.js';
+export { NETWORK_ATTRIBUTES } from './network.js';
 export { CONTEXT_BUILDER_VERSION, NETWORK_KEYS, buildRequestContext, referencedConditionKeys, type BuiltContext, type ContextInput } from './context.js';
 export { assembleResolvedRequest } from './resolved.js';
 export { buildEvaluatorCall, type CallResult } from './call.js';
@@ -31,7 +32,7 @@ export { ENVIRONMENT_PARTITION_VERSION, EVIDENCE_CORRESPONDENCE, partitionEnviro
 export { CONDITION_RESULT_BINDING_SCHEMA, bindConditionResult, checkConditionBinding, type BindingComponent, type BoundParts, type ConditionBindingCheck } from './condition-binding.js';
 export { proveConditionRegions, type RegionProofInput, type RegionProofResult } from './region-proof.js';
 export { REQUEST_CLASSIFIER_VERSION, classifyRequest, type ClassifyRequestInput, type ClassifyRequestResult } from './request-classification.js';
-export { HISTORY_CLASSIFIER_VERSION, LAUNCH_KEYS, apartFrom, classifyHistory, inBoth, unlikeChange, unlikeDecrypt, unlikeLaunch, type ClassifyHistoryInput, type ClassifyHistoryResult } from './history-classification.js';
+export { HISTORY_CLASSIFIER_VERSION, LAUNCH_KEYS, OF_AN_INSTANCE, OTHER_CREDENTIALS, apartFrom, classifyHistory, inBoth, unlikeChange, unlikeDecrypt, unlikeLaunch, type ClassifyHistoryInput, type ClassifyHistoryResult } from './history-classification.js';
 export { serviceTrustOpen } from './service-trust.js';
 export { GroupSources, prepareGroupSources, type GroupPoliciesOfUser, type GroupPolicyFound } from './group-sources.js';
 export { projectPosition, type PositionCaller, type PositionState, type PositionStateInput } from './position-state.js';

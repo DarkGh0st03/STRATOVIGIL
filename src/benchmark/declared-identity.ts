@@ -6,11 +6,14 @@
  * path unknown, and the baseline, which does not see the earlier steps, may
  * deny it. That difference comes from the scenario and not from composition.
  *
+ * The same holds for the keys that only credentials of another origin carry,
+ * such as those that an identity provider gave.
+ *
  * It says nothing where the caller is neither a user nor a session that the
  * path begins in or that a step of it opens. No command of a run uses it.
  */
 import { DeclaredKeyDomain, LAUNCHED_SESSION_NAME, RequestSpec, type PathSpec } from '../domain/index.js';
-import { normalizeKey } from '../validation/index.js';
+import { OF_AN_INSTANCE, OTHER_CREDENTIALS, normalizeKey } from '../validation/index.js';
 
 export interface IdentityNotice {
   readonly stepId: string;
@@ -25,7 +28,7 @@ const opened = (roleArn: string, sessionName: string): string | null => {
   return partition === undefined || account === undefined || role === undefined ? null : `arn:${partition}:sts::${account}:assumed-role/${role}/${sessionName}`;
 };
 
-/** Every declaration of a source identity that the steps of the path contradict, in their order. */
+/** Every declaration of a source identity, or of a key of other credentials, that the steps of the path contradict, in their order. */
 export function contradictedIdentities({ start, startSession, steps, requests }: Pick<PathSpec, 'start' | 'startSession' | 'steps' | 'requests'>): readonly IdentityNotice[] {
   const notices: IdentityNotice[] = [];
   /** The source identity of each session that the path opens; undefined when it cannot be known. */
@@ -35,6 +38,8 @@ export function contradictedIdentities({ start, startSession, steps, requests }:
     if (session !== null) sessions.set(session, identity);
   };
   if (startSession !== undefined) open(start, startSession.sessionName, startSession.sourceIdentity);
+  /** The sessions whose credentials Amazon EC2 gives to an instance. */
+  const ofInstances = new Set(startSession?.origin.kind === 'ec2-instance' ? [opened(start, startSession.sessionName)] : []);
   const own = new Set(steps.map((s) => s.stepId));
   for (const step of steps) {
     const callerOf = (spec: unknown): string | null | undefined => {
@@ -46,7 +51,9 @@ export function contradictedIdentities({ start, startSession, steps, requests }:
     const called = step.kind === 'assume-role' ? (step.sourceIdentity ?? passedOn) : undefined;
     // The requests for what the call needs beside its action are named after the step.
     for (const request of [...(main === undefined ? [] : [main]), ...requests.filter((r) => !own.has(r.stepId) && r.stepId.startsWith(`${step.stepId}.`))]) {
-      const has = new Map([['aws:sourceidentity', callerOf(request.spec)], ['sts:sourceidentity', called]]);
+      const by = RequestSpec.safeParse(request.spec).data?.principalArn ?? '';
+      const others = !USER.test(by) && !sessions.has(by) ? [] : OTHER_CREDENTIALS.filter((key) => !ofInstances.has(by) || (key !== 'ec2:sourceinstancearn' && !OF_AN_INSTANCE.has(key)));
+      const has = new Map<string, string | null | undefined>([['aws:sourceidentity', callerOf(request.spec)], ['sts:sourceidentity', called], ...others.map((key) => [key, null] as const)]);
       for (const { key, value: v, justification } of RequestSpec.safeParse(request.spec).data?.declaredContext ?? []) {
         // The steps settle it, so it is no variable of the environment either.
         const right = has.get(normalizeKey(key));
@@ -58,7 +65,9 @@ export function contradictedIdentities({ start, startSession, steps, requests }:
     }
     if (step.kind === 'assume-role') open(step.roleArn, step.sessionName, called);
     // An instance passes no source identity.
-    if (step.kind === 'launch-instance') open(step.roleArn, LAUNCHED_SESSION_NAME, null);
+    if (step.kind !== 'launch-instance') continue;
+    open(step.roleArn, LAUNCHED_SESSION_NAME, null);
+    ofInstances.add(opened(step.roleArn, LAUNCHED_SESSION_NAME));
   }
   return notices;
 }

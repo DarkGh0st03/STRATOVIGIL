@@ -110,7 +110,11 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set
  * or those that Amazon EC2 gave to an instance: the one the history begins
  * on, or one that a step launches.
  */
-const OTHER_CREDENTIALS: readonly string[] = ['aws:signinsessionarn', 'identitystore:userid', 'identitystore:identitystorearn'];
+export const OTHER_CREDENTIALS: readonly string[] = [
+  ...['federatedprovider', 'ec2instancesourcevpc', 'ec2instancesourceprivateipv4', 'chatbotsourcearn', 'signinsessionarn', 'crosspartitionsourceregion'].map((k) => `aws:${k}`),
+  ...['ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'],
+  ...['glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn'],
+];
 const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
 /** What only a service that calls for one of its resources says of that resource. The caller of a step is a user or a session. */
 const FOR_A_RESOURCE: readonly string[] = ['aws:sourcearn', 'aws:sourceaccount', 'aws:sourceorgid', 'aws:sourceorgpaths'];
@@ -125,7 +129,7 @@ const OF_A_CALLING_SERVICE: readonly string[] = ['aws:viaawsservice', 'aws:calle
  * instance is, how the credentials reached it, and no second factor, as no
  * person signed in for them. `values` null: any one text.
  */
-const OF_AN_INSTANCE: ReadonlyMap<string, { readonly values: readonly string[] | null; readonly absent: boolean }> = new Map([
+export const OF_AN_INSTANCE: ReadonlyMap<string, { readonly values: readonly string[] | null; readonly absent: boolean }> = new Map([
   ['aws:ec2instancesourcevpc', { values: null, absent: false }],
   ['aws:ec2instancesourceprivateipv4', { values: null, absent: false }],
   ['ec2:roledelivery', { values: ['1.0', '2.0'], absent: false }],

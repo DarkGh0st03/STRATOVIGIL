@@ -10,13 +10,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { classifyPath } from '../../src/application/classify-path.js';
-import { NETWORK_LIST_INCOMPLETE, NOT_OBSERVED, decideEvidence, neededEvidence, observedEvidence, relevantEvidence, type DeclaredPath } from '../../src/benchmark/index.js';
+import { NETWORK_DIFFERS, NETWORK_LIST_INCOMPLETE, NETWORK_NOT_READ, NOT_OBSERVED, decideEvidence, neededEvidence, observedEvidence, relevantEvidence, type DeclaredPath } from '../../src/benchmark/index.js';
 import { EVIDENCE_PROFILE_SCHEMA, EvidenceProfile, PathSpec, type Snapshot } from '../../src/domain/index.js';
 import { SCRATCH, groupRun, ingested, printed, saved, type Json } from '../application/classify-world.js';
 import { requireBuild, workerFactory } from '../application/m3-world.js';
 import { snapshotOf } from '../evidence/helpers.js';
 import { world as m1World } from '../evidence/m1-adapter-world.js';
-import { MEMBER, MEMBER2, OU_ID, buildWorld, standardAttachments, standardOrg, standardOrgPolicies, type ResourceSpec, type World, type WorldSpec } from '../validation/world.js';
+import { MEMBER, MEMBER2, ORG_ID, OU_ID, buildWorld, standardAttachments, standardOrg, standardOrgPolicies, type ResourceSpec, type World, type WorldSpec } from '../validation/world.js';
 import { BUCKET, EC2, FROM_SUBNET, GATEWAY, INTERFACE, LIST, NO_ROUTE, OBJECT, REGION, SUBNET, network, resource, type Network } from '../verification/network-world.js';
 import { BOB, BOB_ID } from '../verification/group-request-world.js';
 import { TARGET, allow, doc, trusts } from '../verification/request-world.js';
@@ -32,7 +32,7 @@ const [NEW, UNUSED] = ['new', 'unused'].map((n) => `arn:aws:iam::${MEMBER}:polic
 const KEY = `arn:aws:kms:${REGION}:${MEMBER2}:key/1234abcd`;
 const ANY = { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' }] };
 const bucket = (more: Partial<ResourceSpec> = {}): ResourceSpec => ({ arn: BUCKET, type: 'bucket', account: MEMBER, region: REGION, policy: null, ...more });
-const key: ResourceSpec = { arn: KEY, type: 'key', account: MEMBER2, policy: ANY };
+const key: ResourceSpec = { arn: KEY, type: 'key', account: MEMBER2, policy: ANY, attributes: [{ name: 'KeyManager', value: 'CUSTOMER' }] };
 
 /** Two roles of one account, a bucket of it and a key of another account of the organization. */
 const whole = (resources: readonly ResourceSpec[] = [bucket(), key], more: Partial<WorldSpec> = {}): World =>
@@ -100,6 +100,25 @@ describe('what the reading of an object needs', () => {
     expect(seen(PLAIN, nobodys)).toEqual([absent('resource', `${BUCKET} account`)]);
   });
 
+  it('is for a key in an organization whose key it is, and for an organization what its policies depend on', () => {
+    const [w, bare] = [whole(), whole([bucket(), { ...key, attributes: [] }])];
+    const change = (kind: string, content: Json, only = ''): string[] => seen(ENCRYPTED, from(w, (o) => [(o['subject'] as Json)['kind'] === kind && subjectOf(o).includes(only) ? { ...o, content: { ...(o['content'] as Json), ...content } } : o]));
+    expect(seen(ENCRYPTED, bare.snapshot)).toEqual([absent('resource', `${KEY} KeyManager`)]);
+    const alone = (management: string): string[] => seen(ENCRYPTED, buildWorld({ accounts: [{ id: MEMBER, membership: 'not-member' }, { id: MEMBER2, membership: management === '' ? 'not-member' : 'member', parent: 'r-root' }], org: standardOrg(management === '' ? {} : { management }), resources: [{ ...key, attributes: [] }] }).snapshot).filter((g) => g.includes('KeyManager'));
+    expect([alone(''), alone(MEMBER2)]).toEqual([[], []]);
+    expect(change('organization', { policyTypes: { listing: 'incomplete', entries: [] } })).toEqual(['RESOURCE', 'SERVICE'].map((t) => absent('organization', `${ORG_ID} policyType.${t}_CONTROL_POLICY`)));
+    expect(change('organization', { policyTypes: { listing: 'complete', entries: [] } })).toEqual([]);
+    expect(change('organization', { rootId: 'unknown' })).toEqual([absent('organization', `${ORG_ID} rootId`)]);
+    expect(seen(ENCRYPTED, without(w, (s) => s.includes('"organizationId"')))).toEqual([absent('organization', ORG_ID)]);
+    expect(change('organization', { managementAccountId: 'unknown' })).toEqual([absent('organization', `${ORG_ID} managementAccountId`)]);
+    expect(change('account-membership', { parentId: 'unknown' }, MEMBER2)).toEqual([absent('account-membership', `${MEMBER2} parentId`)]);
+    expect(change('org-policy', { awsManaged: 'unknown' })).toEqual([absent('org-policy', 'p-RCPFullAWSAccess awsManaged')]);
+    expect(change('managed-policy', { defaultVersionId: 'unknown' })).toEqual([]);
+    // Several steps and accounts need the same: it is one gap.
+    const listed = neededEvidence([ENCRYPTED, ENCRYPTED], without(w, (s) => s.includes(BUCKET)), null).map((g) => JSON.stringify(g));
+    expect(listed.length).toBe(new Set(listed).size);
+  });
+
   it('is read from the step and from the candidate, whichever says it', () => {
     const none = without(whole(), (s) => s.includes(BUCKET));
     const other = 'arn:aws:s3:::data-2';
@@ -161,7 +180,7 @@ describe('what a request from a subnet needs', () => {
         const [left, unread] = [content.attributes.filter((a) => a.name !== name), content.attributes.map((a) => (a.name === name ? { name, state: 'present-unknown-value' } : a))];
         const [gone, dark] = [seen(PATH, less(left)), seen(PATH, less(unread))];
         if (gone.length === 0) quiet.push(name.replace('network.', ''));
-        expect([name, dark.length]).toEqual([name, gone.length === 0 ? dark.length : gone.length]);
+        expect([name, dark]).toEqual([name, [absent('resource', `${(o['subject'] as { arn: string }).arn} ${name}`)]]);
       }
     }
     // An entry that a complete list does not have is no gap: nothing says that it is there. The DynamoDB list is needed only beside a route to one.
@@ -198,7 +217,8 @@ describe('what a request from a subnet needs', () => {
     expect(of({ table: { 'route-state:0.0.0.0/0': undefined } })).toEqual([]);
     expect(of({ table: { ...NO_ROUTE, 'route-state:0.0.0.0/0': undefined } })).toEqual([attribute(TABLE, 'route-state:0.0.0.0/0')]);
     const unread = (name: string): string[] => seen(PATH, whole([bucket(), ...network({ policy: ANY }).map((x) => (x.arn === TABLE ? { ...x, attributes: (x.attributes ?? []).map((a) => (a.name === `network.${name}` ? { name: a.name, value: null, state: 'present-unknown-value' as const } : a)) } : x))]).snapshot);
-    expect([unread(`route:${LIST}`), unread('route:0.0.0.0/0')]).toEqual([[attribute(TABLE, `route:${LIST}`)], []]);
+    // A value that nobody read can be about anything, also about a route that the request does not use.
+    expect([unread(`route:${LIST}`), unread('route:0.0.0.0/0')]).toEqual([[attribute(TABLE, `route:${LIST}`)], [attribute(TABLE, 'route:0.0.0.0/0')]]);
     // What another table says is not said of this one.
     expect(of({ vpc: { 'dynamodb-prefix-list': undefined }, more: [resource('route-table', 'rtb-aside', { vpc: 'vpc-1', routes: 'complete', 'route:pl-2': 'vpce-9' })] })).toEqual([]);
     // An endpoint that no route leads to filters nothing.
@@ -211,6 +231,45 @@ describe('what a request from a subnet needs', () => {
     expect(of(second({}))).toEqual([]);
     expect(of(second({ 'private-dns': undefined }))).toEqual([attribute(SECOND, 'private-dns')]);
     expect(of(second({ 'private-dns': true }))).toEqual([attribute(SECOND, 'private-dns-inbound-only')]);
+  });
+
+  it('is said in the form that is read, and alike by every fresh observation', () => {
+    const not = (arn: string, name: string): string => `resource ${NETWORK_NOT_READ} ${arn} network.${name}`;
+    const SECOND = `${EC2}vpc-endpoint/vpce-2`;
+    const facts: readonly (readonly [Network, string])[] = [
+      [{ vpc: { 'dns-support': 'yes' } }, not(VPC, 'dns-support')],
+      [{ vpc: { 'amazon-dns': null } }, not(VPC, 'amazon-dns')],
+      [{ vpc: { 's3-prefix-list': 'com.amazonaws' } }, not(VPC, 's3-prefix-list')],
+      [{ vpc: { 'dns-override:example.com': 'x' } }, not(VPC, 'dns-override:example.com')],
+      [{ vpc: { [`s3-endpoint:${GATEWAY}`]: false } }, not(VPC, `s3-endpoint:${GATEWAY}`)],
+      [{ vpc: { 'other-name': 'x' } }, not(VPC, 'other-name')],
+      [{ vpc: { 'dns-override:': true } }, not(VPC, 'dns-override:')],
+      [{ subnet: { 'zone-type': true } }, not(SUBNET, 'zone-type')],
+      [{ subnet: { routes: 'complete' } }, not(SUBNET, 'routes')],
+      [{ table: { vpc: null } }, not(TABLE, 'vpc')],
+      [{ vpc: { 's3-endpoint:vpce-2': true }, more: [resource('vpc-endpoint', 'vpce-2', { ...INTERFACE, 'private-dns': 'no' })] }, not(SECOND, 'private-dns')],
+    ];
+    for (const [n, gap] of facts) expect(of(n)).toEqual([gap]);
+    expect(of({ vpc: { 'dns-override:example.com': true, 'dns-support': false } })).toEqual([]);
+    const w = world();
+    const about = (arn: string): Observation => {
+      const o = w.observations.find((x) => (x['subject'] as { arn?: string }).arn === arn && (x['subject'] as Json)['kind'] === 'resource');
+      if (o === undefined) throw new Error(arn);
+      return o;
+    };
+    const again = (arn: string, change: (attributes: readonly { readonly name: string }[]) => readonly object[], over: Json = {}): string[] => {
+      const o = about(arn);
+      const content = o['content'] as { readonly attributes: readonly { readonly name: string }[] };
+      return seen(PATH, snapshotOf([...w.observations, { ...o, ...over, observationId: 'once-more', content: { ...content, attributes: change(content.attributes) } }], w.files, w.config));
+    };
+    expect(again(VPC, (a) => a)).toEqual([]);
+    for (const less of [(a: readonly { readonly name: string }[]) => a.slice(1), () => []]) expect(again(VPC, less)).toEqual([`resource ${NETWORK_DIFFERS} ${VPC} network`]);
+    // An old one says nothing next to a fresh one. Alone it is what there is, and the normalizer lists its age.
+    const old = { observedAt: '2020-01-01T00:00:00Z' };
+    expect(again(VPC, () => [{ name: 'network.other-name', state: 'present', value: 'x' }], old)).toEqual([]);
+    const aged = (more: readonly Observation[]): string[] => seen(PATH, snapshotOf([...w.observations.map((o) => (o === about(VPC) ? { ...o, ...old } : o)), ...more], w.files, w.config));
+    expect([aged([]), aged([{ ...about(VPC), ...old, observationId: 'once-more', content: { ...(about(VPC)['content'] as Json), attributes: [{ name: 'network.dns-support', state: 'present', value: false }] } }])]).toEqual([[], []]);
+    expect(observedEvidence(snapshotOf(w.observations.map((o) => (o === about(VPC) ? { ...o, ...old } : o)), w.files, w.config), null, [PATH]).gaps).not.toEqual([]);
   });
 
   it('is the region of the bucket, and the account of the subnet', () => {
@@ -255,15 +314,56 @@ describe('what the gate lets go, against the product', () => {
     const spec = thenReads(begins, OBJECT, { from: APP, session: sessionIn(APP, 's1'), ...(keyArn === undefined ? {} : { keyArn }) });
     return subnet ? inSubnet(spec) : spec;
   };
-  async function outcome(spec: Json, observations: readonly Observation[]): Promise<unknown> {
+  async function outcome(spec: Json, observations: readonly Observation[], of: World = w): Promise<unknown> {
     const dir = SCRATCH.fresh('fixture');
     mkdirSync(dir);
-    for (const [name, content] of Object.entries(w.files)) writeFileSync(path.join(dir, name), content);
-    writeFileSync(path.join(dir, 'bundle.json'), m1World([...observations], w.files, w.config).bundleBytes);
-    writeFileSync(path.join(dir, 'ingest-config.json'), JSON.stringify(w.config));
+    for (const [name, content] of Object.entries(of.files)) writeFileSync(path.join(dir, name), content);
+    writeFileSync(path.join(dir, 'bundle.json'), m1World([...observations], of.files, of.config).bundleBytes);
+    writeFileSync(path.join(dir, 'ingest-config.json'), JSON.stringify(of.config));
     const r = printed(await classifyPath({ ...(await ingested(dir)), path: saved('path.json', spec), groups, evaluatorFactory: workerFactory }));
     return [r['bound'], r['outcome']];
   }
+
+  it('is, among the values that an observation says it did not read, only what changes no outcome', async () => {
+    const inOrganization = buildWorld({
+      accounts: [{ id: MEMBER, membership: 'member', parent: OU_ID }],
+      org: standardOrg({ ous: [{ id: OU_ID, parent: 'r-root' }] }),
+      orgPolicies: standardOrgPolicies(),
+      attachments: standardAttachments([OU_ID, MEMBER]),
+      managedPolicies: [{ arn: NEW, doc: doc(allow(undefined, { Action: '*', Resource: '*' })) }],
+      principals: [
+        { arn: BOB, type: 'user', uniqueId: BOB_ID, managed: [NEW], boundary: null },
+        { arn: APP, type: 'role', uniqueId: 'AROAAPPAPPAPPAPPAPP1', trust: doc(trusts()), managed: [NEW], boundary: NEW },
+      ],
+      resources: [bucket({ policy: BUCKET_ALLOWS }), { ...key, arn: own, account: MEMBER, policy: KEY_ALLOWS }, ...network({ policy: ANY })],
+    });
+    const spec = said(own, true);
+    const declared = PathSpec.parse(spec);
+    expect(observedEvidence(inOrganization.snapshot, null, [declared]).gaps).toEqual([]);
+    expect(await outcome(spec, inOrganization.observations, inOrganization)).toEqual([true, 'VALIDATED']);
+    const UNREAD: Readonly<Record<string, Json>> = { managementAccountId: { managementAccountId: 'unknown' }, rootId: { rootId: 'unknown' }, policyTypes: { policyTypes: { listing: 'incomplete', entries: [] } }, parentId: { parentId: 'unknown' }, defaultVersionId: { defaultVersionId: 'unknown' }, awsManaged: { awsManaged: 'unknown' }, policyId: { policyId: 'unknown' }, uniqueId: { uniqueId: 'unknown' } };
+    const [asked, quiet]: [string[], string[]] = [[], []];
+    for (const o of inOrganization.observations) {
+      const content = o['content'] as Json | null | undefined;
+      if (content === null || content === undefined || (o['subject'] as Json)['kind'] === 'organizational-unit') continue;
+      const changes: (readonly [string, Json])[] = Object.keys(content).flatMap((name) => (UNREAD[name] === undefined ? [] : [[name, UNREAD[name]] as const]));
+      if ((o['subject'] as Json)['kind'] === 'resource') for (const a of content['attributes'] as { name: string }[]) changes.push([a.name, { attributes: (content['attributes'] as { name: string }[]).map((x) => (x === a ? { name: a.name, state: 'present-unknown-value' } : x)) }]);
+      for (const [name, change] of changes) {
+        const observations = inOrganization.observations.map((x) => (x === o ? { ...x, content: { ...content, ...change } } : x));
+        const { gaps } = observedEvidence(snapshotOf(observations, inOrganization.files, inOrganization.config), null, [declared]);
+        const what = `${JSON.stringify((o['subject'] as Json)['policyId'] ?? (o['subject'] as Json)['arn'] ?? (o['subject'] as Json)['kind'])} ${name}`;
+        if (gaps.length > 0) asked.push(what);
+        else quiet.push(`${what} ${JSON.stringify(await outcome(spec, observations, inOrganization))}`);
+      }
+    }
+    // The two policies of AWS and of the account that let everything be are read the same whoever made them.
+    expect(quiet.sort()).toEqual([`"${NEW}" awsManaged [true,"VALIDATED"]`, `"${NEW}" policyId [true,"VALIDATED"]`, '"p-FullAWSAccess" awsManaged [true,"VALIDATED"]'].sort());
+    expect(asked.filter((s) => !s.includes(' network.'))).toEqual(['"account-membership" parentId', '"organization" managementAccountId', '"organization" rootId', '"organization" policyTypes', '"p-RCPFullAWSAccess" awsManaged', `"${NEW}" defaultVersionId`, `"${BOB}" uniqueId`, `"${APP}" uniqueId`, `"${own}" KeyManager`]);
+    // One by one, against the product: the gate asks for no value in vain here.
+    const without = (kind: string, name: string): readonly Observation[] => inOrganization.observations.map((o) => ((o['subject'] as Json)['kind'] === kind && (o['content'] as Json | null)?.[name] !== undefined ? { ...o, content: { ...(o['content'] as Json), ...UNREAD[name] } } : o));
+    for (const [kind, name] of [['account-membership', 'parentId'], ['organization', 'policyTypes'], ['org-policy', 'awsManaged'], ['managed-policy', 'defaultVersionId']] as const) expect([name, await outcome(spec, without(kind, name), inOrganization)]).toEqual([name, [true, 'UNKNOWN']]);
+
+  });
 
   it('is only what changes no outcome', async () => {
     for (const spec of [said(), said(own), said(undefined, true)]) {

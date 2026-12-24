@@ -43,12 +43,14 @@ looked at in the scope is a gap `not-observed`, with its class and its subject.
 | --- | --- |
 | every principal of the path | its own observation, the listing of its inline policies and that of its attached ones, its permissions boundary |
 | a role that is assumed, or that a launch gives to an instance | its trust policy |
-| a policy that a step attaches or sets as a boundary | the policy, with a document |
+| a policy that a step attaches or sets as a boundary | the policy, with a document and its default version |
 | a bucket or a key: the target of a transition, the object of a step and the key that encrypts it | the resource with its account, its policy, and for that account what is needed of who is asked |
 | a request from a subnet | the network, below |
-| every attached policy and boundary policy | the policy, with a document |
+| every attached policy and boundary policy | the policy, with a document and its default version |
 | the account of who asks and of who is asked | the account and its membership |
 | a member account | its organization, every unit up to the root, and for each level the attached policies and each policy: service control policies for who asks, resource control policies for who is asked |
+| the same | which account manages the organization, its root, whether the type of policy is on, the unit of the account, and of a resource control policy whether it is the one of AWS |
+| a key in a member account | whether it is a key of AWS |
 | a user, when there is group evidence | the complete list of its groups, and both lists of the policies of each group |
 
 An organization asks for nothing when the type of policy is off or the account
@@ -69,17 +71,25 @@ The network of a request from a subnet is followed as the evidence names it:
 | the endpoint that the route leads to | its state, its DNS records and its policy |
 | the bucket | its region |
 
-An attribute that is not there, or whose value nobody could read, is a gap of
-the class `resource` with the name of the attribute after that of the resource.
-A list that is not said to be complete is a gap `network-list-incomplete`.
+A needed attribute that is not there is a gap of the class `resource` with the
+name of the attribute after that of the resource. So is every value that nobody
+could read, also of an attribute that the request does not use: it could be
+about anything. A list that is not said to be complete is a gap
+`network-list-incomplete`. A value of another kind than its attribute has, or an
+attribute that is not among those that are read, is `network-attribute-not-read`.
+Fresh observations of one resource that do not say the same are
+`network-observations-differ`.
 Whether what is there gives a way is not asked: a NAT gateway, for example, ends
 `UNKNOWN` on complete evidence. A list that is complete and lacks something is
-not a gap either.
+not a gap either. Nor is it when two resources contradict each other, such as an
+endpoint of another VPC: that is evidence, and it ends `UNKNOWN`.
 
 The test takes one observation at a time out of a complete world: each one that
 the path has leaves a gap, and the complete world has none. For readings of an
 object the reverse is tried with the product: without everything whose lack
-leaves no gap, the outcome is the same.
+leaves no gap, the outcome is the same. The same is tried for each value that an
+observation can say it did not read, in an organization, with a key and from a
+subnet: those that leave no gap change no outcome.
 
 ## The profile
 

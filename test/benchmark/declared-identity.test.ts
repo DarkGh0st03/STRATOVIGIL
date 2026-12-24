@@ -47,6 +47,20 @@ describe('a declared source identity', () => {
     expect(steps(ALICE, says('aws:PrincipalTag/team', 'x'))).toEqual([]);
   });
 
+  it('comes with the keys that no credentials of the path carry', () => {
+    const [federated, delivery, instance] = ['aws:FederatedProvider', 'ec2:RoleDelivery', 'ec2:SourceInstanceARN'];
+    expect(steps(says(federated, 'x'), says(federated, 'x'), varies(delivery))).toEqual([`s1 ${federated}`, `s2 ${federated}`, `s3 ${delivery}`]);
+    expect(steps(says(federated, null), says(delivery, null), { session: sessionIn(TWO, 'elsewhere'), ...says(federated, 'x') })).toEqual([]);
+    // Amazon EC2 gives an instance credentials that say where they are used; an identity provider had no part in them.
+    const id = 'i-0123456789abcdef0';
+    const start = (origin: object, sessionName: string) => (key: string): string[] => {
+      const spec = chain(ONE, [{ id: 's1', from: ONE, to: TWO, session: sessionIn(ONE, 's1').replace('session-s1', sessionName), ...says(key, '1.0') }]);
+      return contradictedIdentities(PathSpec.parse({ ...spec, startSession: { origin, sessionName, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false } })).map((n) => n.key);
+    };
+    const [onInstance, assumed] = [start({ kind: 'ec2-instance', instanceArn: `arn:aws:ec2:eu-west-1:${MEMBER}:instance/${id}` }, id), start({ kind: 'assume-role' }, 'session-s0')];
+    expect([federated, delivery, instance].map((key) => [onInstance(key), assumed(key)])).toEqual([[[federated], [federated]], [[], [delivery]], [[], [instance]]]);
+  });
+
   it('does not need every request, nor one that can be read', () => {
     const spec = chain(BOB, [{ id: 's1', from: BOB, to: ONE, ...ALICE }, { id: 's2', from: ONE, to: TWO, session: sessionIn(ONE, 's1'), ...says('sts:SourceIdentity', 'mallory') }]);
     const [first, second] = spec['requests'] as [object, object];
@@ -63,6 +77,8 @@ describe('a declared source identity', () => {
     const [, second] = spec['steps'] as [object, object];
     const launch = { kind: 'launch-instance', stepId: 's1', roleArn: ONE, instanceProfile: { arn: profile, assumptionId: 'holds' }, resources };
     expect(notices({ steps: [launch, second] })).toEqual(['s2 aws:SourceIdentity']);
+    const delivered = (key: string): object => ({ steps: [launch, second], requests: chain(BOB, [{ id: 's1', from: BOB, to: ONE }, { id: 's2', from: ONE, to: TWO, session: launched, ...says(key, '2.0') }])['requests'] });
+    expect([notices(delivered('ec2:RoleDelivery')), notices(delivered('aws:FederatedProvider'))]).toEqual([[], ['s2 aws:FederatedProvider']]);
     // The instance does not get the source identity of the session that launches it.
     const [first, then] = spec['requests'] as [{ spec: object }, object, object];
     const byAlice = { ...first, spec: { ...first.spec, principalArn: sessionIn(TWO, 's0'), declaredContext: [] } };

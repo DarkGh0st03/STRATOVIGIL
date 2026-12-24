@@ -21,7 +21,7 @@
  */
 import { DeclaredKeyDomain, RequestSpec, STEP_PARTS, decryptPartId, launchPartId, partId, projectedSession, type BaselineReason, type ClassificationStatus, type EntityRef, type ExposedOutcome, type PathSpec, type RequestClassification, type Snapshot } from '../domain/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { LAUNCH_KEYS, apartFrom, classifyRequest, inBoth, normalizeKey, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
+import { LAUNCH_KEYS, OTHER_CREDENTIALS, apartFrom, classifyRequest, inBoth, normalizeKey, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
 
 export const ISOLATED_STEP_BASELINE_VERSION = '0.5.0';
 
@@ -89,7 +89,8 @@ const NOT_OF_A_USER = ['aws:tokenissuetime', 'aws:multifactorauthpresent', 'aws:
  */
 function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unknown[], byUser: boolean, bySession: boolean): boolean {
   const handedOn = (key: string): boolean => bySession && key === 'sts:sourceidentity' && step.kind === 'assume-role' && step.sourceIdentity === null;
-  const without = !byUser ? [] : step.kind === 'assume-role' ? NOT_OF_A_USER.slice(0, 1) : NOT_OF_A_USER;
+  // Nor has a user what only a service or an identity provider puts in the credentials of a role.
+  const without = !byUser ? [] : [...(step.kind === 'assume-role' ? NOT_OF_A_USER.slice(0, 1) : NOT_OF_A_USER), ...OTHER_CREDENTIALS];
   const settled = [...without, ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
   const isTag = (key: string): boolean => step.kind !== 'operation' && key.startsWith(REQUEST_TAG);
   // Malformed domains are refused where the request is classified.
@@ -99,7 +100,8 @@ function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unkn
     const key = normalizeKey(d.key);
     const { value: v } = d;
     if (without.includes(key)) return v.state === 'present' || d.justification.kind === 'environment';
-    if ((step.kind === 'launch-instance' || step.kind === 'read-object') && (settled.includes(key) || isTag(key)) && d.justification.kind === 'environment') return true;
+    // What a session hands on has one value too, whichever it is.
+    if ((settled.includes(key) || handedOn(key) || isTag(key)) && d.justification.kind === 'environment') return true;
     if (step.kind !== 'assume-role' || handedOn(key)) return false;
     if (isTag(key)) return step.sessionTags.some((t) => t.toLowerCase() === key.slice(REQUEST_TAG.length)) !== (v.state === 'present');
     const passed = PASSED.find(([name]) => name === key)?.[1](step);
