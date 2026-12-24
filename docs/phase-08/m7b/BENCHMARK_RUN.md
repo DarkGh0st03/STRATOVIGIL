@@ -27,11 +27,12 @@ a field named like a label, or a name with a word for a result, refuses the set.
 
 `check` also gives `notices`, which refuse nothing. A
 `contradicted-source-identity` names a request that declares another source
-identity than the steps before it give its session. Such a request can never be
-made. The product answers `UNKNOWN` and the
-[baseline](ISOLATED_STEP_BASELINE.md) may answer `REJECTED`, so the difference
-would come from the declaration and not from composition. Unless it is there on
-purpose, it has to be corrected before the set is closed.
+identity than the one its caller has from the steps before it, or from the
+session that the path begins in. The requests for what a call needs beside its
+action are read too. Such a request can never be made. The product answers
+`UNKNOWN` and the [baseline](ISOLATED_STEP_BASELINE.md) may answer `REJECTED`,
+so the difference would come from the declaration and not from composition.
+Unless it is there on purpose, it has to be corrected before the set is closed.
 
 ## Protocol
 

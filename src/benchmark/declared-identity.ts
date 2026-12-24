@@ -6,10 +6,10 @@
  * path unknown, and the baseline, which does not see the earlier steps, may
  * deny it. That difference comes from the scenario and not from composition.
  *
- * It says nothing where the caller is neither a user nor a session that a
- * step of the path opens. No command of a run uses it.
+ * It says nothing where the caller is neither a user nor a session that the
+ * path begins in or that a step of it opens. No command of a run uses it.
  */
-import { DeclaredKeyDomain, RequestSpec, type PathSpec } from '../domain/index.js';
+import { DeclaredKeyDomain, LAUNCHED_SESSION_NAME, RequestSpec, type PathSpec } from '../domain/index.js';
 import { normalizeKey } from '../validation/index.js';
 
 export interface IdentityNotice {
@@ -26,28 +26,39 @@ const opened = (roleArn: string, sessionName: string): string | null => {
 };
 
 /** Every declaration of a source identity that the steps of the path contradict, in their order. */
-export function contradictedIdentities({ steps, requests }: Pick<PathSpec, 'steps' | 'requests'>): readonly IdentityNotice[] {
+export function contradictedIdentities({ start, startSession, steps, requests }: Pick<PathSpec, 'start' | 'startSession' | 'steps' | 'requests'>): readonly IdentityNotice[] {
   const notices: IdentityNotice[] = [];
   /** The source identity of each session that the path opens; undefined when it cannot be known. */
   const sessions = new Map<string, string | null | undefined>();
+  const open = (roleArn: string, sessionName: string, identity: string | null | undefined): void => {
+    const session = opened(roleArn, sessionName);
+    if (session !== null) sessions.set(session, identity);
+  };
+  if (startSession !== undefined) open(start, startSession.sessionName, startSession.sourceIdentity);
+  const own = new Set(steps.map((s) => s.stepId));
   for (const step of steps) {
-    const request = requests.find((r) => r.stepId === step.stepId);
-    const spec = RequestSpec.safeParse(request?.spec);
-    const by = spec.data?.principalArn ?? '';
-    const caller = USER.test(by) ? null : sessions.get(by);
-    const called = step.kind === 'assume-role' ? (step.sourceIdentity ?? caller) : undefined;
-    const has = new Map([['aws:sourceidentity', caller], ['sts:sourceidentity', called]]);
-    for (const { key, value: v, justification } of spec.data?.declaredContext ?? []) {
-      // The steps settle it, so it is no variable of the environment either.
-      const right = has.get(normalizeKey(key));
-      const said = v.state !== 'present' ? null : typeof v.value === 'string' ? v.value : v.value.length === 1 ? v.value[0] : v.value;
-      if (right !== undefined && (said !== right || justification.kind === 'environment')) notices.push({ stepId: step.stepId, key });
+    const callerOf = (spec: unknown): string | null | undefined => {
+      const by = RequestSpec.safeParse(spec).data?.principalArn ?? '';
+      return USER.test(by) ? null : sessions.get(by);
+    };
+    const main = requests.find((r) => r.stepId === step.stepId);
+    const passedOn = callerOf(main?.spec);
+    const called = step.kind === 'assume-role' ? (step.sourceIdentity ?? passedOn) : undefined;
+    // The requests for what the call needs beside its action are named after the step.
+    for (const request of [...(main === undefined ? [] : [main]), ...requests.filter((r) => !own.has(r.stepId) && r.stepId.startsWith(`${step.stepId}.`))]) {
+      const has = new Map([['aws:sourceidentity', callerOf(request.spec)], ['sts:sourceidentity', called]]);
+      for (const { key, value: v, justification } of RequestSpec.safeParse(request.spec).data?.declaredContext ?? []) {
+        // The steps settle it, so it is no variable of the environment either.
+        const right = has.get(normalizeKey(key));
+        const said = v.state !== 'present' ? null : typeof v.value === 'string' ? v.value : v.value.length === 1 ? v.value[0] : v.value;
+        if (right !== undefined && (said !== right || justification.kind === 'environment')) notices.push({ stepId: request.stepId, key });
+      }
+      // Nor does it vary over a domain.
+      for (const { key } of request.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) if (has.get(normalizeKey(key)) !== undefined) notices.push({ stepId: request.stepId, key });
     }
-    // Nor does it vary over a domain.
-    for (const { key } of (request?.domains ?? []).flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) if (has.get(normalizeKey(key)) !== undefined) notices.push({ stepId: step.stepId, key });
-    if (step.kind !== 'assume-role') continue;
-    const session = opened(step.roleArn, step.sessionName);
-    if (session !== null) sessions.set(session, called);
+    if (step.kind === 'assume-role') open(step.roleArn, step.sessionName, called);
+    // An instance passes no source identity.
+    if (step.kind === 'launch-instance') open(step.roleArn, LAUNCHED_SESSION_NAME, null);
   }
   return notices;
 }

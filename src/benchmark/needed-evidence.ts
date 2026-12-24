@@ -1,30 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The observations that the principals of a declared path need, one by one
- * (M7b, MC7). A class can be observed for somebody else, and the normalizers
+ * The observations that a declared path needs about its principals, the
+ * resources it reaches and the network it declares, one by one (M7b, MC7). A class can be observed for somebody else, and the normalizers
  * list only what they were shown: what nobody looked at is in neither. Here it
  * becomes a gap of its own.
  *
  * Only the absence of an observation is reported. One that was made and is
  * denied, stale, incomplete or rejected is a gap of the normalizer, with one
- * exception: the group evidence does not list an incomplete list of a user's
- * groups. No result is read. Where the evidence has more than one value, each
+ * exceptions: the group evidence does not list an incomplete list of a user's
+ * groups, and to the snapshot what the network attributes of a resource leave
+ * out is no gap. No result is read. Where the evidence has more than one value, each
  * is followed, so a conflict never makes the need smaller.
  */
-import type { CandidatePath, EvidenceClass, EvidenceGap, GroupEvidence, GroupEvidenceClass, Snapshot } from '../domain/index.js';
+import { RequestSpec, type CandidatePath, type EvidenceClass, type EvidenceGap, type GroupEvidence, type GroupEvidenceClass, type PathSpec, type Snapshot } from '../domain/index.js';
+import { OPERATION_CATALOG } from '../transitions/index.js';
 
 /** The code of a need that no observation in scope answers. */
 export const NOT_OBSERVED = 'not-observed';
 export const LIST_INCOMPLETE = 'user-groups-incomplete';
+export const NETWORK_LIST_INCOMPLETE = 'network-list-incomplete';
 
-type Transitions = Pick<CandidatePath, 'transitions'>;
+/** What a path says of itself: who acts on what, the steps with their parameters, and the requests. */
+export type DeclaredPath = Pick<PathSpec, 'candidate' | 'steps' | 'requests'>;
 type Entity = CandidatePath['transitions'][number]['actor'];
 
 const IAM_USER = /^arn:[^:]*:iam::[^:]*:user\//;
 /** Bounds the walk to the root if the evidence has a circle or a very long chain. */
 const MAX_LEVELS = 64;
 
-const accountOf = (e: Entity): string | null => (e.kind === 'account' ? e.accountId : e.kind === 'principal' ? (/^arn:[^:]*:[^:]*:[^:]*:(\d{12}):/.exec(e.arn)?.[1] ?? null) : null);
+const accountIn = (arn: string): string | null => /^arn:[^:]*:[^:]*:[^:]*:(\d{12}):/.exec(arn)?.[1] ?? null;
+const accountOf = (e: Entity): string | null => (e.kind === 'account' ? e.accountId : e.kind === 'principal' ? accountIn(e.arn) : null);
+/** What the evidence has for a resource: the bucket for an object of Amazon S3. */
+const evidenced = (arn: string): string => /^arn:[^:]*:s3:::[^/]+/.exec(arn)?.[0] ?? arn;
 
 /** The parts of a subject key that name something: the subject itself, or the owner and the class of a slot or a listing. */
 function named(subjectKey: string): { readonly name: string; readonly slotClass: string } | null {
@@ -43,8 +50,10 @@ class Looked {
   private readonly bare = new Set<string>();
   private readonly values = new Map<string, Set<string>>();
   private readonly attached = new Map<string, Set<string>>();
+  private readonly snapshot: Snapshot;
 
   constructor(snapshot: Snapshot) {
+    this.snapshot = snapshot;
     for (const o of snapshot.observations) {
       const n = o.scope.state === 'in-scope' ? named(o.subjectKey) : null;
       if (n === null) continue;
@@ -73,12 +82,21 @@ class Looked {
   valuesOf(name: string, predicate: string): readonly string[] {
     return [...(this.values.get(JSON.stringify([name, predicate])) ?? [])];
   }
+  /** The names that go on after a prefix, among what is said of something. */
+  namesAfter(name: string, prefix: string): readonly string[] {
+    const keys = [...this.values.keys()].map((k) => JSON.parse(k) as [string, string]);
+    return keys.flatMap(([of, predicate]) => (of === name && predicate.startsWith(prefix) ? [predicate.slice(prefix.length)] : []));
+  }
+  /** The accounts or the regions that the evidence has for a resource. */
+  placesOf(arn: string, place: 'accountId' | 'region'): readonly string[] {
+    return this.snapshot.identities.flatMap((i) => (i.arn === arn ? (i[place] ?? []) : []));
+  }
   attachedTo(name: string, slotClass: string): readonly string[] {
     return [...(this.attached.get(JSON.stringify([name, slotClass])) ?? [])];
   }
 }
 
-type Missing = (kind: EvidenceClass, subject: string) => void;
+type Missing = (kind: EvidenceClass, subject: string, code?: string) => void;
 
 function principalNeeds(looked: Looked, arn: string, missing: Missing): void {
   if (!looked.has('principal', arn)) missing('principal', arn);
@@ -120,6 +138,92 @@ function accountNeeds(looked: Looked, account: string, slotClass: keyof typeof P
   }
 }
 
+/** A bucket or a key: the resource, whose it is, its policy and what the organization says about it. */
+function resourceNeeds(looked: Looked, asked: string, missing: Missing): void {
+  const arn = evidenced(asked);
+  const named = accountIn(arn);
+  const accounts = named === null ? looked.placesOf(arn, 'accountId') : [named];
+  if (!looked.has('resource', arn)) missing('resource', arn);
+  else if (accounts.length === 0) missing('resource', `${arn} account`);
+  if (!looked.has('resource-policy', arn, 'resource-policy')) missing('resource-policy', arn);
+  for (const account of new Set(accounts)) accountNeeds(looked, account, 'rcp-attachment', missing);
+}
+
+const NETWORK = 'resource.attr.network.';
+/** A value that is there and that nobody could read says nothing. */
+const UNREAD = 'present-unknown-value';
+
+/** How a request leaves a subnet: the subnet, its VPC, the route table and the endpoints that the evidence names. */
+function networkNeeds(looked: Looked, subnet: string, asked: string, missing: Missing): void {
+  const home = subnet.slice(0, subnet.lastIndexOf(':') + 1);
+  const said = (arn: string, name: string): readonly string[] => looked.valuesOf(arn, NETWORK + name).filter((v) => v !== UNREAD);
+  /** Whether there is evidence of the resource; what it does not say of these attributes is missing, and so is the rest of a list. */
+  const read = (arn: string, names: readonly string[], lists: readonly string[] = []): boolean => {
+    if (!looked.has('resource', arn)) {
+      missing('resource', arn);
+      return false;
+    }
+    for (const name of [...names, ...lists]) if (said(arn, name).length === 0) missing('resource', `${arn} network.${name}`);
+    for (const list of lists) if (said(arn, list).some((v) => v !== 'complete')) missing('resource', `${arn} network.${list}`, NETWORK_LIST_INCOMPLETE);
+    return true;
+  };
+  const bucket = evidenced(asked);
+  if (looked.has('resource', bucket) && looked.placesOf(bucket, 'region').length === 0) missing('resource', `${bucket} region`);
+  const account = accountIn(subnet);
+  if (account !== null) for (const kind of ['account', 'account-membership'] as const) if (!looked.has(kind, account)) missing(kind, account);
+  if (!read(subnet, ['vpc', 'route-table', 'zone-type', 'outpost'])) return;
+  const own = said(subnet, 'route-table');
+  for (const id of said(subnet, 'vpc').filter((v) => v.startsWith('vpc-'))) {
+    const vpc = `${home}vpc/${id}`;
+    const byMain = own.some((v) => !v.startsWith('rtb-'));
+    if (!read(vpc, ['dns-support', 'dns-hostnames', 'amazon-dns', 's3-prefix-list', ...(byMain ? ['main-route-table'] : [])], ['s3-endpoints', 'dns-overrides'])) continue;
+    const s3 = said(vpc, 's3-prefix-list');
+    const routed = new Set<string>();
+    for (const table of new Set([...own, ...(byMain ? said(vpc, 'main-route-table') : [])].filter((v) => v.startsWith('rtb-')))) {
+      const arn = `${home}route-table/${table}`;
+      if (!read(arn, ['vpc'], ['routes'])) continue;
+      const routes = looked.namesAfter(arn, `${NETWORK}route:`);
+      if (routes.some((d) => d.startsWith('pl-') && !s3.includes(d)) && said(vpc, 'dynamodb-prefix-list').length === 0) missing('resource', `${vpc} network.dynamodb-prefix-list`);
+      const used = routes.filter((d) => s3.includes(d));
+      for (const d of used.length > 0 ? used : routes.filter((x) => x === '0.0.0.0/0')) {
+        read(arn, [`route:${d}`, `route-state:${d}`]);
+        for (const to of said(arn, `route:${d}`)) if (to.startsWith('vpce-')) routed.add(to);
+      }
+    }
+    for (const id of new Set([...looked.namesAfter(vpc, `${NETWORK}s3-endpoint:`), ...routed])) {
+      const endpoint = `${home}vpc-endpoint/${id}`;
+      if (!read(endpoint, ['vpc', 'service', 'type'])) continue;
+      if (said(endpoint, 'type').includes('Interface')) read(endpoint, ['private-dns', ...(said(endpoint, 'private-dns').includes('true') ? ['private-dns-inbound-only'] : [])]);
+      if (!routed.has(id)) continue;
+      read(endpoint, ['state', 'dns-record-ip-type']);
+      if (!looked.has('resource-policy', endpoint, 'resource-policy')) missing('resource-policy', endpoint);
+    }
+  }
+}
+
+/** The policy that an operation puts in place, when the policy is one that has an observation of its own. */
+function policyPut({ operation, parameters }: Extract<DeclaredPath['steps'][number], { readonly kind: 'operation' }>): string | undefined {
+  const entry = OPERATION_CATALOG.find((e) => e.operation === operation);
+  return entry === undefined || entry.value === null || entry.slotClass === 'identity-inline' ? undefined : parameters[entry.value.parameter];
+}
+
+/** What a step or a request names beside who acts on what. */
+function declaredNeeds(looked: Looked, { steps, requests }: DeclaredPath, missing: Missing): void {
+  for (const step of steps) {
+    if (step.kind === 'read-object') for (const arn of [step.objectArn, ...(step.encryption.state === 'kms' ? [step.encryption.keyArn] : [])]) resourceNeeds(looked, arn, missing);
+    if (step.kind !== 'operation') continue;
+    const policy = policyPut(step);
+    if (policy !== undefined && !looked.hasPolicy('managed-policy', policy)) missing('managed-policy', policy);
+  }
+  for (const { spec } of requests) {
+    const { success, data } = RequestSpec.safeParse(spec);
+    if (success && data.network.state === 'from-vpc-subnet') networkNeeds(looked, data.network.subnetArn, data.resourceArn, missing);
+  }
+}
+
+/** The families whose target is a role that somebody assumes: whoever acts, or Amazon EC2 for the instance. */
+const ASSUMED: readonly string[] = ['assume-role', 'pass-role-run-instances'];
+
 function groupNeeds(groups: GroupEvidence, user: string): EvidenceGap[] {
   const gaps: EvidenceGap[] = [];
   const add = (kind: GroupEvidenceClass, code: string, subject: string): void => void gaps.push({ kind: `groups:${kind}`, code, subject });
@@ -134,15 +238,17 @@ function groupNeeds(groups: GroupEvidence, user: string): EvidenceGap[] {
   return gaps;
 }
 
-/** What the principals of the paths need and nobody looked at. */
-export function neededEvidence(paths: readonly Transitions[], snapshot: Snapshot, groups: GroupEvidence | null): readonly EvidenceGap[] {
+/** What the paths need and nobody looked at. */
+export function neededEvidence(paths: readonly DeclaredPath[], snapshot: Snapshot, groups: GroupEvidence | null): readonly EvidenceGap[] {
   const looked = new Looked(snapshot);
   const gaps: EvidenceGap[] = [];
-  const missing: Missing = (kind, subject) => void gaps.push({ kind: `snapshot:${kind}`, code: NOT_OBSERVED, subject });
-  for (const { family, actor, target } of paths.flatMap((p) => p.transitions)) {
+  const missing: Missing = (kind, subject, code = NOT_OBSERVED) => void gaps.push({ kind: `snapshot:${kind}`, code, subject });
+  for (const path of paths) declaredNeeds(looked, path, missing);
+  for (const { family, actor, target } of paths.flatMap((p) => p.candidate.transitions)) {
     for (const e of [actor, target]) if (e.kind === 'principal') principalNeeds(looked, e.arn, missing);
+    if (target.kind === 'resource') resourceNeeds(looked, target.arn, missing);
     // A role that is assumed is read through its trust policy.
-    if (family === 'assume-role' && target.kind === 'principal' && !looked.has('trust-policy', target.arn, 'trust-policy')) missing('trust-policy', target.arn);
+    if (ASSUMED.includes(family) && target.kind === 'principal' && !looked.has('trust-policy', target.arn, 'trust-policy')) missing('trust-policy', target.arn);
     const [asks, holds] = [accountOf(actor), accountOf(target)];
     if (asks !== null) accountNeeds(looked, asks, 'scp-attachment', missing);
     if (holds !== null) accountNeeds(looked, holds, 'rcp-attachment', missing);

@@ -2,7 +2,7 @@
 /** What `check` tells the author of a scenario about a declared source identity (M7b). Invented paths. */
 import { describe, expect, it } from 'vitest';
 import { contradictedIdentities } from '../../src/benchmark/index.js';
-import { PathSpec } from '../../src/domain/index.js';
+import { LAUNCHED_SESSION_NAME, PathSpec } from '../../src/domain/index.js';
 import { MEMBER } from '../validation/world.js';
 import { BOB } from '../verification/group-request-world.js';
 import { chain, sessionIn, type Assumption } from './path-world.js';
@@ -52,5 +52,25 @@ describe('a declared source identity', () => {
     const [first, second] = spec['requests'] as [object, object];
     const of = (requests: readonly object[]): number => contradictedIdentities(PathSpec.parse({ ...spec, requests })).length;
     expect([of([first, second]), of([second]), of([first]), of([{ ...first, spec: {} }, second])]).toEqual([1, 1, 0, 1]);
+  });
+
+  it('is read in what a step asks beside its action, and in the session that a path begins in or an instance has', () => {
+    const [profile, launched] = [`arn:aws:iam::${MEMBER}:instance-profile/one`, sessionIn(ONE, 's1').replace('session-s1', LAUNCHED_SESSION_NAME)];
+    const spec = chain(BOB, [{ id: 's1', from: BOB, to: ONE, ...ALICE, beside: true, ...says('sts:SourceIdentity', 'mallory') }, { id: 's2', from: ONE, to: TWO, session: launched, ...says('aws:SourceIdentity', 'alice') }]);
+    const notices = (over: object): string[] => contradictedIdentities(PathSpec.parse({ ...spec, ...over })).map((n) => `${n.stepId} ${n.key}`);
+    expect(notices({})).toEqual(['s1 sts:SourceIdentity', 's1.set-source-identity sts:SourceIdentity']);
+    const resources = ['image/ami-1', 'instance/*', 'volume/*', 'subnet/subnet-1', 'security-group/sg-1', 'network-interface/*'].map((r) => `arn:aws:ec2:eu-west-1:${r.startsWith('image/') ? '' : MEMBER}:${r}`);
+    const [, second] = spec['steps'] as [object, object];
+    const launch = { kind: 'launch-instance', stepId: 's1', roleArn: ONE, instanceProfile: { arn: profile, assumptionId: 'holds' }, resources };
+    expect(notices({ steps: [launch, second] })).toEqual(['s2 aws:SourceIdentity']);
+    // The instance does not get the source identity of the session that launches it.
+    const [first, then] = spec['requests'] as [{ spec: object }, object, object];
+    const byAlice = { ...first, spec: { ...first.spec, principalArn: sessionIn(TWO, 's0'), declaredContext: [] } };
+    expect(notices({ start: TWO, startSession: { origin: { kind: 'assume-role' }, sessionName: 'session-s0', sourceIdentity: 'alice', transitiveTagKeys: [], sessionPolicy: false }, steps: [launch, second], requests: [byAlice, (spec['requests'] as object[])[2] ?? then] })).toEqual(['s2 aws:SourceIdentity']);
+    const begins = (sourceIdentity: string | null): object => ({ start: ONE, startSession: { origin: { kind: 'assume-role' }, sessionName: LAUNCHED_SESSION_NAME, sourceIdentity, transitiveTagKeys: [], sessionPolicy: false }, steps: [second] });
+    expect([notices(begins('alice')), notices(begins('mallory')), notices(begins(null))]).toEqual([[], ['s2 aws:SourceIdentity'], ['s2 aws:SourceIdentity']]);
+    // A step whose id only looks like a part of another is a step.
+    const named = chain(BOB, [{ id: 's1', from: BOB, to: ONE, ...ALICE }, { id: 's1.x', from: ONE, to: TWO, session: sessionIn(ONE, 's1'), sourceIdentity: 'bob', ...says('sts:SourceIdentity', 'bob') }]);
+    expect(contradictedIdentities(PathSpec.parse(named))).toEqual([]);
   });
 });

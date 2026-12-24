@@ -22,8 +22,10 @@ It reads no result and no label.
 - The bound of a path is the union over its transitions, so a step never takes a
   class away.
 
-Today only the assumption of a role has a bound below every class: it leaves out
-the evidence about resources and their policies. The bound is by class, because
+The reading of an object has no bound below every class, because its registry
+entry names sources that are not modelled. The assumption of a role, a launch
+and the changes of IAM policies leave out what they do not read, such as the
+evidence about resources and their policies. The bound is by class, because
 evidence about a principal outside the path can still count, for example for a
 name that was given again.
 
@@ -31,7 +33,7 @@ The bound is tried against the product: leaving out a class outside it changes
 no outcome of the paths in the tests. This is a test over a few paths, not a
 proof.
 
-## What each principal needs
+## What a path needs, one by one
 
 A class can be observed for somebody else, and a normalizer lists only what it
 was shown. So `neededEvidence` asks for observations one by one, and what nobody
@@ -40,7 +42,10 @@ looked at in the scope is a gap `not-observed`, with its class and its subject.
 | of | needed |
 | --- | --- |
 | every principal of the path | its own observation, the listing of its inline policies and that of its attached ones, its permissions boundary |
-| a role that is assumed | its trust policy |
+| a role that is assumed, or that a launch gives to an instance | its trust policy |
+| a policy that a step attaches or sets as a boundary | the policy, with a document |
+| a bucket or a key: the target of a transition, the object of a step and the key that encrypts it | the resource with its account, its policy, and for that account what is needed of who is asked |
+| a request from a subnet | the network, below |
 | every attached policy and boundary policy | the policy, with a document |
 | the account of who asks and of who is asked | the account and its membership |
 | a member account | its organization, every unit up to the root, and for each level the attached policies and each policy: service control policies for who asks, resource control policies for who is asked |
@@ -48,11 +53,33 @@ looked at in the scope is a gap `not-observed`, with its class and its subject.
 
 An organization asks for nothing when the type of policy is off or the account
 is the management account. Where the evidence has two values, both are followed.
-A resource that is not a principal has no rule of its own: only its class
-counts. Every path with one ends `UNKNOWN` today.
+
+The candidate, the steps and the requests are read, whichever of them names
+something. That they are about the same path is not asked here. The resources
+of a launch need nothing: they are supplied, and no evidence holds them.
+
+The network of a request from a subnet is followed as the evidence names it:
+
+| of | needed |
+| --- | --- |
+| the subnet | its VPC, its route table or that it has none of its own, its zone and Outpost, and the account it is in |
+| the VPC | the three DNS settings, the prefix list of Amazon S3, the main route table when the subnet has no other, and complete lists of the endpoints and of what overrides the DNS |
+| the route table | its VPC and a complete list; the target and the state of the route that the request uses |
+| each endpoint that the VPC lists or that route names | its VPC, service and type; for an interface endpoint its private DNS |
+| the endpoint that the route leads to | its state, its DNS records and its policy |
+| the bucket | its region |
+
+An attribute that is not there, or whose value nobody could read, is a gap of
+the class `resource` with the name of the attribute after that of the resource.
+A list that is not said to be complete is a gap `network-list-incomplete`.
+Whether what is there gives a way is not asked: a NAT gateway, for example, ends
+`UNKNOWN` on complete evidence. A list that is complete and lacks something is
+not a gap either.
 
 The test takes one observation at a time out of a complete world: each one that
-a principal of the path has leaves a gap, and the complete world has none.
+the path has leaves a gap, and the complete world has none. For readings of an
+object the reverse is tried with the product: without everything whose lack
+leaves no gap, the outcome is the same.
 
 ## The profile
 

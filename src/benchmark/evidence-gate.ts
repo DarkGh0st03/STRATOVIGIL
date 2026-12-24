@@ -6,8 +6,8 @@
  * out. The decision reads no result: a scenario that ends UNKNOWN is
  * evaluable. It changes nothing about the evidence.
  */
-import { UNDETERMINED_KIND, type CandidatePath, type EvidenceGap, type EvidenceProfile, type GroupEvidence, type PolicySlot, type Snapshot } from '../domain/index.js';
-import { neededEvidence } from './needed-evidence.js';
+import { UNDETERMINED_KIND, type EvidenceGap, type EvidenceProfile, type GroupEvidence, type PolicySlot, type Snapshot } from '../domain/index.js';
+import { neededEvidence, type DeclaredPath } from './needed-evidence.js';
 
 export interface ObservedEvidence {
   /** The kinds with at least one observation in scope. */
@@ -47,11 +47,10 @@ const listedAttachment = (s: PolicySlot): boolean => ATTACHMENTS.includes(s.slot
 
 /**
  * What the evidence has and what it does not establish for these paths: what
- * the normalizers list, and what the principals of the paths need and nobody
- * looked at. Of what they list, only the unknown content of a listed
+ * the normalizers list, and what the paths need and nobody looked at. Of what they list, only the unknown content of a listed
  * attachment is left out.
  */
-export function observedEvidence(snapshot: Snapshot, groups: GroupEvidence | null, paths: readonly Pick<CandidatePath, 'transitions'>[]): ObservedEvidence {
+export function observedEvidence(snapshot: Snapshot, groups: GroupEvidence | null, paths: readonly DeclaredPath[]): ObservedEvidence {
   const names = namesIn(snapshot);
   const listed = new Set(snapshot.policySlots.filter(listedAttachment).map((s) => s.slotId));
   const gaps: EvidenceGap[] = [...neededEvidence(paths, snapshot, groups)];

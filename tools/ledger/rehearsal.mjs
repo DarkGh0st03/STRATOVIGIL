@@ -132,7 +132,7 @@ async function inventSet(directory, scratch, digest) {
     const snapshot = manifest.semantic.outputs.find((o) => o.role === 'snapshot')?.ref.sha256 ?? 'none';
     const stored = readdirSync(workspace, { recursive: true }).map(String).find((name) => path.basename(name).startsWith(snapshot));
     if (stored === undefined) throw new Error('no snapshot');
-    const { observed, gaps } = observedEvidence(read(path.join(workspace, stored)), null, [declared.candidate]);
+    const { observed, gaps } = observedEvidence(read(path.join(workspace, stored)), null, [declared]);
     const relevant = [...relevantEvidence(declared.candidate)].sort();
     const profile = {
       schema: 'stratovigil.evidence-profile/v0.1', scenarioId,

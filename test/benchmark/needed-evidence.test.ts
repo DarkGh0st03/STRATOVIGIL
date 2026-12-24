@@ -5,8 +5,8 @@
  * nothing is missing; without any one observation, something is.
  */
 import { describe, expect, it } from 'vitest';
-import { LIST_INCOMPLETE, NOT_OBSERVED, decideEvidence, neededEvidence, observedEvidence, relevantEvidence } from '../../src/benchmark/index.js';
-import { EVIDENCE_PROFILE_SCHEMA, EvidenceGap, EvidenceProfile, PathSpec, type CandidatePath, type GroupEvidence, type Snapshot } from '../../src/domain/index.js';
+import { LIST_INCOMPLETE, NOT_OBSERVED, decideEvidence, neededEvidence, observedEvidence, relevantEvidence, type DeclaredPath } from '../../src/benchmark/index.js';
+import { EVIDENCE_PROFILE_SCHEMA, EvidenceGap, EvidenceProfile, PathSpec, type GroupEvidence, type Snapshot } from '../../src/domain/index.js';
 import { snapshotOf } from '../evidence/helpers.js';
 import { CONFIG, STALE, review, type World as GroupsWorld } from '../evidence/group-world.js';
 import { MEMBER, MGMT, OU_ID, ROOT_ID, buildWorld, standardAttachments, standardOrg, standardOrgPolicies, type OrgSpec, type World } from '../validation/world.js';
@@ -18,7 +18,7 @@ const APP = `arn:aws:iam::${MEMBER}:role/app`;
 const OTHER = `arn:aws:iam::${MEMBER}:role/other`;
 const [ATTACHED, BOUNDARY, UNUSED] = ['attached', 'boundary', 'unused'].map((n) => `arn:aws:iam::${MEMBER}:policy/${n}`) as [string, string, string];
 const ANY = { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] };
-const PATH = PathSpec.parse(chain(BOB, [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: sessionIn(TARGET, 's1') }])).candidate;
+const PATH = PathSpec.parse(chain(BOB, [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: sessionIn(TARGET, 's1') }]));
 
 /** A user, two roles of the path and one beside it, in a unit of an organization. */
 const whole = (org: Partial<OrgSpec> = {}): World =>
@@ -38,7 +38,7 @@ const whole = (org: Partial<OrgSpec> = {}): World =>
 type Observation = World['observations'][number];
 const subjectOf = (o: Observation): string => JSON.stringify(o['subject']);
 const without = (w: World, drop: (subject: string) => boolean): Snapshot => snapshotOf(w.observations.filter((o) => !drop(subjectOf(o))), w.files, w.config);
-const seen = (s: Snapshot, groups: GroupEvidence | null = null, path: Pick<CandidatePath, 'transitions'> = PATH): string[] => neededEvidence([path], s, groups).map((g) => `${g.kind} ${g.code} ${g.subject}`);
+const seen = (s: Snapshot, groups: GroupEvidence | null = null, path: DeclaredPath = PATH): string[] => neededEvidence([path], s, groups).map((g) => `${g.kind} ${g.code} ${g.subject}`);
 const once = (l: readonly string[]): string[] => [...new Set(l)].sort();
 const absent = (kind: string, subject: string): string => `snapshot:${kind} ${NOT_OBSERVED} ${subject}`;
 /** Every class of the bound that a scenario without group evidence and without a session cannot have. */
@@ -46,7 +46,7 @@ const profile = (observed: readonly string[], deliberate: readonly EvidenceGap[]
   EvidenceProfile.parse({
     schema: EVIDENCE_PROFILE_SCHEMA,
     scenarioId: 'dummy',
-    acquisition: relevantEvidence(PATH).map((kind) => ({ kind, state: observed.includes(kind) ? 'observed' : 'not-observed' })),
+    acquisition: relevantEvidence(PATH.candidate).map((kind) => ({ kind, state: observed.includes(kind) ? 'observed' : 'not-observed' })),
     deliberate: deliberate.map((g) => ({ ...g, purpose: 'omission', reasonCode: 'on-purpose' })),
   });
 
@@ -57,13 +57,13 @@ describe('what the principals of a path need', () => {
     expect([seen(snapshot), evidence.gaps]).toEqual([[], []]);
     // An attachment is seen through its listing.
     for (const c of ['identity-managed-attachment', 'scp-attachment', 'rcp-attachment']) expect(evidence.observed).toContain(`snapshot:${c}`);
-    expect(decideEvidence(profile(evidence.observed), relevantEvidence(PATH), evidence)).toMatchObject({ evaluable: true, reasons: [] });
+    expect(decideEvidence(profile(evidence.observed), relevantEvidence(PATH.candidate), evidence)).toMatchObject({ evaluable: true, reasons: [] });
   });
 
   it('shows the lack of any single observation, under the profile that the whole evidence has', () => {
     const w = whole();
     const frozen = profile(observedEvidence(w.snapshot, null, [PATH]).observed);
-    const silent = w.observations.filter((o) => decideEvidence(frozen, relevantEvidence(PATH), observedEvidence(without(w, (s) => s === subjectOf(o)), null, [PATH])).evaluable).map(subjectOf);
+    const silent = w.observations.filter((o) => decideEvidence(frozen, relevantEvidence(PATH.candidate), observedEvidence(without(w, (s) => s === subjectOf(o)), null, [PATH])).evaluable).map(subjectOf);
     expect(silent.length).toBeGreaterThan(0);
     // Only what nobody of the path has: another role, and a policy that is attached to nobody.
     expect(silent.filter((s) => !s.includes(OTHER) && !s.includes(UNUSED))).toEqual([]);
@@ -95,7 +95,7 @@ describe('what the principals of a path need', () => {
     const gap: EvidenceGap = { kind: 'snapshot:trust-policy', code: NOT_OBSERVED, subject: APP };
     expect(evidence.gaps).toEqual([gap]);
     expect(EvidenceGap.safeParse(gap).success).toBe(true);
-    const decided = (p: EvidenceProfile): string[] => decideEvidence(p, relevantEvidence(PATH), evidence).reasons.map((r) => `${r.code} ${r.gap?.subject ?? ''}`);
+    const decided = (p: EvidenceProfile): string[] => decideEvidence(p, relevantEvidence(PATH.candidate), evidence).reasons.map((r) => `${r.code} ${r.gap?.subject ?? ''}`);
     expect(decided(profile(observed))).toEqual([`unexpected-gap ${APP}`]);
     expect(decided(profile(observed, [gap]))).toEqual([]);
     expect(decided(profile(observed, [{ ...gap, subject: TARGET }]))).toEqual([`unexpected-gap ${APP}`, `omission-not-applied ${TARGET}`]);
@@ -111,7 +111,7 @@ describe('what the principals of a path need', () => {
 
   it('asks for the trust policy of who is assumed, and not of who asks', () => {
     const w = whole();
-    const path = PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }])).candidate;
+    const path = PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }]));
     const s = without(w, (x) => x.includes('trust-policy') && x.includes(TARGET));
     expect(seen(s, null, path)).toEqual([]);
     expect(seen(s)).toEqual([absent('trust-policy', TARGET)]);
@@ -127,7 +127,7 @@ describe('what the principals of a path need', () => {
     expect(MGMT).not.toBe(MEMBER);
     expect(seen(without(whole({ management: MEMBER }), attachment))).toEqual([]);
     const alone = buildWorld({ accounts: [{ id: MEMBER, membership: 'not-member' }], principals: [{ arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }, { arn: APP, type: 'role', trust: doc(trusts()), boundary: null }] });
-    expect(seen(alone.snapshot, null, PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }])).candidate)).toEqual([]);
+    expect(seen(alone.snapshot, null, PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }])))).toEqual([]);
   });
 
   it('is as large as the largest of two values that contradict each other', () => {
@@ -207,7 +207,7 @@ describe('what a user of a path needs of its groups', () => {
   });
 
   it('is not asked of a role', () => {
-    const path = PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }])).candidate;
+    const path = PathSpec.parse(chain(TARGET, [{ id: 's1', from: TARGET, to: APP }]));
     expect(seen(snapshot, of(() => true), path)).toEqual([]);
   });
 });

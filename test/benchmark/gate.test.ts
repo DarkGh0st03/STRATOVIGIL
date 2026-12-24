@@ -69,7 +69,7 @@ async function honest(fixture: string, groups: Draft['groups'], paths: Draft['pa
     const bytes = ref === undefined ? null : await store.read(ref);
     if (bytes?.ok !== true) throw new Error('no snapshot');
     const evidence = groups === null ? null : GroupEvidence.parse((await readGroupInput(groups)).evidence);
-    const { observed, gaps } = observedEvidence(JSON.parse(new TextDecoder().decode(bytes.value)) as Parameters<typeof observedEvidence>[0], evidence, Object.values(paths).map((p) => PathSpec.parse(p).candidate));
+    const { observed, gaps } = observedEvidence(JSON.parse(new TextDecoder().decode(bytes.value)) as Parameters<typeof observedEvidence>[0], evidence, Object.values(paths).map((p) => PathSpec.parse(p)));
     const relevant = [...new Set(Object.values(paths).flatMap((p) => relevantEvidence(PathSpec.parse(p).candidate)))].sort();
     const deliberate: EvidenceProfile['deliberate'] = gaps.filter((g) => relevant.includes(g.kind) || g.kind === 'undetermined').map((g) => ({ ...g, purpose: 'omission', reasonCode: 'invented' }));
     return { acquisition: relevant.map((kind) => ({ kind, state: observed.includes(kind) ? ('observed' as const) : ('not-observed' as const) })), deliberate };

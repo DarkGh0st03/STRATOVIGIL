@@ -12,7 +12,7 @@
 import { EVIDENCE_KINDS, FR37_FAMILIES, STEP_FAMILY, type CandidatePath, type EvidenceClass } from '../domain/index.js';
 import { CATALOG, REGISTRY, type ApplicabilityRule, type RegistryEntry, type TransitionFamily } from '../transitions/index.js';
 
-export const RELEVANCE_VERSION = '0.2.0';
+export const RELEVANCE_VERSION = '0.3.0';
 
 const ORGANIZATION: readonly EvidenceClass[] = ['account-membership', 'organization', 'organizational-unit', 'org-policy', 'slot-listing'];
 /** What says whether a policy class applies and what it holds. A session policy comes with the request, and so does an endpoint policy; for an object it can also come from the evidence, and there every class is relevant already. */
