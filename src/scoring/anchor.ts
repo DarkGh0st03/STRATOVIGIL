@@ -131,9 +131,13 @@ class Objects {
     if (entry !== undefined && !entry.file) throw new Broken('ledger-file-malformed');
     return entry?.id ?? null;
   }
-  /** Every name at the top of a commit. */
-  names(commit: string): string[] {
-    return [...treeOf(this.read(commitOf(this.read(commit, 'commit')).tree, 'tree')).keys()];
+  /** Every name at the top of a commit and in its ledger directory, but the directory and its two files. */
+  others(commit: string, directory: string): string[] {
+    const root = treeOf(this.read(commitOf(this.read(commit, 'commit')).tree, 'tree'));
+    const ledger = root.get(directory);
+    const own: readonly string[] = Object.values(LEDGER_FILES);
+    const inside = ledger === undefined ? [] : [...treeOf(this.read(ledger.id, 'tree')).keys()].filter((name) => !own.includes(name));
+    return [...[...root.keys()].filter((name) => name !== directory), ...inside.map((name) => `${directory}/${name}`)];
   }
   /** Every commit of a history, down to those without a parent. One that is not in the proof is an error. */
   history(tip: string): string[] {
@@ -200,7 +204,7 @@ function check(proof: AnchorProof, digests: AnchoredDigests): string[] {
     [after.gateRecordDigest, digests.gateRecord, 'other-gate-record'],
   ];
   for (const [recorded, now, code] of same) if (recorded !== now) throw new Broken(code);
-  return [...new Set(history.flatMap((commit) => objects.names(commit)))].filter((name) => name !== ledger).sort();
+  return [...new Set(history.flatMap((commit) => objects.others(commit, ledger)))].sort();
 }
 
 export function verifyAnchor(proof: AnchorProof, digests: AnchoredDigests): AnchorResult {

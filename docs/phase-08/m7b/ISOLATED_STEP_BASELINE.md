@@ -37,7 +37,11 @@ none of it.
    be what the step passes, with no domain for them, and a user has no issue
    time of a token. Otherwise the step is `UNKNOWN`, as in the product: one step
    that contradicts itself is no composition. What a session has from an earlier
-   step, such as `aws:SourceIdentity`, is not compared.
+   step, such as `aws:SourceIdentity`, is not compared. A session hands its
+   source identity on, so a request made by a session may have
+   `sts:SourceIdentity` although its step names none: the request is asked as it
+   is written. Whether the value is the inherited one only the path can tell,
+   and so the product does and the baseline does not.
 2. A principal that is not one current identity of the initial snapshot leaves
    the step `UNKNOWN`. It is never `REJECTED` for that.
 3. A session does not exist before the step that opens it. The request is asked

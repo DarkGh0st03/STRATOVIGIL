@@ -31,7 +31,7 @@ afterAll(() => {
 });
 
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
-const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named')];
+const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED, UNSOURCED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named'), role('unsourced')];
 const MFA = 'aws:MultiFactorAuthPresent';
 const mfa: Pick<Assumption, 'context' | 'domains'> = {
   context: [{ key: MFA, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }],
@@ -50,13 +50,14 @@ beforeAll(async () => {
   at = await worldRun({
     principals: [
       { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
-      of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, SOURCED, NAMED] }), deny(undefined, { Resource: OTHER })) }),
+      of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, SOURCED, NAMED, UNSOURCED] }), deny(undefined, { Resource: OTHER })) }),
       of(APP, 'AROAAPPAPPAPPAPPAPP1', { ask: doc(allow(undefined, { Resource: [LAST, STRONG] })) }),
       of(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       of(LAST, 'AROALASTLASTLASTLAS1', {}),
       of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: LAST, Condition: { Bool: { [MFA]: 'true' } } })) }, { Bool: { [MFA]: 'true' } }),
       of(SOURCED, 'AROASOURCEDSOURCEDS1', {}, { StringEquals: { 'aws:SourceIdentity': 'someone' } }),
       of(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:RoleSessionName': 'other-name' } }),
+      of(UNSOURCED, 'AROAUNSOURCEDUNSOUR1', {}, { Null: { 'sts:SourceIdentity': 'true' } }),
     ],
   });
   const store = await FsArtifactStore.openReadOnly(at.workspace);
@@ -254,13 +255,15 @@ describe('a step that cannot be asked', () => {
       { ...passes, ...says('sts:SourceIdentity', 'someone') }, { ...passes, ...says('aws:TagKeys', ['cost', 'Team']) }, { ...passes, ...says('sts:TransitiveTagKeys', ['Team']) }, { ...passes, ...says('aws:RequestTag/team', 'x') },
       // What the session has from an earlier step, and what is no part of the call.
       says('aws:SourceIdentity', 'whoever'), says('aws:TokenIssueTime', '2026-11-30T00:00:00Z'), domain('aws:SourceIdentity'), domain('aws:PrincipalTag/team'), domain('aws:TokenIssueTime'),
+      // A session hands its source identity on, and this step does not name one.
+      says('sts:SourceIdentity', 'someone'), domain('sts:SourceIdentity'),
     ];
     for (const over of same) expect([over, asked(over)]).toEqual([over, 'asked']);
     const other: readonly Partial<Assumption>[] = [
-      says('sts:RoleSessionName', 'other-name'), says('STS:rolesessionname', null), says('sts:SourceIdentity', 'someone'), says('aws:TagKeys', ['Team']), says('aws:RequestTag/Team', 'x'),
+      says('sts:RoleSessionName', 'other-name'), says('STS:rolesessionname', null), says('aws:TagKeys', ['Team']), says('aws:RequestTag/Team', 'x'),
       { ...passes, ...says('sts:SourceIdentity', 'another') }, { ...passes, ...says('sts:SourceIdentity', null) }, { ...passes, ...says('aws:TagKeys', ['Team']) }, { ...passes, ...says('aws:TagKeys', ['Team', 'cost', 'more']) },
       { ...passes, ...says('sts:TransitiveTagKeys', ['Team', 'cost']) }, { ...passes, ...says('aws:RequestTag/Team', null) },
-      ...['sts:RoleSessionName', 'sts:SourceIdentity', 'aws:TagKeys', 'sts:TransitiveTagKeys', 'aws:RequestTag/Team'].map(domain),
+      ...['sts:RoleSessionName', 'aws:TagKeys', 'sts:TransitiveTagKeys', 'aws:RequestTag/Team'].map(domain), { ...passes, ...domain('sts:SourceIdentity') },
     ];
     for (const over of other) expect([over, asked(over)]).toEqual([over, 'request-mismatch']);
     for (const value of ['other-name', null]) {
@@ -268,6 +271,16 @@ describe('a step that cannot be asked', () => {
       const [b, p] = [await measured(spec), await product(spec)];
       expect([value, b.engineOutcome, b.outcome, codes(b, 2), p['outcome']]).toEqual([value, 'UNKNOWN', 'UNKNOWN', ['request-mismatch'], 'UNKNOWN']);
     }
+  });
+
+  it('has the source identity that its session hands on, as in the product', async () => {
+    const handed = says('sts:SourceIdentity', 'someone');
+    const [b, p] = await Promise.all([measured, product].map((f) => f(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone' }, second(UNSOURCED, handed)]))));
+    expect([(p as Json)['bound'], (p as Json)['outcome']]).toEqual([true, 'REJECTED']);
+    expect(b).toMatchObject({ engineOutcome: 'REJECTED', outcome: 'REJECTED', steps: [{ outcome: 'UNKNOWN' }, { outcome: 'REJECTED', reasons: [] }] });
+    // A user has no session that could hand one on.
+    const asked = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, ...handed }])), snapshot)[0]?.question;
+    expect(asked).toEqual({ ask: false, reason: { code: 'request-mismatch', stage: 'input' } });
   });
 
   it('is unknown when a user declares when its token was issued', () => {

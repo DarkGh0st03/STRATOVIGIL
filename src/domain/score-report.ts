@@ -70,7 +70,7 @@ export const ScoreReport = z
       build: BuildIdentity,
       metricsVersion: z.string().min(1).max(32),
       repetitions: z.number().int().min(BENCHMARK_RUN_LIMITS.minRepetitions).max(BENCHMARK_RUN_LIMITS.maxRepetitions),
-      anchor: z.union([z.strictObject({ ledger: AnchorProof.shape.ledger, preRunCommit: GitObjectId, postRunCommit: GitObjectId, remoteTip: GitObjectId, /** Every other name at the top of the ledger's history: other runs may be there. */ others: z.array(z.string().min(1).max(4096)).max(ANCHOR_LIMITS.maxObjects) }), z.null()]),
+      anchor: z.union([z.strictObject({ ledger: AnchorProof.shape.ledger, preRunCommit: GitObjectId, postRunCommit: GitObjectId, remoteTip: GitObjectId, /** Every other name at the top of the ledger's history or in its directory: other runs may be there. */ others: z.array(z.string().min(1).max(4096)).max(ANCHOR_LIMITS.maxObjects) }), z.null()]),
     }),
     summary: z.strictObject({
       ...Standing,

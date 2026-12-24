@@ -23,7 +23,7 @@ import { DeclaredKeyDomain, RequestSpec, projectedSession, type BaselineReason, 
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { classifyRequest, normalizeKey, type GroupSources } from '../validation/index.js';
 
-export const ISOLATED_STEP_BASELINE_VERSION = '0.2.0';
+export const ISOLATED_STEP_BASELINE_VERSION = '0.3.0';
 
 type PathStep = PathSpec['steps'][number];
 
@@ -69,10 +69,13 @@ const REQUEST_TAG = 'aws:requesttag/';
 /**
  * Whether a request says of its own step, or of the credentials of a user,
  * what is not so, or gives a domain where the step gives the value. What a
- * session has from an earlier step is not looked at.
+ * session has from an earlier step is not looked at. A session hands its
+ * source identity on, so when the step names none, the request of a session is
+ * right to have one: the step alone cannot say which.
  */
-function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unknown[], byUser: boolean): boolean {
-  const settled = [...(byUser ? ['aws:tokenissuetime'] : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key) : [])];
+function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unknown[], byUser: boolean, bySession: boolean): boolean {
+  const handedOn = (key: string): boolean => bySession && key === 'sts:sourceidentity' && step.kind === 'assume-role' && step.sourceIdentity === null;
+  const settled = [...(byUser ? ['aws:tokenissuetime'] : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
   const isTag = (key: string): boolean => step.kind === 'assume-role' && key.startsWith(REQUEST_TAG);
   // Malformed domains are refused where the request is classified.
   const open = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).map((d) => normalizeKey(d.key));
@@ -81,7 +84,7 @@ function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unkn
     const key = normalizeKey(d.key);
     const { value: v } = d;
     if (byUser && key === 'aws:tokenissuetime') return v.state === 'present';
-    if (step.kind !== 'assume-role') return false;
+    if (step.kind !== 'assume-role' || handedOn(key)) return false;
     if (isTag(key)) return step.sessionTags.some((t) => t.toLowerCase() === key.slice(REQUEST_TAG.length)) !== (v.state === 'present');
     const passed = PASSED.find(([name]) => name === key)?.[1](step);
     if (passed === undefined) return false;
@@ -103,7 +106,7 @@ function questionOf(transition: PathSpec['candidate']['transitions'][number] | u
   if (actorArn === null || spec.action !== action || spec.resourceArn !== resource || target !== resource) return no('request-mismatch');
   const actor = currentPrincipal(snapshot, actorArn);
   if (actor === null || currentPrincipal(snapshot, resource) === null) return no('absent-in-initial-snapshot');
-  if (saysOtherwise(step, spec, request.domains, actor.entityType === 'user')) return no('request-mismatch');
+  if (saysOtherwise(step, spec, request.domains, actor.entityType === 'user', spec.principalArn !== actorArn)) return no('request-mismatch');
   const ask = (asked: Snapshot): IsolatedQuestion => ({ ask: true, spec, domains: request.domains, snapshot: asked, sessionAdded: asked !== snapshot });
   if (spec.principalArn === actorArn) return ask(snapshot);
   const sessionName = sessionOf(actor, spec.principalArn);

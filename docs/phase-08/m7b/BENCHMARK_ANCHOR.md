@@ -47,7 +47,9 @@ It writes no ids of objects. Whoever reads the proof computes them.
 
 The first check that fails refuses the score with a code of its own, and there
 is no number. The report names everything else that ever was at the top of the
-ledger: an earlier run in another directory shows there. Nothing of it is read.
+repository or in the directory of the entry: an earlier run in another
+directory, or an entry kept there under another name, shows there. Nothing of
+it is read, and what is deeper in another directory is not listed.
 
 A proof has at most 1,024 objects of at most 256 KiB. Each commit needs
 two or three, so a ledger holds some hundred commits, and then another

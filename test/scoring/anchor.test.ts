@@ -167,6 +167,17 @@ describe('the order of the commits', () => {
     for (const commit of ledger.git('rev-list', `${pre}^`).split('\n')) for (const id of [commit, ledger.git('rev-parse', `${commit}^{tree}`)]) expect(code({ ...proof, objects: proof.objects.filter((o) => idOf(o) !== id) })).toBe('object-missing');
   });
 
+  it('names what else was ever beside the two entries, also when it is gone', () => {
+    const ledger = new Ledger(SCRATCH.fresh('beside'));
+    const at = PRE.slice(0, PRE.lastIndexOf('/'));
+    ledger.commit({ [`${at}/pre-run-1.json`]: '{}', [`${at}/old/pre-run.json`]: '{}' });
+    ledger.commit({ [`${at}/pre-run-1.json`]: null, [`${at}/old/pre-run.json`]: null });
+    const pre = ledger.commit({ [PRE]: PRE_TEXT });
+    const post = ledger.commit({ [POST]: text(postEntry(D, pre)) });
+    ledger.push();
+    expect(verifyAnchor(ledger.proof(pre, post), DIGESTS)).toMatchObject({ ok: true, others: ['README.md', `${at}/old`, `${at}/pre-run-1.json`] });
+  });
+
   it('is refused when an entry was changed or removed since', () => {
     const later = (name: string, files: Readonly<Record<string, string | null>>): string => {
       const { ledger, pre, post } = anchored(SCRATCH.fresh(name), D);
