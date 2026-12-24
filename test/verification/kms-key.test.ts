@@ -298,15 +298,28 @@ describe('a call that Amazon S3 makes for the caller', () => {
       expect((await borrowed({ own: both, spec: spec(assumed(part, 'hr'), assumed(ALL, ['Department'])) }, { own: both, spec: spec(...open), domains }))[1], JSON.stringify(domains)).toEqual([expect.stringContaining('another key about the same thing varies')]);
     }
     expect((await outcome({ own: doc(on('Allow', { StringEquals: { [part]: 'hr', [other]: 'x' } })), spec: spec(), domains: [domain(part, ['hr']), domain(other, ['x'])] })).outcome).toBe('VALIDATED');
+    await refused(ALL, { spec: spec(assumed(other, null)), domains: [domain(ALL, ['project'], { valued: 'multi' })] });
     const varies = async (own: object, ...d: RequestSpec['declaredContext']) => {
       const r = await outcome({ own, spec: spec(...d) });
-      return [r.outcome, r.dependsOn];
+      return [r.outcome, r.verification, r.dependsOn];
     };
     const one = doc(on('Allow', { StringEquals: { [part]: 'hr' } }));
-    expect(await varies(one, assumed(ALL, ['Department']), environment(part))).toEqual(['CONDITIONAL', part.toLowerCase()]);
-    expect(await varies(one, assumed(ALL, ['project']), environment(part))).toEqual(['UNKNOWN', null]);
-    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), assumed(part, 'hr'), environment(ALL))).toEqual(['UNKNOWN', null]);
-    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), environment(ALL))).toEqual(['CONDITIONAL', ALL.toLowerCase()]);
+    expect(await varies(one, assumed(ALL, ['Department']), environment(part))).toEqual(['CONDITIONAL', 'VERIFIED', part.toLowerCase()]);
+    expect(await varies(one, assumed(ALL, ['project']), environment(part))).toEqual(['UNKNOWN', 'VERIFIED', null]);
+    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), assumed(part, 'hr'), environment(ALL))).toEqual(['UNKNOWN', 'VERIFIED', null]);
+    expect(await varies(doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } })), environment(ALL))).toEqual(['CONDITIONAL', 'VERIFIED', ALL.toLowerCase()]);
+    // The claim that depends on a key which the request fixes is not accepted.
+    const any = doc(on('Allow', { 'ForAnyValue:StringEquals': { [ALL]: 'x' } }));
+    const last = doc(on('Allow', { StringEquals: { 'aws:CalledViaLast': 's3.amazonaws.com' } }));
+    for (const [own, varying, from, to] of [
+      [any, environment(ALL), {}, spec(assumed(part, 'hr'))],
+      [one, environment(part), {}, spec(assumed(ALL, ['project']))],
+      [last, environment('aws:CalledViaLast'), {}, by()],
+    ] as const) {
+      const given = (s: NonNullable<Case['spec']>): Setting => ({ own, spec: { ...s, declaredContext: [...(s.declaredContext ?? []), varying] } });
+      expect((await outcome(given(from))).outcome).toBe('CONDITIONAL');
+      expect((await borrowed(given(from), given(to)))[0], varying.key).toBe('UNKNOWN');
+    }
   });
 
   it('has the encryption context that the request declares', async () => {

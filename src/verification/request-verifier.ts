@@ -360,6 +360,16 @@ function subjectOf(key: string, spec: RequestSpec): string {
 /** What AWS says every such request has; of the others, only that some services give them. The endpoint itself is declared. */
 const ALWAYS_THROUGH = /^aws:(?:sourcevpc|vpcsourceip)$/u;
 
+/** The ARN of the boundary that the changed role or user has before the call, null for none; undefined when open, or when the call sets another one. */
+function boundaryNow(a: Actors, spec: RequestSpec, ev: EvidenceView): string | null | undefined {
+  if (a.target === null || spec.action.endsWith('PermissionsBoundary') && spec.action.startsWith('iam:Put')) return undefined;
+  const slots = ev.slots(a.target.identityId, 'permissions-boundary');
+  const [slot] = slots;
+  if (slots.length !== 1 || slot === undefined) return undefined;
+  if (ev.slotStatus(slot) === 'known-absent') return null;
+  return ev.slotStatus(slot) === 'present' && slot.content.state === 'attached-policy' && slot.content.target.by === 'policy-arn' ? slot.content.target.policyArn : undefined;
+}
+
 /** The one name of the encryption context that a key is about, or null for the list of all names. */
 const contextName = (key: string): string | null => (key.startsWith('kms:encryptioncontext:') ? key.slice('kms:encryptioncontext:'.length) : null);
 
@@ -415,6 +425,10 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
   const same = otherName(key, spec);
   if (same !== undefined) return same === null ? none : !none && values.every((v) => v === same);
   if (key === 'aws:sourceip') return spec.network.state === 'by-amazon-s3' || !none;
+  if (key === 'iam:permissionsboundary' && a.act.changes) {
+    const now = boundaryNow(a, spec, ev);
+    return now === undefined || (now === null ? none : !none && values.every((v) => v === now));
+  }
   if (key === 'aws:tokenissuetime') return a.user || !none;
   if (key === 'aws:userid') {
     // The unique id of a user is known here: without it neither are its groups, and nothing gets this far.
@@ -443,6 +457,7 @@ function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, sp
     return (spec.network.state === 'by-amazon-s3' && contextName(key) === 'aws:s3:arn') || list?.every((v) => foldKey(v) !== contextName(key)) === true;
   }
   if (sameVpc(key, [], spec) !== null || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  if (key === 'iam:permissionsboundary' && a.act.changes && boundaryNow(a, spec, ev) !== undefined) return true;
   const launched = launchedOf(spec);
   if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
   if (launched?.owned === false && key === 'aws:resourceorgpaths') return false;

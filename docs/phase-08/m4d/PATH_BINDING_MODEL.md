@@ -121,8 +121,8 @@ path is not bound anyway.
 
 - One path at a time. A candidate with branches or open parameters is not
   bound.
-- Services, resources and data other than IAM principals are outside: the goal
-  is an action of the last step on a user or a role.
+- The goal is an action of the last step on a user, a role or an object of
+  Amazon S3. Other services, resources and data are outside.
 - A request may justify a fixed value as one the caller chooses. The outcome is
   about that value, and the choice stays among what the classification lists as
   not discharged.

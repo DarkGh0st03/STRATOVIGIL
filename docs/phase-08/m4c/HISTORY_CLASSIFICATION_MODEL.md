@@ -63,6 +63,20 @@ factor for a change of policies. A role assumption can pass a code of its own.
 If the request does not agree, the position is unknown and names the
 difference. So does a declared value of a tag against the tags of the step, and
 a domain or an environmental variable for a key that the history already fixes.
+The request of a step that attaches, detaches or sets a policy as a boundary
+can declare `iam:PolicyARN` or `iam:PermissionsBoundary` only as that policy.
+
+Requests of different steps are compared in what cannot differ between them:
+
+- `aws:TokenIssueTime` and `aws:MultiFactorAuthPresent` in the same session:
+  its credentials were issued once. Where two requests declare one of them, the
+  value or the domain is the same.
+- The times, in the order described below. Two steps with the same domain of
+  several times are refused.
+
+Nothing else is compared between steps. A tag of the caller
+(`aws:PrincipalTag/`) that is declared with two values is accepted: somebody
+may have changed it, and the history does not say so.
 
 The credentials of a history are those of that user, come from an
 `sts:AssumeRole`, or are those of the instance it begins on. No other request
@@ -165,8 +179,9 @@ The step is allowed when all its positions are, and denied when one is.
   identifier is the one of a part.
 - The requests of one step are about one call. They have the same caller,
   target, network and session policy. A key that both declare has the same value
-  or domain in both; the keys of the resource (`aws:ResourceTag/` and similar)
-  are the exception. Otherwise the part is unknown (`request-mismatch`).
+  or domain in both, also a key of the role, such as `aws:ResourceTag/`, which
+  `iam:ResourceTag/` names too. Otherwise the part is unknown
+  (`request-mismatch`).
 - An Allow needs a statement in a policy of the caller **and** one in the trust
   policy, because AWS says that the call fails when either is missing. When only
   one of them allows it the part is unknown (`permission-in-one-policy`), also
@@ -195,7 +210,8 @@ every resource:
   leaves the history unknown and one too many is refused.
 - The requests are about one call: the same caller, network and session policy,
   and the same value for a key that two of them declare. The keys of one
-  resource are the exception: its id, name, owner and tags.
+  resource are the exception: its id, name, owner and tags. The id of an
+  availability zone is not one of them.
 - `iam:PassedToService` can be declared only as `ec2.amazonaws.com`, and
   `ec2:InstanceProfile` only as the profile of the step. The step has no launch
   template and no tags, so `ec2:LaunchTemplate`, `aws:RequestTag/` and
@@ -278,6 +294,11 @@ views and the content digest of the adapter.
 
 ## Limits
 
+- What two keys of a launch say of one thing is not compared:
+  `aws:RequestedRegion` for `iam:PassRole` with the region of the instance,
+  because AWS does not say which value it has; `ec2:Subnet` of the network
+  interface with the subnet of the step; and `aws:Ec2InstanceSourceVpc`, in a
+  request of the instance, with the VPC declared for that subnet.
 - A history that begins with a user needs complete
   [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user. Without it
   its first position is unknown unless it is denied, and so the history is neither

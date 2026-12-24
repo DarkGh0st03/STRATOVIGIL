@@ -49,6 +49,15 @@ leaves the outcome open where it decides. No other key of the service is taken
 as absent. In a declared path the policy ARN of the request has to be the one
 the step names ([PATH_BINDING_MODEL.md](PATH_BINDING_MODEL.md)).
 
+What is known already bounds two of them. A declaration that says otherwise
+leaves the outcome `UNKNOWN`, and neither key can be said to vary then:
+
+- `iam:PermissionsBoundary` is the boundary that the evidence has for the role
+  or the user, or absent when it has none. For the two calls that set a boundary
+  it is the new one, which the request declares.
+- `iam:ResourceTag/<key>` and `aws:ResourceTag/<key>` are one tag. Where the
+  request declares one, the other cannot say another thing.
+
 ## What stays UNKNOWN
 
 | Reason | Code |

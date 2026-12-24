@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
 import { classifySuppliedRequest } from '../../src/application/request-classification.js';
 import { exposeClassification, type SuppliedRequestInput } from '../../src/application/request-exposure.js';
+import type { DeclaredKeyDomain, RequestSpec } from '../../src/domain/index.js';
 import { OPERATION_CATALOG } from '../../src/transitions/index.js';
 import { MEMBER, MEMBER2, type PrincipalSpec } from '../validation/world.js';
 import { BOB_ID, suppliedByUser } from './group-request-world.js';
@@ -115,6 +116,64 @@ describe('what stays open', () => {
     expect((await outcome({ action, inline, more: { spec: { declaredContext: [assumed(key, `${LIMIT}-not`)] } } })).outcome).toBe('REJECTED');
     const tls = { some: doc(on('Allow', PUT, ROLE, { Bool: { 'aws:SecureTransport': 'true' } })) };
     expect(await outcome({ inline: tls, more: { spec: { declaredContext: [environment('aws:SecureTransport')] } } })).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:securetransport' });
+  });
+
+  it('a boundary or a tag of the target that the evidence or the request contradicts', async () => {
+    const other = `${LIMIT}-not`;
+    const boundary = 'iam:PermissionsBoundary';
+    const allows = (Condition: object, action = PUT) => ({ some: doc(on('Allow', action, ROLE, Condition)) });
+    const either: DeclaredKeyDomain = { key: boundary, valued: 'single', values: [LIMIT], absent: true, empty: false, assumptionId: 'one-of-these' };
+    const limited: Setting = { inline: allows({ ArnEquals: { [boundary]: LIMIT } }), boundary: doc(on('Allow', '*')), role: { boundary: LIMIT } };
+    const said = (s: Setting, ...declaredContext: RequestSpec['declaredContext']): Setting => ({ ...s, more: { spec: { declaredContext } } });
+    /** Neither the engine nor the verifier takes the word of the request. */
+    const refused = async (s: Setting, from: Setting, code: string): Promise<void> => {
+      const input = supplied(setting(s), evaluator);
+      const r = await classified(input);
+      expect([r.outcome, r.verification, r.reasons], JSON.stringify(s.more)).toEqual(['UNKNOWN', 'VERIFIED', expect.arrayContaining([code])]);
+      const { claim } = await outcome(from);
+      const e = await exposeClassification({ ...claim, binding: r.claim.binding }, input);
+      expect(e.ok ? [e.value.outcome, JSON.stringify(e.value.verification.checks)] : [], JSON.stringify(s.more)).toEqual(['UNKNOWN', expect.stringMatching(/contradicts the request/u)]);
+    };
+    /** The verifier does not take a claim that depends on a key which the request or the evidence fixes. */
+    const fixed = async (s: Setting, from: Setting): Promise<void> => {
+      const input = supplied(setting(s), evaluator);
+      const own = await classified(input);
+      expect([own.outcome, own.verification]).toEqual(['UNKNOWN', 'VERIFIED']);
+      const { claim, outcome: free } = await outcome(from);
+      expect(free).toBe('CONDITIONAL');
+      const e = await exposeClassification({ ...claim, binding: own.claim.binding }, input);
+      expect(e.ok && e.value.outcome).toBe('UNKNOWN');
+    };
+    const wrong = 'context-inconsistent-with-evidence';
+    expect((await outcome(said(limited, assumed(boundary, LIMIT)))).outcome).toBe('VALIDATED');
+    for (const value of [other, null]) await refused(said(limited, assumed(boundary, value)), said(limited, assumed(boundary, LIMIT)), wrong);
+    await refused({ ...limited, more: { domains: [either] } }, said(limited, assumed(boundary, LIMIT)), 'domain-against-evidence');
+    const named: Setting = { ...limited, inline: allows({ StringEquals: { [boundary]: LIMIT } }) };
+    await fixed(said(named, environment(boundary)), said({ ...named, role: { boundary: undefined } as unknown as Partial<PrincipalSpec> }, environment(boundary)));
+    const free: Setting = { inline: allows({ Null: { [boundary]: 'true' } }) };
+    expect((await outcome(said(free, assumed(boundary, null)))).outcome).toBe('VALIDATED');
+    await refused(said(free, assumed(boundary, LIMIT)), said(free, assumed(boundary, null)), wrong);
+    // A boundary that is not known decides nothing, and the one that a call sets is not the one that is there.
+    expect((await outcome(said({ ...limited, role: { boundary: undefined } as unknown as Partial<PrincipalSpec> }, assumed(boundary, LIMIT)))).outcome).toBe('VALIDATED');
+    const PUTS = 'iam:PutRolePermissionsBoundary';
+    expect((await outcome(said({ ...limited, action: PUTS, inline: allows({ ArnEquals: { [boundary]: other } }, PUTS) }, assumed(boundary, other)))).outcome).toBe('VALIDATED');
+
+    const [one, two] = ['aws:ResourceTag/team', 'iam:ResourceTag/team'];
+    for (const [a, b] of [[one, two], [two, one]] as const) {
+      const red: Setting = { inline: allows({ StringEquals: { [a]: 'red' } }) };
+      expect((await outcome(said(red, assumed(a, 'red'), assumed(b, 'red')))).outcome).toBe('VALIDATED');
+      for (const value of ['blue', null]) await refused(said(red, assumed(a, 'red'), assumed(b, value)), said(red, assumed(a, 'red'), assumed(b, 'red')), wrong);
+      const both: Setting = { inline: allows({ StringEquals: { [a]: 'red', [b]: 'red' } }) };
+      await refused({ ...both, more: { spec: { declaredContext: [assumed(a, 'red')] }, domains: [{ ...either, key: b, values: ['blue'], absent: false }] } }, said(both, assumed(a, 'red'), assumed(b, 'red')), 'domain-against-evidence');
+      for (const over of [{ values: ['red'], absent: true }, { values: ['red', 'blue'], absent: false }]) await refused({ ...both, more: { spec: { declaredContext: [assumed(a, 'red')] }, domains: [{ ...either, key: b, ...over }] } }, said(both, assumed(a, 'red'), assumed(b, 'red')), 'domain-against-evidence');
+      const without: Setting = { inline: allows({ Null: { [a]: 'true' }, StringEqualsIfExists: { [b]: 'red' } }) };
+      await refused({ ...without, more: { spec: { declaredContext: [assumed(a, null)] }, domains: [{ ...either, key: b, values: ['red'], absent: false }] } }, said(without, assumed(a, null), assumed(b, null)), 'domain-against-evidence');
+      await fixed(said(red, environment(a), assumed(b, 'red')), said(red, environment(a)));
+      // One that varies says nothing certain of the other.
+      expect((await outcome(said(red, assumed(a, 'red'), { ...assumed(b, 'blue'), justification: environment(b).justification }))).outcome).toBe('VALIDATED');
+    }
+    // A tag whose name has a slash is another one.
+    expect((await outcome(said({ inline: allows({ StringEquals: { [one]: 'red' } }) }, assumed(one, 'red'), assumed(`${two}/x`, 'blue')))).outcome).toBe('VALIDATED');
   });
 
   it('a target of another account, that is not there or that a service owns', async () => {

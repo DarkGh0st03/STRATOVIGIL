@@ -166,6 +166,10 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
       const entry = operationEntry(done.operation);
       if (!step.success || !claim.success || entry === null || step.data.stepId !== done.stepId || claim.data.operation !== done.operation) return null;
       keys.push(slotKeyOf(entry, claim.data.parameters));
+      // The call says which policy it attaches, detaches or sets as a boundary.
+      const { PolicyArn, PermissionsBoundary } = claim.data.parameters;
+      if (PolicyArn !== undefined) fixes.set('iam:policyarn', PolicyArn);
+      if (PermissionsBoundary !== undefined) fixes.set('iam:permissionsboundary', PermissionsBoundary);
       places.push({ ...common, kind: 'operation', action: done.operation, target: { identity: claim.data.target.identityId }, tags: null, apart: new Set(), of: null });
     } else if (done.kind === 'read-object') {
       const step = ReadObjectStep.safeParse(h.steps[i]).data;
@@ -206,13 +210,17 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
 }
 
 /** Keys whose value is about the resource of one request: another request of the call can have another. */
-const ONE_RESOURCE = /^(?:aws:resource.*|ec2:resourcetag\/.*|ec2:owner|ec2:.*(?:id|name))$/u;
+const ONE_RESOURCE = /^(?:aws:resource.*|ec2:resourcetag\/.*|ec2:owner|ec2:(?!availabilityzoneid$).*(?:id|name))$/u;
 
 /** Keys about how a request came: one that a service makes has others than the request that it serves. */
 const HOW_IT_CAME: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths', 'aws:securetransport', 'aws:useragent', 'aws:referer', 'aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast']);
 
-/** One name for the two keys that hold the time of a request. */
-const timeless = (key: string): string => (foldKey(key) === 'aws:epochtime' ? 'aws:currenttime' : foldKey(key));
+/** One name for the two keys that hold the time of a request, and for the two that hold a tag of a role. */
+const timeless = (named: string): string => {
+  const key = foldKey(named);
+  if (key === 'aws:epochtime') return 'aws:currenttime';
+  return key.startsWith('iam:resourcetag/') ? key.replace('iam:', 'aws:') : key;
+};
 
 type Domains = readonly (DeclaredKeyDomain | undefined)[];
 
@@ -230,12 +238,33 @@ function madeByCaller(spec: RequestSpec, domains: Domains): boolean {
   return spec.declaredContext.filter((d) => byService(d.key)).every((d) => d.justification.kind !== 'environment' && (d.value.state === 'known-absent' || d.value.value === 'false'));
 }
 
+/** What a request says of a key under any of its names, as one text. */
+function saidOf(context: RequestSpec['declaredContext'], domains: Domains, key: string): string {
+  const all = [...context.filter((d) => timeless(d.key) === key).map((d) => [d.value, d.justification]), ...domains.filter((d) => d !== undefined && timeless(d.key) === key).map((d) => ({ ...d, key }))];
+  return [...new Set(all.map((x) => {
+    const d = canonicalDigest(x);
+    return d.ok ? d.value : '';
+  }))].sort().join(' ');
+}
+
+/** Whether two requests can be of one session: with the same issue time and second factor. */
+function inOneSession(mine: PositionRequest, its: PositionRequest): boolean {
+  const [now, then] = [mine, its].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
+  if (now?.spec === undefined || then?.spec === undefined) return true;
+  const [a, b] = [now.spec.declaredContext, then.spec.declaredContext];
+  return ['aws:tokenissuetime', 'aws:multifactorauthpresent'].every((key) => {
+    const [x, y] = [saidOf(a, now.domains, key), saidOf(b, then.domains, key)];
+    return x === '' || y === '' || x === y;
+  });
+}
+
 /**
  * Whether two requests of one call say the same of the caller, the network
  * and the call. What each says of its resource is its own, and so is the
- * network when a service makes one of them (`served`).
+ * network when a service makes one of them (`served`). Requests about the
+ * same role (`oneRole`) say the same of it too.
  */
-function oneCall(a: PositionRequest, b: PositionRequest, served: boolean): boolean {
+function oneCall(a: PositionRequest, b: PositionRequest, served: boolean, oneRole: boolean): boolean {
   const [mine, its] = [a, b].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
   if (mine?.spec === undefined || its?.spec === undefined) return true;
   const text = (v: unknown): string | null => {
@@ -246,8 +275,8 @@ function oneCall(a: PositionRequest, b: PositionRequest, served: boolean): boole
   // A service that acts for the caller keeps the address of a request to a public endpoint, and is the first to do so.
   const sameAddress = its.spec.network.state === 'not-via-vpc-endpoint';
   if (served && ((sameAddress && !hasAddress(mine.spec, mine.domains)) || !madeByCaller(its.spec, its.domains))) return false;
-  const about = (r: typeof mine, key: string): string | null => text([(r.spec?.declaredContext ?? []).filter((d) => timeless(d.key) === key).map((d) => [d.value, d.justification]), r.domains.filter((d) => d !== undefined && timeless(d.key) === key).map((d) => ({ ...d, key }))]);
-  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => timeless(d.key)).filter((k) => ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k) && !(served && HOW_IT_CAME.has(k) && !(k === 'aws:sourceip' && sameAddress))));
+  const about = (r: typeof mine, key: string): string | null => saidOf(r.spec?.declaredContext ?? [], r.domains, key);
+  const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => timeless(d.key)).filter((k) => (oneRole ? ['aws', 'sts', 'iam'].includes(k.split(':')[0] ?? '') : ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k)) && !(served && HOW_IT_CAME.has(k) && !(k === 'aws:sourceip' && sameAddress))));
   const other = keysOf(its);
   return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key));
 }
@@ -488,7 +517,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       const { stepId, documented, trusted } = place.of;
       const [mine] = own;
       const sameCall = walked.places.slice(0, i).filter((p) => p.stepId === stepId || p.of?.stepId === stepId).flatMap((p) => requests.data.filter((r) => r.stepId === p.stepId));
-      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r, place.encrypts !== undefined))) {
+      if (mine !== undefined && !sameCall.every((r) => oneCall(mine, r, place.encrypts !== undefined, trusted))) {
         at('FAILED', 'UNKNOWN', 'the requests of the step are not about one call');
         continue;
       }
@@ -500,6 +529,12 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
         at('FAILED', 'UNKNOWN', 'the permission is not in a policy of the caller and in the trust policy');
         continue;
       }
+    }
+    const [asked] = own;
+    const ofSession = place.caller.session === null ? [] : walked.places.slice(0, i).filter((p) => p.caller.session === place.caller.session).flatMap((p) => requests.data.filter((r) => r.stepId === p.stepId));
+    if (asked !== undefined && !ofSession.every((r) => inOneSession(asked, r))) {
+      at('FAILED', 'UNKNOWN', 'two requests of one session do not describe its credentials in the same way');
+      continue;
     }
     if (place.kind === 'launch-instance' && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {
       // Permitted or not, the role gives an instance nothing when the service cannot assume it.

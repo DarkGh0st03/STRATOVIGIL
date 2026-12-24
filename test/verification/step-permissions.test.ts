@@ -14,7 +14,7 @@ import { classifyHistory, classifyRequest, fragmentProfile, fragmentProfileDiges
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import { MEMBER } from '../validation/world.js';
 import { historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
-import { CALLER, allow, asSession, assumed, deny, doc, supplied, type Case } from './request-world.js';
+import { CALLER, allow, asSession, assumed, deny, doc, supplied, type Case, inOrganization } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 const DIST_WORKER = new URL('../../dist/adapters/iam-evaluator/worker.js', import.meta.url);
@@ -80,6 +80,9 @@ describe('a role assumption that passes a source identity', () => {
   it('says why the last two are unknown, and a claim that forgets it fails', async () => {
     const one = await classify({ ...NAMED, inline: { ask: doc(may('sts:AssumeRole')) }, trust: doc(trusting(BOTH, undefined, { AWS: CALLER })) });
     expect(reasons(one.claim, IDENTITY)).toEqual(['permission-in-one-policy']);
+    // What the organization allows is not a policy of the caller.
+    const member = await classify({ ...NAMED, world: inOrganization(), inline: { ask: doc(may('sts:AssumeRole')) }, trust: doc(trusting(BOTH, undefined, { AWS: CALLER })) });
+    expect(reasons(member.claim, IDENTITY)).toEqual(['permission-in-one-policy']);
     const none = await classify({ ...NAMED, requests: {} });
     expect(reasons(none.claim, IDENTITY)).toEqual(['no-request']);
     // The Allow of the request, as the classifier of one request gives it.
@@ -182,10 +185,16 @@ describe('the two requests of one step', () => {
     ['no service that calls', said('aws:ViaAWSService', 'false', 'false'), true],
     ['a service that calls', said('aws:ViaAWSService', 'true', 'true'), false],
     ['the same service before', said('aws:CalledViaFirst', 'athena.amazonaws.com', 'athena.amazonaws.com'), false],
-    ['keys of the role, each on its own', said('aws:ResourceTag/team', 'red', 'blue'), true],
+    ['one tag of the role', said('aws:ResourceTag/team', 'red', 'red'), true],
+    ['two values of a tag of the role', said('aws:ResourceTag/team', 'red', 'blue'), false],
+    ['a tag of the role and none', said('aws:ResourceTag/team', 'red', null), false],
+    ['two values of a tag under its two names', { ...NAMED, requests: { s2: { declaredContext: [assumed('aws:ResourceTag/team', 'red')] }, [IDENTITY]: { declaredContext: [assumed('iam:ResourceTag/team', 'blue')] } } }, false],
+    ['one value of a tag under its two names', { ...NAMED, requests: { s2: { declaredContext: [assumed('aws:ResourceTag/team', 'red')] }, [IDENTITY]: { declaredContext: [assumed('iam:ResourceTag/team', 'red')] } } }, true],
     ['one key said once', { ...NAMED, requests: { s2: { declaredContext: [assumed('aws:SourceIp', '203.0.113.1')] }, [IDENTITY]: {} } }, true],
     ['the same domain', { ...NAMED, domains: { s2: [domain({})], [IDENTITY]: [domain({ key: 'AWS:sourceip' })] } }, true],
     ['a wider domain', { ...NAMED, domains: { s2: [domain({})], [IDENTITY]: [domain({ values: ['203.0.113.1', '203.0.113.2'] })] } }, false],
+    ['the same times', { ...NAMED, domains: { s2: [domain({ key: 'aws:CurrentTime', values: ['2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'] })], [IDENTITY]: [domain({ key: 'aws:CurrentTime', values: ['2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'] })] } }, true],
+    ['two times', said('aws:CurrentTime', '2026-12-02T00:00:00Z', '2026-12-01T00:00:00Z'), false],
     ['a value and a domain', { ...NAMED, requests: { s2: { declaredContext: [assumed('aws:SourceIp', '203.0.113.1')] }, [IDENTITY]: {} }, domains: { [IDENTITY]: [domain({})] } }, false],
     ['another network', { ...NAMED, requests: { [IDENTITY]: { network: { state: 'not-via-vpc-endpoint', assumptionId: 'other' } } } }, false],
     ['another session policy', { ...NAMED, requests: { [IDENTITY]: { sessionPolicy: { state: 'none', assumptionId: 'other' } } } }, false],

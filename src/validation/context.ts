@@ -296,6 +296,10 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
   const direct = spec.network.state === 'not-via-vpc-endpoint';
   const through = spec.network.state === 'via-vpc-endpoint';
   const entry = resolution.registryEntry;
+  if (key === 'iam:permissionsboundary' && entry?.changesTarget === true && !/^iam:put(?:role|user)permissionsboundary$/iu.test(spec.action) && resolution.targetBoundary !== undefined) {
+    const { targetBoundary } = resolution;
+    return { absent: targetBoundary === null, fits: (v) => v === targetBoundary, rule: 'the boundary is the one that the evidence has for the role or the user' };
+  }
   const launched = entry?.launched === undefined ? null : launchedResource(spec.resourceArn);
   if (launched !== null) {
     if (key === 'ec2:region') return { absent: true, fits: (v) => v === launched.region, rule: 'the region is that of the resource' };

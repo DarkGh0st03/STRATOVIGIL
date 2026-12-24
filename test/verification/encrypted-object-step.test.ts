@@ -137,6 +137,7 @@ describe('the permission on the key', () => {
       c([at('aws:SourceIp', null)], [same]),
       c([at('aws:SourceIp', null)], []),
       c([varies], [varies]),
+      ...[{ ...same, justification: varies.justification }].map((d) => c([d], [d])),
       { ...c([], [same]), domains: { [PART]: [range] } },
       { ...c([], []), domains: { [PART]: [{ ...range, absent: true }] } },
     ]) {
@@ -148,6 +149,7 @@ describe('the permission on the key', () => {
     // After a request through an endpoint nothing is known of it.
     const endpoint = { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId: 'vpce-0a1b', policy: JSON.stringify(doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' })) } as const;
     expect(await outcome({ ...c([same], []), requests: { [PART]: { declaredContext: [same] }, r1: { network: endpoint } } })).toEqual(VALIDATED);
+    expect(await outcome({ ...base, requests: { [PART]: { declaredContext: [at('aws:SourceIp', null)] }, r1: { network: endpoint } } })).toEqual(VALIDATED);
   });
 
   it('follows a request that the caller makes, and at one time', async () => {

@@ -36,10 +36,10 @@ session name is `i-00000000000000000`, because the id of the instance is not
 known.
 
 What the requests declare of their context is compared with the evidence and
-with the step. Between steps only the times are compared: that of a request, and
-that of the issue of the credentials of a session
-([HISTORY_CLASSIFICATION_MODEL.md](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
-A tag of the caller declared with one value at one step and with another at the
+with the step. Between steps only the times, that of a request and that of the
+issue of the credentials of a session, and the second factor of one session are
+[compared](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position):
+a tag of the caller declared with one value at one step and with another at the
 next is accepted. Each declaration is listed as an assumption of its own step.
 
 A principal is named by ARN and has to be one current identity of the

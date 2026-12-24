@@ -202,7 +202,7 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
   if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
   if (step.kind === 'read-object') return part === null ? null : unlikeDecrypt(spec, domains, step);
-  if (step.kind === 'operation') return null;
+  if (step.kind === 'operation') return unlikeChange(spec, domains, claimOf(step)?.parameters ?? {});
   if (step.kind === 'launch-instance') return unlikeLaunch(spec, step);
   const passed = declared(spec, 'sts:sourceidentity');
   // A session hands its source identity on, whether or not the step names it again.
@@ -236,6 +236,34 @@ function unlikeLaunch(spec: RequestSpec, step: LaunchInstanceStep): string | nul
   }
   const tag = spec.declaredContext.find((d) => (normalizeKey(d.key) === 'aws:tagkeys' || normalizeKey(d.key).startsWith('aws:requesttag/')) && d.value.state === 'present' && d.value.value.length > 0);
   return tag === undefined ? null : `${tag.key} is declared, and the launch gives no tags`;
+}
+
+/** Why a request does not name the policy that the step attaches, detaches or sets as a boundary, or null. */
+function unlikeChange(spec: RequestSpec, domains: PositionRequest['domains'], parameters: Readonly<Record<string, string>>): string | null {
+  for (const [key, value] of [['iam:policyarn', parameters['PolicyArn']], ['iam:permissionsboundary', parameters['PermissionsBoundary']]] as const) {
+    if (value === undefined) continue;
+    const given = spec.declaredContext.filter((d) => normalizeKey(d.key) === key);
+    if (given.some((d) => d.justification.kind === 'environment' || d.value.state !== 'present' || d.value.value !== value) || domains.some((d) => normalizeKey(DeclaredKeyDomain.safeParse(d).data?.key ?? '') === key)) return `${key} is not the policy of the step`;
+  }
+  return null;
+}
+
+/** What requests say of the session that makes them, from one step to the next. */
+class SaidBefore {
+  private readonly ofSession = new Map<string, string>();
+
+  /** Why a request cannot be of the session of those before it, or null. */
+  apart(caller: HistoryPrincipalRecord, spec: RequestSpec, domains: PositionRequest['domains']): string | null {
+    const shared = sharedDeclarations(spec, domains);
+    // The credentials of one session were issued once, and what is said of a second factor is the same.
+    for (const key of caller.session === null ? [] : ['aws:tokenissuetime', 'aws:multifactorauthpresent']) {
+      const [name, now] = [`${caller.session ?? ''} ${key}`, shared.get(key)];
+      if (now === undefined) continue;
+      if ((this.ofSession.get(name) ?? now) !== now) return `${key} is not declared as in another request of the session`;
+      this.ofSession.set(name, now);
+    }
+    return null;
+  }
 }
 
 /** Why a request is not the call that Amazon S3 makes to read the key of this object, or null. */
@@ -281,19 +309,20 @@ const namesOf = (s: Step): string[] => [s.stepId, ...(s.kind === 'assume-role' ?
  * Everything a request declares of a key that every request of one call has
  * alike: those of the caller, of the network and of the call, and not those
  * of a resource. Of the keys of Amazon EC2, tags, owners, names and ids are
- * of a resource.
+ * of a resource, but the id of an availability zone is not. `oneResource`:
+ * the requests are about the same one, and share its keys too.
  */
-function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains']): Map<string, string> {
-  const shared = (key: string): boolean => /^(?:aws|sts|ec2):/u.test(key) && !/^(?:aws:resource|ec2:(?:resourcetag\/|owner$|.*(?:id|name)$))/u.test(key);
-  const said = new Map<string, unknown[]>();
+function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains'], oneResource = false): Map<string, string> {
+  const shared = (key: string): boolean => (oneResource ? /^(?:aws|sts|iam):/u.test(key) : /^(?:aws|sts|ec2):/u.test(key) && !/^(?:aws:resource|ec2:(?!availabilityzoneid$)(?:resourcetag\/|owner$|.*(?:id|name)$))/u.test(key));
+  const said = new Map<string, string[]>();
   const add = (named: string, what: unknown): void => {
-    // The time of a request has two names.
-    const key = normalizeKey(named) === 'aws:epochtime' ? 'aws:currenttime' : normalizeKey(named);
-    if (shared(key)) said.set(key, [...(said.get(key) ?? []), what]);
+    // The time of a request has two names, and so has a tag of a role.
+    const key = normalizeKey(named).replace(/^aws:epochtime$/u, 'aws:currenttime').replace(/^iam:resourcetag\//u, 'aws:resourcetag/');
+    if (shared(key)) said.set(key, [...(said.get(key) ?? []), digestOf(what)]);
   };
   for (const { key, value, justification } of spec.declaredContext) add(key, [value, justification]);
   for (const { key: _key, ...states } of domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) add(_key, states);
-  return new Map([...said].map(([key, what]) => [key, digestOf(what)]));
+  return new Map([...said].map(([key, what]) => [key, [...new Set(what)].sort().join()]));
 }
 
 /**
@@ -317,13 +346,14 @@ const SERVED = /^aws:(?:viaawsservice|calledvia(?:first|last)?)$/u;
 /** What a call that a service makes for the caller does not have from the first one: how it came, and through what. */
 const OF_THE_CONNECTION = /^aws:(?:source(?:ip|vpc|vpce|vpcarn)|vpcsourceip|vpce(?:account|orgid|orgpaths)|securetransport|useragent|referer|viaawsservice|calledvia(?:first|last)?)$/u;
 
-/** In what two requests of one call contradict each other, or null. `byService`: a service makes the first one because of the other. */
-function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], byService: boolean): string | null {
+/** In what two requests of one step contradict each other, or null. For a reading a service makes the first one because of the other. */
+function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpec, db: PositionRequest['domains'], step: Step['kind']): string | null {
+  const [byService, oneResource] = [step === 'read-object', step === 'assume-role'];
   if (digestOf([a.sessionPolicy, byService ? null : a.network]) !== digestOf([b.sessionPolicy, byService ? null : b.network])) return 'the session policy or the network is not that of the other request of the step';
   const unserved = byService ? notServed(a, da, b, db) : null;
   if (unserved !== null) return unserved;
-  const other = sharedDeclarations(b, db);
-  for (const [key, what] of sharedDeclarations(a, da)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
+  const other = sharedDeclarations(b, db, oneResource);
+  for (const [key, what] of sharedDeclarations(a, da, oneResource)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
   return null;
 }
 
@@ -472,6 +502,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   let instance: Instance | null = held?.origin.kind === 'ec2-instance' ? { arn: held.origin.instanceArn } : null;
   const time = new TimeSoFar(held === undefined ? 'user' : held.origin.kind === 'ec2-instance' ? 'instance' : 'session');
   let overlayDigest = input.history.pre.overlayDigest;
+  const session = new SaidBefore();
   for (const [i, step] of steps.entries()) {
     const overlay = overlays.get(overlayDigest);
     const state = overlay === undefined ? ({ ok: false, reason: 'the overlay of the position is not in the environment' } as const) : projectPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys, documents: documents.data, caller: { identityId: caller.identityId, session: caller.session === null ? null : { stepId: caller.session, sessionName } } });
@@ -491,7 +522,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       else {
         const { data } = spec;
         const apart = time.apart(data, request.domains);
-        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind === 'read-object')).find((w) => w !== null) ?? apart;
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind)).find((w) => w !== null) ?? session.apart(caller, data, request.domains) ?? apart;
         together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));

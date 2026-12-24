@@ -97,6 +97,7 @@ an endpoint is `UNKNOWN`.
 ## Limits
 
 - Whether the object exists is not evaluated.
+- `s3:TlsVersion` is not compared with `aws:SecureTransport`.
 - Whether a declared endpoint exists, has that policy and reaches the bucket is
   not evaluated. AWS also restricts how such a policy may be written, for
   example its wildcards. That is not checked.

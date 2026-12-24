@@ -102,6 +102,8 @@ export interface PolicyResolution {
   /** The unique id IAM gave that identity, when observed. */
   readonly principalUniqueId: string | null;
   readonly principalEvidence: readonly string[];
+  /** The boundary that the role or user a request changes has now: the ARN of the policy, null for none, undefined when it is not established. */
+  readonly targetBoundary?: string | null | undefined;
   /** The AWS managed RCP recognised per level (P4), for the record; never passed to the evaluator. */
   readonly awsManagedRcps: readonly { readonly level: string; readonly policyId: string }[];
   /** Organisation levels (root first) of applicable SCP and RCP classes. */
@@ -514,7 +516,8 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     const limit = policyClass === 'scp' || policyClass === 'rcp' ? EVALUATION_LIMITS.maxPoliciesPerLevel * EVALUATION_LIMITS.maxOrgLevels : EVALUATION_LIMITS.maxPoliciesPerClass;
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
-  return { facts, registryEntry: entry, policies, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, awsManagedRcps, orgLevels };
+  const targetBoundary = entry.changesTarget === true && resourceOwner.id !== null ? boundaryOf(ix, resourceOwner.id) : undefined;
+  return { facts, registryEntry: entry, policies, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, targetBoundary, awsManagedRcps, orgLevels };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -739,6 +742,15 @@ function otherwise(ctx: ClassContext, groups: GroupSources, p: { readonly policy
     if (v.state === 'known-absent' || (v.state === 'present' && v.value !== value)) return differs(predicate);
   }
   return null;
+}
+
+/** The policy that is the boundary of an identity now, null for none, undefined when the evidence does not establish it. */
+function boundaryOf(ix: ClassContext['ix'], identityId: string): string | null | undefined {
+  const [slot, ...more] = ix.slotsOf(identityId, 'permissions-boundary');
+  if (slot === undefined || more.length > 0) return undefined;
+  const status = currentSlotStatus(slot);
+  if (status === 'known-absent') return null;
+  return status === 'present' && slot.content.state === 'attached-policy' && slot.content.target.by === 'policy-arn' ? slot.content.target.policyArn : undefined;
 }
 
 function permissionsBoundary(ctx: ClassContext): ClassResult {

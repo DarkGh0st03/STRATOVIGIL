@@ -382,7 +382,7 @@ describe('a supplied path', () => {
     const plain = (await classify(two({}, {}))).claim;
     const cases: readonly [Values, Values, string | null, string][] = [
       [{ [ISSUED]: '2026-12-01T10:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, null, ''],
-      [{ [ISSUED]: '2026-12-01T10:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:01Z' }, 'aws:tokenissuetime is not the time of the step that gives the credentials', 'the credentials are not issued when the step gives them'],
+      [{ [ISSUED]: '2026-12-01T10:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:01Z' }, 'aws:tokenissuetime is not declared as in another request of the session', 'the credentials are not issued when the step gives them'],
       [{ [NOW]: '2026-12-01T22:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, null, ''],
       [{ [NOW]: '2026-12-01T22:00:01Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, 'it is not established that the credentials are still valid at the time of a request that they make', 'the credentials of the request may have ended'],
     ];

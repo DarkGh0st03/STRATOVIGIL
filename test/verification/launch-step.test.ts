@@ -197,7 +197,10 @@ describe('the requests of a launch', () => {
     ['another network', { requests: { [LAST]: { network: { state: 'unknown' } } } }, LAST, NOT_ONE_CALL],
     ['one zone in two requests', { requests: { ...at(INSTANCE, assumed('ec2:AvailabilityZone', 'eu-west-1a')), ...at(VOLUME, assumed('ec2:AvailabilityZone', 'eu-west-1a')) } }, VOLUME, null],
     ['two zones', { requests: { ...at(INSTANCE, assumed('ec2:AvailabilityZone', 'eu-west-1a')), ...at(VOLUME, assumed('ec2:AvailabilityZone', 'eu-west-1b')) } }, VOLUME, NOT_ONE_CALL],
+    ['two ids of a zone', { requests: { ...at(INSTANCE, assumed('ec2:AvailabilityZoneId', 'euw1-az1')), ...at(VOLUME, assumed('ec2:AvailabilityZoneId', 'euw1-az2')) } }, VOLUME, NOT_ONE_CALL],
+    ['one id of a zone', { requests: { ...at(INSTANCE, assumed('ec2:AvailabilityZoneId', 'euw1-az1')), ...at(VOLUME, assumed('ec2:AvailabilityZoneId', 'euw1-az1')) } }, VOLUME, null],
     ['two addresses', { requests: { ...at(INSTANCE, assumed('aws:SourceIp', '203.0.113.1')), ...at(GROUP, assumed('aws:SourceIp', '203.0.113.2')) } }, GROUP, NOT_ONE_CALL],
+    ['tags of two resources under the name of every service', { requests: { ...at(PARTS[3] ?? '', assumed('aws:ResourceTag/team', 'a')), ...at(GROUP, assumed('aws:ResourceTag/team', 'b')) } }, GROUP, null],
     ['tags of two resources', { requests: { ...at(PARTS[3] ?? '', assumed('ec2:ResourceTag/team', 'a')), ...at(GROUP, assumed('ec2:ResourceTag/team', 'b')) } }, GROUP, null],
   ])('that say %s', async (_name, change, id, detail) => {
     const { input, claim } = await classify({ ...base, ...change });
@@ -283,6 +286,18 @@ describe('the trust policy of the role of a launch', () => {
     const f = await borrowed({ ...base, world: inOrganization() }, c);
     expect([f.outcome, f.positions[0]?.status]).toEqual(['UNKNOWN', 'INCONCLUSIVE']);
     expect(f.positions[0]?.detail).toContain('resource control policy');
+  });
+
+  it('is needed when passing the role depends on the context', async () => {
+    const tls = 'aws:SecureTransport';
+    const c = (trust: object): HistoryCase => ({ ...base, trust, inline: { ask: doc(pass({ Bool: { [tls]: 'true' } }), run()) }, requests: { s2: { declaredContext: [environment(tls)] }, ...Object.fromEntries(PARTS.map((id) => [id, { declaredContext: [environment(tls)] }])) } });
+    expect(await outcome(c(doc(trusting())))).toEqual(['VERIFIED', 'CONDITIONAL', 's2']);
+    const other = c(doc(trusting({ Service: 'lambda.amazonaws.com' })));
+    expect(reasons((await classify(other)).claim)).toEqual(['s2 service-trust-not-established']);
+    expect(await outcome(other)).toEqual(['VERIFIED', 'UNKNOWN', null]);
+    const f = await borrowed(c(doc(trusting())), other);
+    expect([f.outcome, f.positions[0]?.status]).toEqual(['UNKNOWN', 'INCONCLUSIVE']);
+    expect(f.positions[0]?.detail).toContain('that the service can assume the role is not established');
   });
 
   it('is not needed for a denial', async () => {
