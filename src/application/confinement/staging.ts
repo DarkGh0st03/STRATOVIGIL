@@ -33,7 +33,11 @@ export const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
  */
 const REFUSED_NAMES = /^\.git$|(?:^|\.)labels\.json$|(?:^|[^a-z0-9])holdout/i;
 /** A name refused anywhere in a path is refused for all that lies below it. */
-const refusedPart = (file: string): string | undefined => path.resolve(file).split(path.sep).find((part) => REFUSED_NAMES.test(part));
+export const refusedPlace = (file: string): string | undefined => path.resolve(file).split(path.sep).find((part) => REFUSED_NAMES.test(part));
+/** The schemas of the documents that have labels in them. They are found as text, whatever the name of the file. */
+const LABEL_MATERIAL = ['stratovigil.label-set/', 'stratovigil.score-report/'] as const;
+/** Whether a file has the name of label material, which every command but one refuses. */
+export const isLabelName = (name: string): boolean => /(?:^|\.)labels\.json$/iu.test(name) && !/(?:^|[^a-z0-9])holdout/iu.test(name);
 /** The only files of a workspace: objects and manifests, each named by the digest of its bytes. */
 const STORE_FILE = /^(?:objects\/(?:raw|canonical)\/sha256\/([0-9a-f]{2})\/(\1[0-9a-f]{62})|runs\/([0-9a-f]{64})\.json)$/;
 /** A record of a command that ran, in the output directory of a store. It is no input of any run and has no digest in its name. */
@@ -105,12 +109,12 @@ const contains = (parent: string, child: string): boolean => {
 
 /** Refuses an input by where it lies, as it was named and as it is without links. */
 async function refuseByPlace(source: string): Promise<void> {
-  const part = refusedPart(source) ?? refusedPart(await realpath(source));
+  const part = refusedPlace(source) ?? refusedPlace(await realpath(source));
   if (part !== undefined) throw new StagingError(`${source} may not be given to a run: ${part}`);
 }
 
 /** The path without links, also where its end does not exist yet. */
-async function placeOf(file: string): Promise<string> {
+export async function placeOf(file: string): Promise<string> {
   const absolute = path.resolve(file);
   const parent = path.dirname(absolute);
   return realpath(absolute).catch(async () => (parent === absolute ? absolute : path.join(await placeOf(parent), path.basename(absolute))));
@@ -153,13 +157,21 @@ export async function stageFile(role: string, source: string, targetDirectory: s
   if (!info.isFile() || info.size > MAX_STORED_OBJECT_BYTES) throw new StagingError(`${source} is not a regular file of at most ${String(MAX_STORED_OBJECT_BYTES)} bytes`);
   const target = path.join(targetDirectory, name);
   await copyIn(source, target);
-  return { input: { role, sha256: await digestOfFile(target) }, name };
+  return { input: { role, sha256: await digestOfCopy(target, name) }, name };
 }
 
-async function digestOfFile(file: string, maxBytes = MAX_INPUT_BYTES): Promise<string> {
+async function bytesOfFile(file: string, maxBytes = MAX_INPUT_BYTES): Promise<Uint8Array> {
   const read = await boundedRead(file, maxBytes);
   if (read.state !== 'read') throw new StagingError(`${path.basename(file)} cannot be read: ${read.state}`);
-  return sha256Hex(read.bytes);
+  return read.bytes;
+}
+const digestOfFile = async (file: string): Promise<string> => sha256Hex(await bytesOfFile(file));
+
+/** Digest of a copy that a run is given. Labels are given only by the one flag that takes them. */
+async function digestOfCopy(file: string, name: string, maxBytes = MAX_INPUT_BYTES): Promise<string> {
+  const bytes = await bytesOfFile(file, maxBytes);
+  if (LABEL_MATERIAL.some((schema) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(schema))) throw new StagingError(`${name} has labels in it and may not be given to a run`);
+  return sha256Hex(bytes);
 }
 
 /** Digest of what this wrapper and the image must share: the compiled product, its description and its lockfile. */
@@ -179,7 +191,7 @@ export async function stageDirectory(role: string, source: string, target: strin
   const files = [];
   for (const { name } of await filesBelow(real, { files: MAX_INPUT_FILES, bytes: MAX_INPUT_BYTES }, { refuse: (n) => REFUSED_NAMES.test(n) })) {
     await copyIn(path.join(real, name), path.join(target, name));
-    files.push({ name, sha256: await digestOfFile(path.join(target, name)) });
+    files.push({ name, sha256: await digestOfCopy(path.join(target, name), name) });
   }
   return { role, sha256: digestOfList(files) };
 }
@@ -213,7 +225,7 @@ export async function stageWorkspace(source: string, target: string): Promise<St
     const sha256 = namedDigest(name);
     if (sha256 === null) throw new StagingError(`${name} is not a file of a workspace`);
     await copyIn(path.join(real, name), path.join(target, name));
-    if ((await digestOfFile(path.join(target, name), MAX_STORED_OBJECT_BYTES)) !== sha256) throw new StagingError(`${name} does not have the content its name says`);
+    if ((await digestOfCopy(path.join(target, name), name, MAX_STORED_OBJECT_BYTES)) !== sha256) throw new StagingError(`${name} does not have the content its name says`);
     files.push({ name, sha256 });
   }
   if (files.length === 0) throw new StagingError(`${source} is not a workspace`);

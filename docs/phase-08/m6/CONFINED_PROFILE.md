@@ -2,7 +2,7 @@
 
 Status: for every command of the product: `ingest`, `validate`, `verify`,
 `inspect`, `report`, `explain`, `classify`, `classify-path`, `baseline`, `seal`,
-`gate`, `verify-classification` and `access-review`. It is a separate entry point,
+`gate`, `score`, `verify-classification` and `access-review`. It is a separate entry point,
 `node dist/application/confinement/main.js`; the native commands are unchanged
 and stay limited to controlled synthetic input. Verified on Linux with Docker
 Engine 29. **Docker Desktop has not been tried.**
@@ -16,7 +16,10 @@ end. The sequence is fixed:
    files, repositories, label files, a home directory and the source tree are
    refused. So is `.git`, every name with a word that begins with `holdout`
    (the directory of the holdout is named `holdout`), and everything below a
-   directory with such a name, wherever a link to it is. A workspace is accepted
+   directory with such a name, wherever a link to it is. A file with the schema
+   of labels or of a score is refused whatever its name. Only `score` takes
+   labels, by a flag of its own
+   ([BENCHMARK_SCORE.md](../m7b/BENCHMARK_SCORE.md#confined)). A workspace is accepted
    only when each file has the content its name says. Records and results may
    not go into an input.
 2. The container is created with every setting written out, from the local image

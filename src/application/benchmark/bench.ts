@@ -10,14 +10,14 @@
 import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { endOf, placeOfPass, placeOfStep, planOf, stepBefore, type PlannedPass, type PlannedStep } from '../../benchmark/index.js';
-import { ARTEFACT_JSON_LIMITS, BENCHMARK_JOURNAL_SCHEMA, BenchmarkJournal, ConfinedStepRecord, type BenchmarkProtocol } from '../../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, BENCHMARK_JOURNAL_SCHEMA, BenchmarkJournal, ConfinedStepRecord, JOURNAL_FILE, type BenchmarkProtocol } from '../../domain/index.js';
 import { decodeJson } from '../../foundation/index.js';
 import type { ContainerRuntime } from '../../ports/container-runtime.js';
 import { runConfined } from '../confinement/command.js';
 import { fail } from '../path-common.js';
 import type { CommandOutcome } from '../validate.js';
 import { partsOfBuild, protocolOf, readImage, readProtocol, requireSame } from './protocol.js';
-import { JOURNAL_FILE, RECORDS, commandOutcome, writeDocument } from './results.js';
+import { RECORDS, commandOutcome, writeDocument } from './results.js';
 import { digestOrFail, loadScenarios, type LoadedScenario } from './scenarios.js';
 
 export interface BenchOptions {

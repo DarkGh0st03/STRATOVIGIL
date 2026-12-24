@@ -209,9 +209,9 @@ async function rehearse(image, directory) {
     schema: 'stratovigil.label-set/v0.1', nonce: randomBytes(32).toString('hex'), scenarioSetDigest: checkedSet.scenarioSetDigest, author: 'project-member', reviewer: null,
     labels: ids.map((scenarioId) => ({ scenarioId, label: OUTCOMES[randomInt(OUTCOMES.length)], provisional: false, dependsOn: null, rationaleSha256: sha256(randomBytes(32)), sources: [], assumptions: ['drawn at random'] })),
   };
-  write(at('author', 'answers', 'answers.json'), labels);
+  write(at('author', 'answers', 'labels.json'), labels);
   /** @type {CheckedLabels} */
-  const checkedLabels = parse(fine('the author checks the labels', product('scoring', ['check-labels', '--labels', at('author', 'answers', 'answers.json'), '--scenarios', at('author', 'scenarios')])));
+  const checkedLabels = parse(fine('the author checks the labels', product('scoring', ['check-labels', '--labels', at('author', 'answers', 'labels.json'), '--scenarios', at('author', 'scenarios')])));
   close(at('author', 'scenarios'), at('scenarios.enc'), setKey);
   close(at('author', 'answers'), at('answers.enc'), labelKey);
   const left = () => readdirSync(directory, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).filter((e) => readFileSync(path.join(e.parentPath, e.name)).includes(labels.nonce)).map((e) => e.name);
@@ -274,9 +274,14 @@ async function rehearse(image, directory) {
   const rehearsed = at('mistakes');
   mkdirSync(rehearsed);
   if (!open(at('answers.enc'), rehearsed, labelKey)) throw new Error('the labels could not be opened');
-  const known = path.join(rehearsed, 'answers', 'answers.json');
+  const known = path.join(rehearsed, 'answers', 'labels.json');
   let tried = 0;
-  const score = (/** @type {string} */ answers, /** @type {string[]} */ ...last) => product('scoring', ['score', '--protocol', protocol, '--sealed', sealed, '--gate', gate, '--labels', answers, '--output', at(`score-${String(tried += 1)}.json`), ...last]);
+  const scoreArgs = (/** @type {string} */ answers, /** @type {string[]} */ ...last) => ['score', '--protocol', protocol, '--sealed', sealed, '--gate', gate, '--labels', answers, '--output', at(`score-${String(tried += 1)}.labels.json`), ...last];
+  const score = (/** @type {string} */ answers, /** @type {string[]} */ ...last) => product('scoring', scoreArgs(answers, ...last));
+  /** A refusal of the wrapper, which starts no container. */
+  const keepsOut = (/** @type {string} */ name, /** @type {Done} */ done, /** @type {string} */ text) => {
+    check(`refused: ${name}`, done.status === 65 && done.stdout === '' && done.stderr.includes('"input-error"') && done.stderr.includes(text), { status: done.status, error: done.stderr.slice(-2000) });
+  };
   const exported = (/** @type {string} */ post, /** @type {string} */ name) => {
     must(process.execPath, [path.join(root, 'tools', 'ledger', 'export-anchor.mjs'), '--repository', at('ledger'), '--remote', 'origin', '--branch', 'main', '--ledger', LEDGER, '--pre-run', preRun, '--post-run', post, '--output', at(name)]);
     return at(name);
@@ -288,19 +293,26 @@ async function rehearse(image, directory) {
   git('push', '-q', 'origin', 'main');
   const anchor = exported(postRun, 'anchor.json');
   check('   and is on the remote', git('ls-remote', 'origin', 'refs/heads/main').startsWith(postRun));
-  const other = path.join(rehearsed, 'changed.json');
+  const other = path.join(rehearsed, 'changed.labels.json');
   write(other, { ...labels, labels: labels.labels.map((l, i) => (i === 0 ? { ...l, label: OUTCOMES.find((o) => o !== l.label) } : l)) });
   refuses('labels changed after the entry', score(other, '--anchor', anchor), 'other-label-set');
-  const foreign = path.join(rehearsed, 'foreign.json');
+  keepsOut('the same labels by the confined score', confined(...scoreArgs(other, '--anchor', anchor)), 'not those of the entry before the run');
+  const renamed = path.join(rehearsed, 'renamed.json');
+  cpSync(known, renamed);
+  keepsOut('labels with another name given to the confined gate', confined('gate', '--protocol', protocol, '--scenarios', scenarios, '--results', results, '--sealed', renamed, '--output', at('unused-gate.json')), 'has labels in it');
+  const foreign = path.join(rehearsed, 'foreign.labels.json');
   write(foreign, { ...labels, author: 'human' });
   refuses('labels declared independent, without an anchor', score(foreign, '--development'), 'not-development-data');
   rmSync(rehearsed, { recursive: true });
 
   check('7. the labels are opened', open(at('answers.enc'), at('open'), labelKey));
-  const text = fine('8. the run is scored', score(at('open', 'answers', 'answers.json'), '--anchor', anchor));
+  const text = fine('8. the confined score is made', confined(...scoreArgs(at('open', 'answers', 'labels.json'), '--anchor', anchor)));
+  const scored = at(`score-${String(tried)}.labels.json`);
   /** @type {Report} */
-  const report = read(at(`score-${String(tried)}.json`));
+  const report = read(scored);
   check('   as anchored, with labels that are not independent', report.status === 'ANCHORED' && report.labels === 'development data, not independent' && text.includes('[ANCHORED; labels: development data, not independent]'));
+  const native = fine('   and the native one', score(at('open', 'answers', 'labels.json'), '--anchor', anchor));
+  check('   gives the same bytes and the same text', native === text && readFileSync(scored).equals(readFileSync(at(`score-${String(tried)}.labels.json`))));
   check('   with every scenario', report.scenarios.list.length === ids.length && report.summary.counted === ids.length, report.summary);
   rmSync(at('open'), { recursive: true });
   check('9. the plain copies are deleted (this is no secure erasure)', !existsSync(at('open')) && left().length === 0, left());

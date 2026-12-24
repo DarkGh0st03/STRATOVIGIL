@@ -12,14 +12,13 @@
  */
 import path from 'node:path';
 import { FsInputReader } from '../../adapters/index.js';
-import { ARTEFACT_JSON_LIMITS, EvidenceProfile, MAX_STORED_OBJECT_BYTES, PathSpec, SPEC_JSON_LIMITS, Scenario, ScenarioSet, labelFieldIn, tellingNameIn, type ScenarioFile } from '../../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, EvidenceProfile, MAX_STORED_OBJECT_BYTES, PathSpec, SCENARIO_FILE, SPEC_JSON_LIMITS, Scenario, ScenarioSet, labelFieldIn, tellingNameIn, type ScenarioFile } from '../../domain/index.js';
 import { canonicalDigest, sha256Hex, type JsonLimits } from '../../foundation/index.js';
 import { MAX_INPUT_BYTES, MAX_INPUT_FILES, digestOfList, filesBelow, type StagedInput } from '../confinement/staging.js';
 import { decodeOrFail, readOrFail } from '../group-input.js';
 import { fail } from '../path-common.js';
 
 const SET_FILE = 'set.json';
-const SCENARIO_FILE = 'scenario.json';
 const PROFILE_FILE = 'evidence-profile.json';
 const EVIDENCE = 'evidence/';
 const GROUPS = 'groups/';

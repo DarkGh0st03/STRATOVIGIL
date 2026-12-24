@@ -9,8 +9,8 @@ gate record, the label set and the [proof of the anchor](BENCHMARK_ANCHOR.md). I
 writes one report as JSON in a new file and the same report as text.
 
 It is a program of its own. No other program of the product reaches the code
-that reads labels, and a test holds this for the whole import graph. It does not
-run confined yet: the confined profile refuses label files by name.
+that reads labels, and a test holds this for the whole import graph. It
+runs on the host or [confined](#confined).
 
 ## Refusals
 
@@ -28,6 +28,30 @@ A refused file is not quoted, because it may have labels in it.
 
 `--development` stands in place of the anchor. It is only for labels that were
 written in the project, and it lifts no other check.
+
+## Confined
+
+`node dist/application/confinement/main.js --image <file> --records <dir> score`
+takes the same files and gives the same bytes, in the
+[confined profile](../m6/CONFINED_PROFILE.md). `--development` is not there: an
+anchor is always needed. Before a container starts, the wrapper
+
+- reads the digest of the labels from the entry before the run, in the proof;
+- takes the labels only from a regular file whose whole path has no link, reads
+  it once, compares that digest and gives the run those bytes;
+- refuses labels that are another input too, and every name of the holdout;
+- wants `labels.json`, or a name that ends with `.labels.json`, for the labels
+  and for the result, because no other confined command takes such a file;
+- refuses a place for the result in or below the results of a run, a scenario or
+  a workspace, and in a directory that has scenarios in it.
+
+The command checks the whole proof and the labels again, from what it was given.
+The other confined commands also refuse a file with the schema of labels or of a
+score in its text, whatever its name.
+
+What this does not stop: labels of a holdout with a harmless name, when their
+digest is in the entry of the proof that is given; a schema that is written with
+JSON escapes; and whoever may read the files on the host.
 
 ## Standing
 

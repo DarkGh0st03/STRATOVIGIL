@@ -20,6 +20,7 @@ import { buildIdentity } from '../build-info.js';
 import { takeResources } from '../resources.js';
 import { workspaceProblem } from '../workspace.js';
 import { ConfinementRefused, executeConfined, type ConfinedRun } from './execute.js';
+import { anchoredLabels, checkLabelledOutput, stageLabels } from './labels.js';
 import { APPLICATION_DIRECTORY, DEFAULT_LIMITS, INPUT_DIRECTORY, PROFILE_VERSION, WORKSPACE_DIRECTORY, confinedUser, digestOf, type ConfinementLimits } from './profile.js';
 import { StagingError, collectFile, collectWorkspace, distributionDigest, giveTo, liesIn, makeWorkspace, stageDirectory, stageFile, stageWorkspace, watchWorkspace, writeNew, writing, WriteError, type StagedInput } from './staging.js';
 
@@ -38,13 +39,15 @@ export const EXIT_STOPPED = 75;
 /** A verification was completed and its status is FAILED: the command published a run, as with 0. */
 const EXIT_VERIFICATION_FAILED = 76;
 
-type FlagKind = 'directory' | 'file' | 'workspace' | 'run' | 'text' | 'new-file';
+type FlagKind = 'directory' | 'file' | 'labels' | 'workspace' | 'run' | 'text' | 'new-file';
 /** What a command leaves besides what it prints: one run in a new workspace, one new file, or nothing. */
 type Writes = 'run' | 'file' | 'nothing';
 
 interface CommandProfile {
   readonly flags: Readonly<Record<string, { readonly kind: FlagKind; readonly required: boolean }>>;
   readonly writes: (values: ReadonlyMap<string, string>) => Writes;
+  /** The program of the product that has the command; the main one when absent. */
+  readonly program?: string;
 }
 
 const always = (writes: Writes) => (): Writes => writes;
@@ -67,6 +70,11 @@ const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
   seal: { flags: { '--protocol': { kind: 'file', required: true }, '--results': { kind: 'directory', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
   gate: { flags: { '--protocol': { kind: 'file', required: true }, '--scenarios': { kind: 'directory', required: true }, '--results': { kind: 'directory', required: true }, '--sealed': { kind: 'file', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
   'verify-classification': { flags: { ...ASKED, '--classification': { kind: 'file', required: true } }, writes: always('nothing') },
+  score: {
+    program: 'scoring/main.js',
+    flags: { '--protocol': { kind: 'file', required: true }, '--sealed': { kind: 'file', required: true }, '--gate': { kind: 'file', required: true }, '--anchor': { kind: 'file', required: true }, '--labels': { kind: 'labels', required: true }, '--output': { kind: 'new-file', required: true } },
+    writes: always('file'),
+  },
   'access-review': { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--output': { kind: 'text', required: false } }, writes: always('nothing') },
 });
 
@@ -98,6 +106,10 @@ export const USAGE = [
   '           [--group-fixture <dir> --group-config <file>]',
   '  seal --protocol <file> --results <dir> --output <new file>',
   '  gate --protocol <file> --scenarios <dir> --results <dir> --sealed <file> --output <new file>',
+  '  score --protocol <file> --sealed <file> --gate <file> --anchor <file> --labels <file>',
+  '           --output <new file>',
+  '           The labels have to be those of the entry before the run. The files of the',
+  '           labels and of the result end with labels.json, which no other command takes.',
   '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>',
   '           [--domains <file>] [--group-fixture <dir> --group-config <file>]',
   '  access-review --fixture <dir> --config <file> [--output summary|evidence]',
@@ -193,6 +205,8 @@ const newFileOf = ({ profile, values }: Request): string | null => {
   const file = [...values].find(([flag]) => profile.flags[flag]?.kind === 'new-file')?.[1];
   return file === undefined ? null : path.resolve(file);
 };
+/** The file of the labels; null for a command that takes none. */
+const labelsOf = ({ profile, values }: Request): string | null => [...values].find(([flag]) => profile.flags[flag]?.kind === 'labels')?.[1] ?? null;
 /** What a command says of an output that lies over bases, last in its summary: the new workspace holds them already. */
 const COMPLETED_BY_BASES = /,\n {2}"completeWith": "[^"\n]*"(?=\n\}\n?$)/u;
 /** Its name in the output directory of the run. */
@@ -205,6 +219,13 @@ async function checkPlaces(request: Request): Promise<void> {
   const outputs = [request.records, ...(request.newWorkspace === null ? [] : [request.newWorkspace]), ...(newFile === null ? [] : [newFile])];
   for (const input of inputs) {
     for (const output of outputs) if (await liesIn(input, output)) throw new StagingError(`${output} is inside an input`);
+  }
+  const labels = labelsOf(request);
+  if (labels !== null && newFile !== null) {
+    await checkLabelledOutput(newFile);
+    for (const [, other] of [...request.values].filter(([flag]) => ['directory', 'workspace', 'file'].includes(request.profile.flags[flag]?.kind ?? ''))) {
+      if (await liesIn(other, labels)) throw new StagingError('the labels are inside another input');
+    }
   }
   if (request.newWorkspace !== null && (await liesIn(request.newWorkspace, request.records))) throw new StagingError('the records are inside the new workspace');
 }
@@ -226,7 +247,7 @@ interface Staged {
 
 /** Copies every input into the directories of the run and translates the arguments to what the container sees. */
 async function stage(request: Request, input: string): Promise<Staged> {
-  const argv = [`${APPLICATION_DIRECTORY}/dist/application/main.js`, request.command];
+  const argv = [`${APPLICATION_DIRECTORY}/dist/application/${request.profile.program ?? 'main.js'}`, request.command];
   const inputs: StagedInput[] = [];
   let base: string | null = null;
   await mkdir(input);
@@ -240,6 +261,12 @@ async function stage(request: Request, input: string): Promise<Staged> {
       case 'file': {
         // The name of the file is part of what a command records, so it is kept.
         const staged = await stageFile(role, value, path.join(input, role));
+        inputs.push(staged.input);
+        argv.push(flag, `${INPUT_DIRECTORY}/${role}/${staged.name}`);
+        break;
+      }
+      case 'labels': {
+        const staged = await stageLabels(role, value, path.join(input, role), await anchoredLabels(request.values.get('--anchor') ?? ''));
         inputs.push(staged.input);
         argv.push(flag, `${INPUT_DIRECTORY}/${role}/${staged.name}`);
         break;

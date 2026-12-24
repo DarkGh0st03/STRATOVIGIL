@@ -5,7 +5,7 @@
  * it once and concludes nothing. Whoever reads a run makes the list again.
  */
 import { FsInputReader, readOperatorFile, writeNewFile } from '../../adapters/index.js';
-import { ARTEFACT_JSON_LIMITS, BENCHMARK_RUN_LIMITS, MAX_STORED_OBJECT_BYTES, SEALED_RUN_SCHEMA, SealedRun } from '../../domain/index.js';
+import { ARTEFACT_JSON_LIMITS, BENCHMARK_RUN_LIMITS, JOURNAL_FILE, MAX_STORED_OBJECT_BYTES, SEALED_RUN_SCHEMA, SealedRun } from '../../domain/index.js';
 import { canonicalBytes, sha256Hex } from '../../foundation/index.js';
 import { MAX_INPUT_BYTES, filesBelow } from '../confinement/staging.js';
 import { readOrFail } from '../group-input.js';
@@ -14,7 +14,6 @@ import type { CommandOutcome } from '../validate.js';
 import { readProtocol } from './protocol.js';
 import { digestOrFail, documentOf } from './scenarios.js';
 
-export const JOURNAL_FILE = 'journal.json';
 export const RECORDS = 'records';
 
 /** Every regular file of the results with its size and digest; a link or a special file refuses them. */

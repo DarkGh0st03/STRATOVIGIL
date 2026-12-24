@@ -37,6 +37,7 @@ import {
   EVIDENCE_PROFILE_LIMITS,
   GATE_RECORD_SCHEMA,
   GateRecord,
+  JOURNAL_FILE,
   MAX_STORED_OBJECT_BYTES,
   PathBinding,
   PathBindingVerification,
@@ -62,7 +63,7 @@ import { resultView } from '../result-view.js';
 import type { CommandOutcome } from '../validate.js';
 import { openWorkspace } from '../workspace.js';
 import { partsOfBuild, readProtocol, requireSame } from './protocol.js';
-import { JOURNAL_FILE, RECORDS, commandOutcome, listResults, readSealedRun, writeDocument } from './results.js';
+import { RECORDS, commandOutcome, listResults, readSealedRun, writeDocument } from './results.js';
 import { digestOrFail, documentOf, ingestInputs, loadScenarios, pathInputs, type LoadedScenario } from './scenarios.js';
 
 export interface GateOptions {

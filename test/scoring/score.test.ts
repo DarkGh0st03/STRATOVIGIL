@@ -344,7 +344,7 @@ describe('labels', () => {
   it('are read by one directory of the application, which no other program reaches', () => {
     const directory = 'application/scoring/';
     expect([...reached('application/scoring/main.ts')]).toContain(`${directory}score.ts`);
-    for (const entry of ['application/main.ts', 'application/benchmark/main.ts']) {
+    for (const entry of ['application/main.ts', 'application/benchmark/main.ts', 'application/confinement/main.ts']) {
       const files = reached(entry);
       expect(files.size).toBeGreaterThan(50);
       expect([...files].filter((f) => f.startsWith(directory))).toEqual([]);

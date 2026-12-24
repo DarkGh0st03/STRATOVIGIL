@@ -10,6 +10,8 @@ import { LocalId, Sha256Hex } from './primitives.js';
 import type { ExposedOutcome } from './request-classification.js';
 
 export const SCENARIO_SCHEMA = 'stratovigil.scenario/v0.1';
+/** The file that makes a directory a scenario. */
+export const SCENARIO_FILE = 'scenario.json';
 export const SCENARIO_SET_SCHEMA = 'stratovigil.scenario-set/v0.1';
 export const SCENARIO_LIMITS = Object.freeze({ maxScenarios: 256, maxPaths: 64, maxFiles: 4096 });
 

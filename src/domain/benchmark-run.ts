@@ -17,6 +17,8 @@ export const BENCHMARK_PROTOCOL_SCHEMA = 'stratovigil.benchmark-protocol/v0.1';
 export const BENCHMARK_JOURNAL_SCHEMA = 'stratovigil.benchmark-journal/v0.1';
 export const SEALED_RUN_SCHEMA = 'stratovigil.sealed-run/v0.1';
 export const GATE_RECORD_SCHEMA = 'stratovigil.gate-record/v0.1';
+/** The file at the top of the results of a run, written last. */
+export const JOURNAL_FILE = 'journal.json';
 export const BENCHMARK_RUN_LIMITS = Object.freeze({
   /** Fewer say nothing about how much a measurement varies. */
   minRepetitions: 3,

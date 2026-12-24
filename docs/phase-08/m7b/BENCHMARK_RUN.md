@@ -103,5 +103,5 @@ below them is the id of the ingest run, which hashes times.
   about itself. They cannot be checked, and both arms report them the same way.
 - The confined profile gives a command at most 100,000 files and 1 GiB for each
   directory. A set that needs more has to be divided.
-- The confined profile refuses the holdout and label files by name. `bench` and
-  `gate` cannot be given either.
+- The confined profile refuses the holdout by name, and labels by name and by
+  schema. Only the confined [score](BENCHMARK_SCORE.md#confined) takes labels.
