@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.12.0, context
-builder 0.9.0, verifier 0.20.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.13.0, context
+builder 0.10.0, verifier 0.21.0.
 
 ## What it answers
 
@@ -49,7 +49,7 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:TokenIssueTime` | present for a role; in a supplied history, absent for a user that begins with long-term credentials |
 | `aws:MultiFactorAuthPresent`, `aws:MultiFactorAuthAge` | for a role, absent, or `false` for the first one (from context builder 0.4.3): the credentials of [`sts:AssumeRole`](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) hold nothing about a second factor, and the keys are [not there for a federated identity](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html) |
 | `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
-| `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint. For a request [through one](../m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint) see its own table |
+| `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint. For a request [through one](../m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint), or [made by Amazon S3](../m4d/KEY_USE_MODEL.md#a-call-that-amazon-s3-makes), see its own table |
 | `aws:SourceIp` | present when the request is declared to use no VPC endpoint, absent when it is declared to go through one |
 
 Some keys are about one thing, and a request cannot say it in two ways (from

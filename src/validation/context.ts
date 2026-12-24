@@ -33,7 +33,7 @@ import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource,
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.9.0';
+export const CONTEXT_BUILDER_VERSION = '0.10.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -139,6 +139,15 @@ function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network
     const refs = [`assumption:${network.assumptionId}`];
     put({ key: 'aws:SourceVpce', value: { state: 'present', value: network.endpointId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the endpoint that the request is declared to go through' } });
     put(absentFor('aws:SourceIp', refs, 'a request through a VPC endpoint has no public source address (IAM-KEYS)'));
+  }
+  if (resolution.registryEntry?.key === true) {
+    put({ key: 'kms:CallerAccount', value: { state: 'present', value: p.accountId }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'account of the caller (KMS-KEYS)' } });
+    if (network.state === 'by-amazon-s3') {
+      const refs = [`assumption:${network.assumptionId}`];
+      put({ key: 'aws:ViaAWSService', value: { state: 'present', value: 'true' }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'a service makes the request with the permissions of the caller (IAM-FAS)' } });
+      // AWS documents the name of the service in this form for the partition aws.
+      if (facts.partition === 'aws') put({ key: 'kms:ViaService', value: { state: 'present', value: `s3.${facts.resource.arn.split(':')[3] ?? ''}.amazonaws.com` }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'Amazon S3, in the region of the key (KMS-KEYS)' } });
+    }
   }
   for (const key of ['aws:PrincipalServiceName', 'aws:PrincipalServiceNamesList']) put(absentFor(key, principalRefs, 'only an AWS service principal has a service name (IAM-KEYS)'));
   put(absentFor('aws:AssumedRoot', principalRefs, 'only credentials of sts:AssumeRoot carry it (IAM-KEYS)'));

@@ -102,9 +102,10 @@ const accountOf = (arn: string | null): string => arn?.split(':')[4] ?? '';
 
 /** The assumptions a request and its declared domains rest on. */
 function assumptionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
-  const { sessionPolicy, network, objectOwner } = spec;
+  const { sessionPolicy, network, objectOwner, keyGrants } = spec;
   return [
     ...(objectOwner === undefined ? [] : [objectOwner.assumptionId]),
+    ...(keyGrants === undefined ? [] : [keyGrants.assumptionId]),
     ...(sessionPolicy.state === 'unknown' ? [] : [sessionPolicy.assumptionId]),
     ...(network.state === 'unknown' ? [] : [network.assumptionId]),
     ...spec.declaredContext.flatMap((c) => (c.justification.kind === 'declared-assumption' ? [c.justification.assumptionId] : [])),

@@ -45,12 +45,13 @@ documents named here have the details; each of them ends with its own limits.
   Every other family stays `UNKNOWN`.
 - **Services of a single request:** these calls, `iam:PassRole`,
   `ec2:RunInstances` on one resource
-  ([LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md)), and
+  ([LAUNCH_PERMISSIONS_MODEL.md](phase-08/m4d/LAUNCH_PERMISSIONS_MODEL.md)),
   `s3:GetObject` in one account, where the request declares who owns the object
-  ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md)). The engine
-  also reads the policies of SQS and KMS
-  ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)), but the verifier does
-  not rebuild those requests, so their outcome is `UNKNOWN`.
+  ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md)), and
+  `kms:Decrypt` with a key of the account
+  ([KEY_USE_MODEL.md](phase-08/m4d/KEY_USE_MODEL.md)). The engine also reads
+  the policies of SQS ([SUPPORT_MATRIX.md](phase-08/m2b/SUPPORT_MATRIX.md)), but
+  the verifier does not rebuild those requests, so their outcome is `UNKNOWN`.
 - **Principals:** IAM users, roles and role sessions. No federated principal, no
   root user, no anonymous request. A request by a user needs evidence about its
   groups.

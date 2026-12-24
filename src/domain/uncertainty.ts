@@ -86,6 +86,7 @@ export const UNCERTAINTY_CODES: Readonly<Record<string, UncertaintyClass>> = Obj
   'domain-for-determined-key': 'contradictory-observations',
   'domain-against-evidence': 'contradictory-observations',
   'object-owner-not-applicable': 'contradictory-observations',
+  'key-grants-not-applicable': 'contradictory-observations',
   'document-mismatch': 'contradictory-observations',
   'partition-mismatch': 'contradictory-observations',
   'session-name-mismatch': 'contradictory-observations',

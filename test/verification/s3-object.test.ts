@@ -163,7 +163,7 @@ describe('who owns the object', () => {
     expect(await short({ own: NOTHING, owner: ENFORCED })).toEqual(REJECTED);
     for (const owner of [OWNED, null]) expect(await short({ own: NOTHING, owner })).toEqual(open('unmodelled-grant-source'));
     const [outcomeOf, details] = await borrowed({ own: NOTHING, owner: ENFORCED }, { own: NOTHING, owner: OWNED });
-    expect([outcomeOf, details]).toEqual(['UNKNOWN', ['the evaluator names a missing policy that is there, or an ACL may grant', expect.any(String)]]);
+    expect([outcomeOf, details]).toEqual(['UNKNOWN', ['the evaluator names a missing policy that is there, or an ACL or a grant of the key may allow', expect.any(String)]]);
     // A filter of the organization that allows nothing denies whatever an ACL grants.
     const closed = inOrganization({}, {});
     expect((await outcome({ own: NOTHING, owner: OWNED, world: closed })).outcome).toBe('UNKNOWN');
@@ -238,7 +238,7 @@ describe('what stays open', () => {
         const got = await input.store.read(ref);
         return got.ok ? got.value : null;
       };
-      expect((await policySet(new EvidenceView(input.snapshot), read, caller, bucket, MEMBER, MEMBER, 'read', { trust: false, bucket: true, rcp: true })).ok, JSON.stringify(statement)).toBe(false);
+      expect((await policySet(new EvidenceView(input.snapshot), read, caller, bucket, MEMBER, MEMBER, 'read', { trust: false, resource: 'bucket', rcp: true })).ok, JSON.stringify(statement)).toBe(false);
     }
   });
 
@@ -249,7 +249,7 @@ describe('what stays open', () => {
       const got = await store.read(ref);
       return got.ok ? got.value : null;
     };
-    const from = (slots: typeof snapshot.policySlots) => policySet(new EvidenceView({ ...snapshot, policySlots: slots }), read, caller, bucket, MEMBER, MEMBER, 'read', { trust: false, bucket: true, rcp: true });
+    const from = (slots: typeof snapshot.policySlots) => policySet(new EvidenceView({ ...snapshot, policySlots: slots }), read, caller, bucket, MEMBER, MEMBER, 'read', { trust: false, resource: 'bucket', rcp: true });
     expect((await from(snapshot.policySlots)).ok).toBe(true);
     const twice = snapshot.policySlots.filter((x) => x.owner === bucket.identityId);
     expect(twice.length).toBe(1);

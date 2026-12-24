@@ -80,14 +80,14 @@ import {
   type ObligationRecord,
   type ResolvedRequest,
 } from '../domain/index.js';
-import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, OBJECT_OWNER_SUBJECT, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry, type UnmodelledSource } from '../transitions/index.js';
+import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, KEY_GRANTS_SUBJECT, OBJECT_OWNER_SUBJECT, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry, type UnmodelledSource } from '../transitions/index.js';
 import { addedPermissions } from './added-permissions.js';
 import { lacksSetOperator } from './atoms.js';
 import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.8.0';
+export const CONCLUSION_RULES_VERSION = '0.9.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -168,7 +168,7 @@ interface Input {
 /** The sources of an entry that are not modelled and can take part in this request. */
 function openSources(entry: RegistryEntry | null, resolved: ResolvedRequest): readonly UnmodelledSource[] {
   const { facts } = resolved;
-  return (entry?.unmodelled ?? []).filter((u) => !((u.without === 'one-account' && facts?.sameAccount === true) || (u.without === 'acls-disabled' && facts?.resource.objectOwner?.state === 'bucket-owner-enforced')));
+  return (entry?.unmodelled ?? []).filter((u) => !((u.without === 'one-account' && facts?.sameAccount === true) || (u.without === 'acls-disabled' && facts?.resource.objectOwner?.state === 'bucket-owner-enforced') || (u.without === 'no-grants' && facts?.resource.keyGrants !== undefined)));
 }
 
 /** Assumptions and attacker choices the conclusion relies on (M2b-R3). */
@@ -183,6 +183,8 @@ function conditionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string>
   }
   const owner = resolved.facts?.resource.objectOwner;
   if (owner !== undefined) assumptions.set(`${owner.assumptionId}\u0000object-owner`, { assumptionId: owner.assumptionId, subject: OBJECT_OWNER_SUBJECT[owner.state] });
+  const grants = resolved.facts?.resource.keyGrants;
+  if (grants !== undefined) assumptions.set(`${grants.assumptionId}\u0000key-grants`, { assumptionId: grants.assumptionId, subject: KEY_GRANTS_SUBJECT });
   const attackerChoices: RequestConclusion['conditions']['attackerChoices'] = [];
   for (const e of resolved.context.entries) {
     if (!referenced.has(e.key.toLowerCase())) continue;

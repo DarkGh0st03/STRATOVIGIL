@@ -101,7 +101,7 @@ an endpoint is `UNKNOWN`.
   not evaluated. AWS also restricts how such a policy may be written, for
   example its wildcards. That is not checked.
 - An object encrypted with a KMS key also needs `kms:Decrypt` on the key. That
-  is a request of its own, and the outcome of this one does not say it. A
+  is a [request of its own](KEY_USE_MODEL.md), and the outcome of this one does not say it. A
   [step that reads an object](../m4a/TRANSITION_HISTORY_MODEL.md#23-the-reading-of-an-object)
   assumes that there is no such key.
 - A Deny of the bucket policy that names the account of the caller is denied

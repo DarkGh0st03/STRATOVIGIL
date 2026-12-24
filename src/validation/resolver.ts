@@ -62,7 +62,7 @@ import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, launchedResource, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.10.0';
+export const RESOLVER_VERSION = '0.11.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -457,7 +457,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     service,
     action: spec.action,
     principal: { kind: principal.kind, arn: principal.arn, accountId: principal.accountId, roleArn, serviceLinked },
-    resource: { arn: spec.resourceArn, accountId: spec.resourceAccountId, service: resourceArn.service, type: resourceType, ...(spec.objectOwner === undefined ? {} : { objectOwner: spec.objectOwner }) },
+    resource: { arn: spec.resourceArn, accountId: spec.resourceAccountId, service: resourceArn.service, type: resourceType, ...(spec.objectOwner === undefined ? {} : { objectOwner: spec.objectOwner }), ...(spec.keyGrants === undefined ? {} : { keyGrants: spec.keyGrants }) },
     sameAccount: principal.accountId === spec.resourceAccountId,
   };
 
@@ -475,6 +475,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   }
 
   if (entry.ownerDeclared !== true && spec.objectOwner !== undefined) inputErrors.push(blocker('object-owner-not-applicable', 'an owner is declared for a resource that is not an object of Amazon S3', [spec.resourceArn]));
+  if (entry.key !== true && spec.keyGrants !== undefined) inputErrors.push(blocker('key-grants-not-applicable', 'the grants of a key are declared for a resource that is not a key of AWS KMS', [spec.resourceArn]));
   if (entry.sameAccountOnly === true) {
     if (!facts.sameAccount) blockers.push(blocker('target-in-another-account', `${spec.action} acts on the account of the caller only`, [spec.resourceArn]));
   }
@@ -832,6 +833,10 @@ function endpointPolicy(ctx: ClassContext): ClassResult {
   if (n.state === 'unknown') return unknownApplicability('network path unknown: a VPC endpoint policy may apply (FR41); no endpoint evidence model in M1');
   const assumption = `assumption:${n.assumptionId}`;
   if (n.state === 'not-via-vpc-endpoint') return notApplicable(`request declared not to traverse a VPC endpoint (assumption ${n.assumptionId})`, [assumption]);
+  if (n.state === 'by-amazon-s3') {
+    if (ctx.entry.key !== true) return unknownApplicability(`Amazon S3 is not modelled as the maker of ${ctx.spec.action}`);
+    return notApplicable(`request declared to be made by Amazon S3 for the caller, which uses no VPC endpoint of the caller (assumption ${n.assumptionId})`, [assumption]);
+  }
   if (ctx.entry.throughEndpoint !== true) return unknownApplicability(`how the policy of a VPC endpoint takes part in ${ctx.spec.action} is not modelled`);
   const c = new Collector();
   c.evidence.push(assumption);

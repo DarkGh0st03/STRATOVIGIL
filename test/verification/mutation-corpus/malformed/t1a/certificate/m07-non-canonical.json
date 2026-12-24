@@ -56,7 +56,7 @@
   ],
   "evaluation": {
     "kind": "canonical",
-    "sha256": "56c0998beb78fc539dae68c5e86b7354783c2b7e903fbc7fd3ac9966134b6c0c",
+    "sha256": "f420719cf2af08a138cdaf7a2fe1f594cad534f8957826c946220ff2f23d1577",
     "size": 17892
   },
   "finalState": {
@@ -108,6 +108,6 @@
     "keyApplicability": "0.4.0",
     "pathContract": "0.1.0",
     "product": "stratovigil@0.0.0",
-    "registry": "0.7.0"
+    "registry": "0.8.0"
   }
 }

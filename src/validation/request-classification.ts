@@ -58,7 +58,7 @@ import {
 } from '../domain/index.js';
 import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { CATALOG_VERSION, CREATED_NAME_ASSUMPTION, CREATED_NAME_SUBJECT, KEY_APPLICABILITY_VERSION, OBJECT_OWNER_SUBJECT, REGISTRY_VERSION, launchedResource } from '../transitions/index.js';
+import { CATALOG_VERSION, CREATED_NAME_ASSUMPTION, CREATED_NAME_SUBJECT, KEY_APPLICABILITY_VERSION, KEY_GRANTS_SUBJECT, OBJECT_OWNER_SUBJECT, REGISTRY_VERSION, launchedResource } from '../transitions/index.js';
 import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
 import { extractAtoms, normalizeKey, readsAnotherForm, type Atom } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.12.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.13.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -199,6 +199,8 @@ function assumptionsOf(resolved: ResolvedRequest, referenced: ReadonlySet<string
   if (launchedResource(resolved.facts?.resource.arn ?? '')?.created === true) out.push({ assumptionId: CREATED_NAME_ASSUMPTION, subject: CREATED_NAME_SUBJECT });
   const owner = resolved.facts?.resource.objectOwner;
   if (owner !== undefined) out.push({ assumptionId: owner.assumptionId, subject: OBJECT_OWNER_SUBJECT[owner.state] });
+  const grants = resolved.facts?.resource.keyGrants;
+  if (grants !== undefined) out.push({ assumptionId: grants.assumptionId, subject: KEY_GRANTS_SUBJECT });
   for (const c of resolved.coverage) for (const e of c.evidence) if (e.startsWith('assumption:')) out.push({ assumptionId: e.slice('assumption:'.length), subject: `policy class ${c.policyClass}` });
   for (const e of resolved.context.entries) {
     if (!referenced.has(normalizeKey(e.key))) continue;

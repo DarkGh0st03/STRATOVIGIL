@@ -181,6 +181,9 @@ these. `validate`, for one candidate of one step, does not use them.
 - [OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md):
   who decides a request to read an object of Amazon S3, and what the request
   has to declare about its owner.
+- [KEY_USE_MODEL.md](phase-08/m4d/KEY_USE_MODEL.md):
+  who decides a request to decrypt with a key of AWS KMS, by the caller or by
+  Amazon S3 for the caller.
 
 ## Reports (M5)
 

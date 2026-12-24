@@ -40,6 +40,8 @@ export const DOC_SOURCES = Object.freeze({
   'EC2-RUN': 'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ExamplePolicies_EC2.html',
   'SAR-S3': 'https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html',
   'STS-AR': 'https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html',
+  'KMS-KEYS': 'https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html',
+  'IAM-FAS': 'https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html',
   'KMS-STATE': 'https://docs.aws.amazon.com/kms/latest/developerguide/key-state.html',
   'S3-SSEKMS': 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html',
   'SQS-KMS': 'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html',
@@ -55,7 +57,7 @@ export const DOC_READ = Object.freeze({
   m2b: '2026-12-08',
   /** IAM-KEYS (cross-service keys), IAM-GROUPS, SAR-SQS, SAR-STS, SAR-S3, STS-AR, KMS-STATE, S3-SSEKMS, SQS-KMS, read for the M2b-R corrections. */
   m2bR: '2026-12-08',
-  /** SAR-IAM, SAR-EC2, IAM-PASSROLE and EC2-RUN, and IAM-BND, IAM-SLR and ORG-RCP again, for the requests that change IAM policies, pass a role or launch an instance. */
+  /** SAR-IAM, SAR-EC2, IAM-PASSROLE and EC2-RUN, and IAM-BND, IAM-SLR and ORG-RCP again, for the requests that change IAM policies, pass a role or launch an instance; KMS-KEYS, IAM-FAS and S3-SSEKMS for the use of a key. */
   m4d: '2026-12-24',
 });
 

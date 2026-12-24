@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * `kms:Decrypt` with one key: the policy of the key, which always takes part,
+ * the policies of the caller, the declared absence of grants, and the call
+ * that Amazon S3 makes for the caller. By the engine and by the verifier;
+ * synthetic evidence only.
+ */
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { WorkerEvaluator } from '../../src/adapters/index.js';
+import { classifySuppliedRequest } from '../../src/application/request-classification.js';
+import { exposeClassification, type SuppliedRequestInput } from '../../src/application/request-exposure.js';
+import type { DeclaredKeyDomain, RequestSpec, ScopedIdentity } from '../../src/domain/index.js';
+import { EvidenceView } from '../../src/verification/evidence-view.js';
+import { policySet } from '../../src/verification/reconstruct.js';
+import { MEMBER, MEMBER2, ORG_ID, type PrincipalSpec, type ResourceSpec } from '../validation/world.js';
+import { CALLER, SESSION, asSession, assumed, doc, environment, inOrganization, supplied, type Case } from './request-world.js';
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+const DIST_WORKER = new URL('../../dist/adapters/iam-evaluator/worker.js', import.meta.url);
+let evaluator: WorkerEvaluator;
+beforeAll(() => {
+  if (!existsSync(fileURLToPath(DIST_WORKER))) throw new Error('run `npm run build` first');
+  evaluator = new WorkerEvaluator({ workerUrl: DIST_WORKER });
+});
+afterAll(async () => {
+  await evaluator.dispose();
+});
+
+const DECRYPT = 'kms:Decrypt';
+const KEY = `arn:aws:kms:eu-west-1:${MEMBER}:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+const LIMIT = `arn:aws:iam::${MEMBER}:policy/limit`;
+const OBJECT = 'arn:aws:s3:::data-1/reports/a.txt';
+const NO_GRANTS = { state: 'none', assumptionId: 'no-grants' } as const;
+const BY_S3 = { state: 'by-amazon-s3', assumptionId: 'read-from-s3' } as const;
+const ROOT = { AWS: `arn:aws:iam::${MEMBER}:root` };
+const on = (Effect: 'Allow' | 'Deny', Condition?: object, extra: object = {}): object => ({ Effect, Action: DECRYPT, Resource: KEY, ...(Condition === undefined ? {} : { Condition }), ...extra });
+const says = (Effect: 'Allow' | 'Deny', Principal: unknown, Condition?: object, extra: object = {}): object => ({ Effect, Principal, Action: DECRYPT, Resource: '*', ...(Condition === undefined ? {} : { Condition }), ...extra });
+/** What AWS writes for a new key: the account decides with its own policies. */
+const ACCOUNT = { Effect: 'Allow', Principal: ROOT, Action: 'kms:*', Resource: '*' };
+const NOTHING = doc({ Effect: 'Allow', Action: 'iam:GetRole', Resource: '*' });
+
+interface Setting {
+  readonly own?: object;
+  readonly key?: object | null | 'unknown';
+  readonly manager?: string | null;
+  readonly grants?: RequestSpec['keyGrants'] | null;
+  readonly boundary?: object;
+  readonly session?: boolean;
+  readonly spec?: Case['spec'];
+  readonly domains?: readonly DeclaredKeyDomain[];
+  readonly world?: Case['world'];
+  readonly account?: string;
+}
+function setting(s: Setting): Case {
+  const asked = s.session === true ? asSession() : {};
+  const account = s.account ?? MEMBER;
+  const arn = KEY.replace(MEMBER, account);
+  const principals: PrincipalSpec[] = [{ arn: CALLER, type: 'role', trust: doc({ Effect: 'Allow', Principal: ROOT, Action: 'sts:AssumeRole' }), inline: { own: s.own ?? doc(on('Allow')) }, boundary: s.boundary === undefined ? null : LIMIT }];
+  const manager = s.manager === undefined ? 'CUSTOMER' : s.manager;
+  const resources = [{ arn, type: 'key', account, policy: s.key === undefined ? doc(ACCOUNT) : s.key, ...(manager === null ? {} : { attributes: [{ name: 'KeyManager', value: manager }] }) }] as unknown as ResourceSpec[];
+  return {
+    ...(s.domains === undefined ? {} : { domains: s.domains }),
+    spec: { ...asked.spec, action: DECRYPT, resourceArn: arn, resourceAccountId: account, ...(s.grants === null ? {} : { keyGrants: s.grants ?? NO_GRANTS }), ...s.spec },
+    world: { ...asked.world, principals, resources, managedPolicies: s.boundary === undefined ? [] : [{ arn: LIMIT, doc: s.boundary }], ...s.world },
+  };
+}
+async function classified(input: SuppliedRequestInput) {
+  const r = await classifySuppliedRequest(input);
+  if (!r.ok) throw new Error(r.issues.join('; '));
+  const { outcome, dependsOn, classification: claim, verification } = r.value;
+  return { outcome, verification: verification.verificationStatus, dependsOn, reasons: claim.reasons.map((x) => x.code), claim, checks: verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail) };
+}
+const outcome = (s: Setting) => classified(supplied(setting(s), evaluator));
+const short = async (s: Setting): Promise<unknown[]> => {
+  const r = await outcome(s);
+  return [r.outcome, r.verification, r.reasons];
+};
+/** What the verifier says of the claim of one setting, given as the claim of another. */
+async function borrowed(from: Setting, to: Setting) {
+  const { claim } = await outcome(from);
+  const input = supplied(setting(to), evaluator);
+  const own = (await classified(input)).claim;
+  const e = await exposeClassification({ ...claim, binding: own.binding }, input);
+  if (!e.ok) throw new Error(e.issues.join('; '));
+  return [e.value.outcome, e.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail)];
+}
+const VALIDATED = ['VALIDATED', 'VERIFIED', []];
+const REJECTED = ['REJECTED', 'VERIFIED', []];
+const by = (...declaredContext: RequestSpec['declaredContext']): NonNullable<Case['spec']> => ({ network: BY_S3, declaredContext });
+
+describe('a key of the account of the caller', () => {
+  it('is used when its policy allows the caller, or allows the account and a policy of the caller allows', async () => {
+    for (const session of [false, true]) {
+      expect(await short({ session })).toEqual(VALIDATED);
+      expect(await short({ session, own: NOTHING, key: doc(says('Allow', { AWS: CALLER })) })).toEqual(VALIDATED);
+      expect(await short({ session, own: NOTHING })).toEqual(REJECTED);
+      // The policies of the caller grant nothing when the policy of the key does not name the account.
+      expect(await short({ session, key: doc(says('Allow', { AWS: `arn:aws:iam::${MEMBER}:role/other` })) })).toEqual(REJECTED);
+      expect(await short({ session, key: doc({ ...ACCOUNT, Action: 'kms:Describe*' }) })).toEqual(REJECTED);
+    }
+  });
+
+  it('says on what the denial rests', async () => {
+    const basis = async (s: Setting) => (await outcome(s)).claim.cells.map((c) => c.basis);
+    expect(await basis({ own: NOTHING })).toEqual(['complete-grant-sources']);
+    expect(await basis({ key: doc(says('Allow', { AWS: `arn:aws:iam::${MEMBER}:role/other` })) })).toEqual(['required-resource-grant']);
+  });
+
+  it('is denied by a Deny of either, by the boundary and by what the organization allows', async () => {
+    for (const session of [false, true]) {
+      expect(await short({ session, own: doc(on('Allow'), on('Deny')) })).toEqual(REJECTED);
+      for (const who of ['*', { AWS: CALLER }]) expect(await short({ session, key: doc(ACCOUNT, says('Deny', who)) }), JSON.stringify(who)).toEqual(REJECTED);
+      // The evaluator denies this too, but does not say which statement does.
+      expect(await short({ session, key: doc(ACCOUNT, says('Deny', ROOT)) })).toEqual(['UNKNOWN', 'VERIFIED', ['deny-not-robust']]);
+      expect(await short({ session, boundary: NOTHING })).toEqual(REJECTED);
+      expect(await short({ session, boundary: doc(on('Allow')) })).toEqual(VALIDATED);
+      expect(await short({ session, world: inOrganization({ 'p-nodecrypt1': doc({ Effect: 'Deny', Action: 'kms:*', Resource: '*' }) }) })).toEqual(REJECTED);
+      expect(await short({ session, world: inOrganization({}, { 'p-nodecrypt2': doc({ Effect: 'Deny', Principal: '*', Action: 'kms:*', Resource: '*' }) }) })).toEqual(REJECTED);
+      expect(await short({ session, world: inOrganization() })).toEqual(VALIDATED);
+    }
+  });
+
+  it('is not limited by the organization when AWS manages it', async () => {
+    const world = inOrganization({}, { 'p-nodecrypt2': doc({ Effect: 'Deny', Principal: '*', Action: 'kms:*', Resource: '*' }) });
+    expect(await short({ manager: 'AWS', world })).toEqual(VALIDATED);
+    expect((await outcome({ manager: null, world })).outcome).toBe('UNKNOWN');
+    expect((await borrowed({ world }, { manager: null, world }))).toEqual(['UNKNOWN', ['who manages the key is not established']]);
+    // Outside an organization, who manages the key changes nothing.
+    expect(await short({ manager: null })).toEqual(VALIDATED);
+  });
+
+  it('is open to a grant until the request says that there is none', async () => {
+    expect(await short({ grants: null })).toEqual(VALIDATED);
+    expect((await outcome({ grants: null, own: NOTHING })).reasons).toContain('unmodelled-grant-source');
+    expect((await outcome({ grants: null, key: doc(says('Allow', { AWS: `arn:aws:iam::${MEMBER}:role/other` })) })).reasons).toContain('unmodelled-grant-source');
+    // A grant only allows: a Deny, and what limits everyone, hold without the declaration.
+    expect(await short({ grants: null, own: doc(on('Allow'), on('Deny')) })).toEqual(REJECTED);
+    const listed = (await outcome({ own: NOTHING })).claim.assumptions;
+    expect(listed).toContainEqual({ assumptionId: 'no-grants', subject: 'the key has no grants' });
+    for (const from of [{ own: NOTHING }, { key: doc(says('Allow', { AWS: `arn:aws:iam::${MEMBER}:role/other` })) }]) expect((await borrowed(from, { ...from, grants: null }))[1]).toContain('the evaluator names a missing policy that is there, or an ACL or a grant of the key may allow');
+  });
+
+  it('stays open when its policy, its account or its evidence does', async () => {
+    for (const s of [{ key: null }, { key: 'unknown' }, { account: MEMBER2, world: inOrganization() }] as const) expect((await outcome(s)).outcome, JSON.stringify(s)).toBe('UNKNOWN');
+    expect((await outcome({ spec: { resourceArn: KEY.replace('1234abcd', 'ffffabcd') } })).outcome).toBe('UNKNOWN');
+    expect((await outcome({ spec: { resourceArn: `arn:aws:kms:eu-west-1:${MEMBER}:alias/data` } })).outcome).toBe('UNKNOWN');
+    expect((await outcome({ spec: { action: 'kms:Encrypt' } })).outcome).toBe('UNKNOWN');
+    expect((await outcome({ spec: { network: { state: 'unknown' } } })).outcome).toBe('UNKNOWN');
+  });
+
+  it('always has a policy: the verifier does not take its absence for one that says nothing', async () => {
+    const { snapshot, store } = supplied(setting({ key: null }), evaluator);
+    const [caller, key] = [CALLER, KEY].map((arn) => snapshot.identities.find((i) => i.arn === arn)) as [ScopedIdentity, ScopedIdentity];
+    const read = async (ref: Parameters<typeof store.read>[0]) => {
+      const got = await store.read(ref);
+      return got.ok ? got.value : null;
+    };
+    const of = (resource: 'bucket' | 'key') => policySet(new EvidenceView(snapshot), read, caller, key, MEMBER, MEMBER, 'read', { trust: false, resource, rcp: true });
+    expect(await of('key')).toEqual({ ok: false, reason: 'the policy of the key is not established' });
+    expect((await of('bucket')).ok).toBe(true);
+    expect(await borrowed({ own: NOTHING }, { own: NOTHING, key: null })).toEqual(['UNKNOWN', ['the policy of the key is not established']]);
+  });
+
+  it('has the account of the caller as a key of its context', async () => {
+    const limited = (account: string): Setting => ({ own: NOTHING, key: doc(says('Allow', { AWS: '*' }, { StringEquals: { 'kms:CallerAccount': account } })) });
+    expect(await short(limited(MEMBER))).toEqual(VALIDATED);
+    expect(await short(limited(MEMBER2))).toEqual(REJECTED);
+    expect((await outcome({ ...limited(MEMBER2), spec: { declaredContext: [assumed('kms:CallerAccount', MEMBER2)] } })).outcome).toBe('UNKNOWN');
+  });
+
+  it('is what the declarations are about, and nothing else is', async () => {
+    const role = { action: 'sts:AssumeRole', resourceArn: `arn:aws:iam::${MEMBER}:role/target` };
+    const refused = await classifySuppliedRequest(supplied({ spec: { ...role, keyGrants: NO_GRANTS } }, evaluator));
+    expect(refused.ok ? refused.value.outcome : 'refused').not.toBe('VALIDATED');
+    expect(refused.ok ? refused.value.classification.reasons.map((r) => r.code) : []).toContain('input:key-grants-not-applicable');
+    const made = await classified(supplied({ spec: { ...role, network: BY_S3 } }, evaluator));
+    expect([made.claim.engineStatus, made.claim.coverage.find((c) => c.policyClass === 'vpc-endpoint')?.applicability]).toEqual(['unknown', 'unknown']);
+    const plain = supplied({ spec: role }, evaluator);
+    const { claim } = await classified(plain);
+    for (const [change, why] of [[{ keyGrants: NO_GRANTS }, 'the grants of a key are declared for what is not a key'], [{ network: BY_S3 }, 'Amazon S3 is said to make a call that is not one with a key']] as const) {
+      const input = supplied({ spec: { ...role, ...change } }, evaluator);
+      const own = (await classified(input)).claim;
+      const e = await exposeClassification({ ...claim, binding: own.binding }, input);
+      expect(e.ok ? e.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail) : [], why).toEqual([why]);
+    }
+  });
+});
+
+describe('a call that Amazon S3 makes for the caller', () => {
+  const only = (Condition: object): object => doc(says('Allow', { AWS: CALLER }, Condition));
+
+  it('says which service makes it, in the region of the key', async () => {
+    for (const Condition of [{ StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' } }, { Bool: { 'aws:ViaAWSService': 'true' } }]) {
+      expect(await short({ key: only(Condition), own: NOTHING, spec: by() })).toEqual(VALIDATED);
+      // Of a call that the caller makes itself nobody says it.
+      const direct = await outcome({ key: only(Condition), own: NOTHING });
+      expect([direct.outcome, direct.claim.keys.map((k) => k.classification)]).toEqual(['UNKNOWN', ['U']]);
+    }
+    for (const Condition of [{ StringEquals: { 'kms:ViaService': 's3.us-east-1.amazonaws.com' } }, { StringEquals: { 'kms:ViaService': 'ec2.eu-west-1.amazonaws.com' } }, { Bool: { 'aws:ViaAWSService': 'false' } }]) expect(await short({ key: only(Condition), own: NOTHING, spec: by() }), JSON.stringify(Condition)).toEqual(REJECTED);
+    for (const other of [assumed('kms:ViaService', 'ec2.eu-west-1.amazonaws.com'), assumed('aws:ViaAWSService', 'false')]) expect((await outcome({ spec: by(other) })).outcome).toBe('UNKNOWN');
+  });
+
+  it('works with the policy that AWS gives to its own key for Amazon S3', async () => {
+    const managed = doc(says('Allow', { AWS: '*' }, { StringEquals: { 'kms:CallerAccount': MEMBER, 'kms:ViaService': 's3.eu-west-1.amazonaws.com' } }, { Action: ['kms:Decrypt', 'kms:GenerateDataKey*'] }));
+    expect(await short({ manager: 'AWS', key: managed, own: NOTHING, spec: by() })).toEqual(VALIDATED);
+    expect((await outcome({ manager: 'AWS', key: managed, own: NOTHING })).outcome).toBe('UNKNOWN');
+  });
+
+  it('lists its declaration', async () => {
+    expect((await outcome({ spec: by() })).claim.assumptions).toContainEqual({ assumptionId: 'read-from-s3', subject: 'policy class vpc-endpoint' });
+  });
+
+  it('leaves open what the keys of the network hold, and which services were called before', async () => {
+    for (const Condition of [{ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } }, { StringEquals: { 'aws:SourceVpce': 'vpce-0a1b' } }, { StringEquals: { 'aws:SourceVpc': 'vpc-0a1b' } }, { 'ForAnyValue:StringEquals': { 'aws:CalledVia': 's3.amazonaws.com' } }, { StringEquals: { 'aws:CalledViaLast': 's3.amazonaws.com' } }]) {
+      expect((await outcome({ own: doc(on('Allow'), on('Deny', Condition)), spec: by() })).outcome, JSON.stringify(Condition)).toBe('UNKNOWN');
+      expect((await outcome({ own: doc(on('Allow', Condition)), spec: by() })).outcome, JSON.stringify(Condition)).toBe('UNKNOWN');
+    }
+    // It is no request without an endpoint: such a key can be declared, or said to vary.
+    const guarded = { own: doc(on('Allow', { StringEquals: { 'aws:SourceVpce': 'vpce-0a1b' } })) };
+    expect(await short({ ...guarded, spec: by(assumed('aws:SourceVpce', 'vpce-0a1b')) })).toEqual(VALIDATED);
+    const varies = await outcome({ ...guarded, spec: by(environment('aws:SourceVpce')) });
+    expect([varies.outcome, varies.dependsOn]).toEqual(['CONDITIONAL', 'aws:sourcevpce']);
+    const from = await outcome({ own: doc(on('Allow', { Null: { 'aws:SourceIp': 'true' } })), spec: by(environment('aws:SourceIp')) });
+    expect([from.outcome, from.dependsOn]).toEqual(['CONDITIONAL', 'aws:sourceip']);
+  });
+
+  it('has the encryption context that the request declares', async () => {
+    const context = 'kms:EncryptionContext:aws:s3:arn';
+    const key = only({ StringEquals: { [context]: OBJECT } });
+    expect((await outcome({ key, own: NOTHING, spec: by() })).outcome).toBe('UNKNOWN');
+    expect(await short({ key, own: NOTHING, spec: by(assumed(context, OBJECT)) })).toEqual(VALIDATED);
+    expect(await short({ key, own: NOTHING, spec: by(assumed(context, 'arn:aws:s3:::data-1')) })).toEqual(REJECTED);
+  });
+
+  it('is not another one', async () => {
+    const via = { StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' } };
+    const claim: Setting = { key: only(via), own: NOTHING, spec: by() };
+    for (const [key, Condition] of [['kms:viaservice', via], ['aws:viaawsservice', { Bool: { 'aws:ViaAWSService': 'true' } }]] as const) {
+      expect(await borrowed({ ...claim, key: only(Condition) }, { ...claim, key: only(Condition), spec: {} })).toEqual(['UNKNOWN', [`key:0:states: ${key}: the possible states are not those established for the verification`]]);
+    }
+    expect((await borrowed(claim, { ...claim, session: true }))[0]).toBe('UNKNOWN');
+    expect(SESSION).toContain(':assumed-role/');
+    expect(ORG_ID.startsWith('o-')).toBe(true);
+  });
+});

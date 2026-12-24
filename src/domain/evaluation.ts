@@ -205,6 +205,8 @@ export const RequestSpec = z.strictObject({
     z.strictObject({ state: z.literal('not-via-vpc-endpoint'), assumptionId: LocalId }),
     /** Through one VPC endpoint, with the text of its policy: no evidence holds either. */
     z.strictObject({ state: z.literal('via-vpc-endpoint'), assumptionId: LocalId, endpointId: z.string().regex(/^vpce-[0-9a-z]{1,64}$/u), policy: z.string().min(1).max(EVALUATION_LIMITS.maxEndpointPolicyLength) }),
+    /** Made by Amazon S3 with the permissions of the caller, for a request that the caller made to it. */
+    z.strictObject({ state: z.literal('by-amazon-s3'), assumptionId: LocalId }),
   ]),
   declaredContext: z.array(DeclaredContextEntry).max(EVALUATION_LIMITS.maxContextEntries),
   /**
@@ -213,6 +215,8 @@ export const RequestSpec = z.strictObject({
    * "bucket owner enforced"). No evidence says it. Left out, it is unknown.
    */
   objectOwner: z.strictObject({ state: z.enum(['bucket-owner', 'bucket-owner-enforced']), assumptionId: LocalId }).optional(),
+  /** For a key of AWS KMS: that it has no grants. No evidence says it. Left out, it is unknown. */
+  keyGrants: z.strictObject({ state: z.literal('none'), assumptionId: LocalId }).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -240,6 +244,8 @@ export const RequestFacts = z.strictObject({
     type: z.string().max(128),
     /** What the request declares of the owner of an object. */
     objectOwner: RequestSpec.shape.objectOwner,
+    /** What the request declares of the grants of a key. */
+    keyGrants: RequestSpec.shape.keyGrants,
   }),
   sameAccount: z.boolean(),
 });

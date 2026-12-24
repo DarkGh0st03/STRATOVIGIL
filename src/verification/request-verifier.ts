@@ -72,9 +72,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.20.0';
+export const REQUEST_VERIFIER_VERSION = '0.21.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.12.0', resolver: '0.10.0', contextBuilder: '0.9.0', conclusionRules: '0.8.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.13.0', resolver: '0.11.0', contextBuilder: '0.10.0', conclusionRules: '0.9.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -135,7 +135,7 @@ interface Actors {
   readonly callerArn: string;
   readonly session: boolean;
   readonly user: boolean;
-  /** The role or the user the call names, or the bucket of its object; null for a resource of Amazon EC2. */
+  /** The role, the user or the key the call names, or the bucket of its object; null for a resource of Amazon EC2. */
   readonly target: ScopedIdentity | null;
 }
 
@@ -147,7 +147,7 @@ const SESSION_ARN = /^arn:[a-z-]+:sts::[0-9]{12}:assumed-role\/([A-Za-z0-9+=,.@_
 interface Act {
   readonly entry: string;
   readonly target: RegExp;
-  /** The policy that the target has of its own and that takes part, with the RCPs: the trust policy of a role that is assumed, or the policy of the bucket of an object. */
+  /** The policy that the target has of its own and that takes part, with the RCPs: the trust policy of a role that is assumed, or the policy of the bucket of an object or of a key. */
   readonly side: 'trust' | 'resource' | null;
   /** The call changes its target, which a service may keep for itself. */
   readonly changes: boolean;
@@ -168,6 +168,8 @@ const PASS: Act = { entry: 'iam-pass-role', target: ROLE_ARN, side: null, change
 const S3_OBJECT = /^(arn:[a-z-]+:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^*?]+$/u;
 /** The bucket policy takes part, and the account of the bucket decides only for the objects that it owns. */
 const READ_OBJECT: Act = { entry: 's3', target: S3_OBJECT, side: 'resource', changes: false };
+/** The policy of a key always has to allow, itself or by giving the decision to the account. */
+const DECRYPT: Act = { entry: 'kms-key', target: /^arn:[a-z-]+:kms:[a-z0-9-]+:[0-9]{12}:key\/[A-Za-z0-9-]+$/u, side: 'resource', changes: false };
 /** The calls that change one role or one user, by their names in the IAM API. */
 const ACTS: ReadonlyMap<string, Act> = new Map([
   ['sts:AssumeRole', ASSUME],
@@ -175,6 +177,7 @@ const ACTS: ReadonlyMap<string, Act> = new Map([
   ['sts:TagSession', TAGGING],
   ['iam:PassRole', PASS],
   ['s3:GetObject', READ_OBJECT],
+  ['kms:Decrypt', DECRYPT],
   ...['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_ROLE] as const),
   ...['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary'].map((n) => [`iam:${n}`, CHANGE_USER] as const),
 ]);
@@ -219,10 +222,11 @@ const SERVICE_OWNED = /:role\/aws-(?:service-role|reserved)\//u;
 
 function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   const act = actOf(spec);
-  if (act === null) return no('only sts:AssumeRole and iam:PassRole on a role, the changes of one role or user, ec2:RunInstances on one resource and s3:GetObject on one object are in the fragment');
+  if (act === null) return no('only sts:AssumeRole and iam:PassRole on a role, the changes of one role or user, ec2:RunInstances on one resource, s3:GetObject on one object and kms:Decrypt with one key are in the fragment');
   // For an object, Block Public Access can deny a caller of another account, and nothing here says how it is set.
   if (act.side !== 'trust' && accountOf(spec.principalArn) !== spec.resourceAccountId) return no('the resource is of another account than the caller');
   if (act !== READ_OBJECT && spec.objectOwner !== undefined) return no('an owner is declared for what is not an object');
+  if (act !== DECRYPT && spec.keyGrants !== undefined) return no('the grants of a key are declared for what is not a key');
   if (act.changes && SERVICE_OWNED.test(spec.resourceArn)) return no('the account does not change a role of a service');
   const launched = launchedOf(spec);
   if (act !== READ_OBJECT && launched?.owned !== false && accountOf(spec.resourceArn) !== spec.resourceAccountId) return no('the resource account is not that of the resource');
@@ -240,10 +244,11 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   if (callerArn.includes(':role/aws-service-role/')) return no('service-linked roles are outside the fragment');
   if (session !== null && spec.sessionPolicy.state !== 'none') return no('the session policy is not declared absent');
   if (spec.network.state === 'unknown' || (spec.network.state === 'via-vpc-endpoint' && act !== READ_OBJECT)) return no('a VPC endpoint policy may take part');
+  if (spec.network.state === 'by-amazon-s3' && act !== DECRYPT) return no('Amazon S3 is said to make a call that is not one with a key');
   const partition = ev.snapshot.scope.partition;
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
   const caller = ev.current('principal', callerArn);
-  const target = launched !== null ? null : act === READ_OBJECT ? ev.current('resource', S3_OBJECT.exec(spec.resourceArn)?.[1] ?? '') : ev.current('principal', spec.resourceArn);
+  const target = launched !== null ? null : act === READ_OBJECT ? ev.current('resource', S3_OBJECT.exec(spec.resourceArn)?.[1] ?? '') : ev.current(act === DECRYPT ? 'resource' : 'principal', spec.resourceArn);
   if (caller === null || (target === null && launched === null)) return no('the caller or the target is not current');
   // The ARN of an object has no account: the evidence about its bucket does.
   if (act === READ_OBJECT && target?.accountId !== spec.resourceAccountId) return no('the bucket is not evidenced in the account of the request');
@@ -359,6 +364,8 @@ const ALWAYS_THROUGH = /^aws:(?:sourcevpc|vpcsourceip)$/u;
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (!canHave(key, none ? [] : values, a.user, spec)) return false;
+  // What the network keys of a request by a service hold is not established.
+  if (spec.network.state === 'by-amazon-s3' && (key === 'aws:sourceip' || THROUGH_ENDPOINT.test(key))) return true;
   if (spec.network.state === 'via-vpc-endpoint') {
     if (THE_VPC.test(key) && sameVpc(key, values, spec) === false) return false;
     if (ALWAYS_THROUGH.test(key)) return !none;
@@ -397,7 +404,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state === 'not-via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
   if (sameVpc(key, [], spec) !== null || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   const launched = launchedOf(spec);
   if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
@@ -448,6 +455,15 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
       return membership(ev, spec.resourceAccountId).role === 'standalone' ? single('D', null) : null;
     case 'aws:resourceaccount':
       return single('D', spec.resourceAccountId);
+    case 'kms:calleraccount':
+      return a.act === DECRYPT ? single('D', accountOf(a.callerArn)) : null;
+    // The keys that a service adds when it asks with the permissions of the caller.
+    case 'aws:viaawsservice':
+      return spec.network.state === 'by-amazon-s3' ? single('D', 'true') : null;
+    case 'kms:viaservice': {
+      const [, partition, , region = ''] = spec.resourceArn.split(':');
+      return spec.network.state === 'by-amazon-s3' && partition === 'aws' ? single('D', `s3.${region}.amazonaws.com`) : null;
+    }
     case 's3:resourceaccount':
       return a.act === READ_OBJECT ? single('D', spec.resourceAccountId) : null;
     case 'aws:principalorgid':
@@ -654,11 +670,13 @@ function missingGrant(denials: readonly string[], scene: Scene): ClassificationC
   }
   if (by.has('scp') || by.has('rcp') || by.has('vpc-endpoint')) return 'complete-filter';
   if (by.has('trust')) return 'required-resource-grant';
+  // A grant can stand in for the policy of a key, and for those of the caller.
+  if (scene.act === DECRYPT) return scene.spec.keyGrants === undefined ? null : by.has('resource') ? 'required-resource-grant' : 'complete-grant-sources';
   // An ACL can grant what no policy does, unless the bucket has none.
   return scene.act === READ_OBJECT && scene.spec.objectOwner?.state !== 'bucket-owner-enforced' ? null : 'complete-grant-sources';
 }
 
-/** Whether a statement of a trust policy or of a bucket policy names the caller itself: the user, the session, or everyone. A role ARN names the role, not its session. */
+/** Whether a statement of a trust policy, or of the policy of a bucket or of a key, names the caller itself: the user, the session, or everyone. A role ARN names the role, not its session. */
 function namesCaller(statement: unknown, scene: Scene): boolean {
   const principal = rec(statement)?.['Principal'];
   const aws = rec(principal)?.['AWS'];
@@ -701,7 +719,7 @@ function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Reb
   if (scene.unread.size > 0) return unknown('a statement was not read');
   if (obs.decision === 'ImplicitlyDenied') {
     const basis = missingGrant(obs.implicitDenials, scene);
-    return basis === null ? unknown('the evaluator names a missing policy that is there, or an ACL may grant') : { decision: 'deny', basis, named: new Set() };
+    return basis === null ? unknown('the evaluator names a missing policy that is there, or an ACL or a grant of the key may allow') : { decision: 'deny', basis, named: new Set() };
   }
   if (scene.act === READ_OBJECT && scene.spec.objectOwner === undefined) return unknown('nobody says who owns the object');
   const by = named(obs.grants.filter((g) => !(g.policyClass === 'rcp' && g.policyName === EVALUATOR_MANAGED_RCP && scene.set.rcpLevels.some((l) => l.target === g.level))), 'Allow');
@@ -772,9 +790,15 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     checks.add('fragment', 'inconclusive', actors.reason);
     return verdict();
   }
-  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.side === 'trust', bucket: actors.value.act.side === 'resource', rcp: actors.value.act.side !== null, unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
+  // An organisation does not limit a key that AWS manages (ORG-RCP).
+  const keyManager = actors.value.act === DECRYPT && actors.value.target !== null ? ev.text(actors.value.target.identityId, 'resource.attr.KeyManager') : 'CUSTOMER';
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.side === 'trust', resource: actors.value.act === DECRYPT ? 'key' : actors.value.act.side === 'resource' ? 'bucket' : null, rcp: actors.value.act.side !== null && keyManager !== 'AWS', unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
   if (!set.ok) {
     checks.add('policies', 'inconclusive', set.reason);
+    return verdict();
+  }
+  if (keyManager !== 'AWS' && keyManager !== 'CUSTOMER' && set.value.rcpLevels.length > 0) {
+    checks.add('policies', 'inconclusive', 'who manages the key is not established');
     return verdict();
   }
   if (groups?.data !== undefined && contradictsManaged(groups.data, ev, set.value.policies.flatMap((p) => p.policyArn ?? []))) {
@@ -946,7 +970,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const required = new Set(assumptions);
   if (spec.data.sessionPolicy.state === 'none' && actors.value.session) required.add(listing(spec.data.sessionPolicy.assumptionId, 'policy class session'));
   if (launchedOf(spec.data)?.id === '*') required.add(listing('model-created-resource-name', 'a resource that the call creates is authorized under the ARN of its type that ends in /*'));
-  const { objectOwner } = spec.data;
+  const { objectOwner, keyGrants } = spec.data;
+  if (keyGrants !== undefined) required.add(listing(keyGrants.assumptionId, 'the key has no grants'));
   if (objectOwner !== undefined) required.add(listing(objectOwner.assumptionId, `the account of the bucket owns the object${objectOwner.state === 'bucket-owner-enforced' ? ', and the bucket has ACLs disabled' : ''}`));
   if (spec.data.network.state !== 'unknown') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
   for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));

@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.7.0';
+export const REGISTRY_VERSION = '0.8.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -65,8 +65,8 @@ export interface ClassRule {
 export interface UnmodelledSource {
   readonly name: string;
   readonly capability: { readonly grant: boolean; readonly deny: boolean };
-  /** When it takes no part: the caller is of the account of the resource, or the bucket of the object is declared to have ACLs disabled. */
-  readonly without: 'nothing' | 'one-account' | 'acls-disabled';
+  /** When it takes no part: the caller is of the account of the resource, the bucket of the object is declared to have ACLs disabled, or the key to have no grants. */
+  readonly without: 'nothing' | 'one-account' | 'acls-disabled' | 'no-grants';
   readonly reason: string;
   readonly citations: readonly Citation[];
 }
@@ -96,6 +96,8 @@ export interface RegistryEntry {
   readonly ownerDeclared?: true;
   /** A request can be made through a VPC endpoint whose policy is declared. Of the others it is not modelled how one takes part. */
   readonly throughEndpoint?: true;
+  /** The resource is a key of AWS KMS. A request can declare that the key has no grants, and that Amazon S3 makes the call for the caller. */
+  readonly key?: true;
   /** The resource is an IAM identity that has to be current in the evidence. */
   readonly targetInEvidence?: true;
   /** The call changes the resource, which an AWS service may keep for itself. */
@@ -307,23 +309,24 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
     service: 'kms',
     actions: ['Decrypt'],
     resourceTypes: ['key'],
+    key: true,
     resourceGrantRequired: 'always',
     classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('KMS-KP', 'Key policies: every KMS key must have exactly one key policy')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
     unmodelled: [
       {
         name: 'kms-grants',
         capability: { grant: true, deny: false },
-        without: 'nothing',
-        reason: 'KMS grants can allow use of a key; grants are not in the M1 evidence model, so grant sources are never complete',
+        without: 'no-grants',
+        reason: 'KMS grants can allow use of a key; grants are not in the M1 evidence model, so grant sources are complete only when the key is declared to have none',
         citations: [C('KMS-KP', 'Key policies, IAM policies and grants')],
       },
     ],
     limitations: [
       AUTHORIZATION_ONLY,
       { text: 'the key state is not evaluated: an operation on a disabled, pending-deletion or unavailable key fails whatever the authorization', citations: [C('KMS-STATE', 'Key states and their effect on operations')] },
-      { text: 'encryption context and ciphertext validity are not evaluated', citations: [C('KMS-KP', 'Key policies')] },
+      { text: 'the encryption context is what the request declares, and whether the key encrypted the data is not evaluated', citations: [C('KMS-KP', 'Key policies')] },
     ],
-    citations: [C('KMS-KP', 'Key policies'), C('ORG-RCP', 'AWS Key Management Service (kms) supports RCPs; not AWS managed keys')],
+    citations: [C('KMS-KP', 'Key policies'), C('KMS-KEYS', 'kms:CallerAccount; kms:ViaService'), C('IAM-FAS', 'Forward access sessions'), C('ORG-RCP', 'AWS Key Management Service (kms) supports RCPs; not AWS managed keys')],
   },
   {
     entryId: 's3',
@@ -434,6 +437,8 @@ export const OBJECT_OWNER_SUBJECT = Object.freeze({
   'bucket-owner': 'the account of the bucket owns the object',
   'bucket-owner-enforced': 'the account of the bucket owns the object, and the bucket has ACLs disabled',
 } as const);
+/** What a declaration about the grants of a key is about. */
+export const KEY_GRANTS_SUBJECT = 'the key has no grants';
 
 /** The assumption of every request about a resource that the call makes. AWS gives it an id only afterwards. */
 export const CREATED_NAME_ASSUMPTION = 'model-created-resource-name';
