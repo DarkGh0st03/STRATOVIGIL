@@ -98,6 +98,10 @@ describe('report', () => {
     expect(await attempt(path.join(beside, 'report.json'))).toBe('published');
     expect(statSync(path.join(beside, 'report.json')).mode & 0o077).toBe(0);
     expect(await writeNewFile(place('x.json'), new Uint8Array(1), [place('no-such-place')])).toMatchObject({ ok: false, code: 'io' });
+    // What cannot be written to its end leaves no part.
+    const part = place('part.json');
+    expect(await writeNewFile(part, 7 as never, [])).toMatchObject({ ok: false, code: 'io' });
+    expect(existsSync(part)).toBe(false);
   });
 
   it('without a record that counts is written like any other, and says why', async () => {

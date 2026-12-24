@@ -42,12 +42,15 @@ wrote the file.
 One section for each question: what was concluded, what it is about, step by
 step, what the conclusion rests on, what is assumed, what is missing or not
 known, how it was computed, where it comes from. The outcome is the first
-line. `--step` gives the whole conclusion and what belongs to that step.
+line. `--step` gives the whole conclusion, what belongs to that step and what is
+not known of the whole history.
 
 Imported data can hold characters that a terminal acts on, that change the
 reading direction or that cannot be seen. They are written as `\u{…}`, and so
 is every line break, so imported data cannot start a line of its own. A
-written `\u{` in the data becomes `\u{5c}u{`. Letters that look alike are not
+written `\u{` in the data becomes `\u{5c}u{`. A row of a table is one line,
+with `;` between its cells: a cell that holds a `;` is written between quotation
+marks, and a quotation mark in it as `\u{22}`. Letters that look alike are not
 marked.
 
 ## HTML

@@ -35,7 +35,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.2.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.2.1';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -120,7 +120,10 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const stated = (stepId: string, key: string): (string | null)[] => {
     const own = specs.get(stepId);
     const values = [...(own?.spec.declaredContext ?? []).map((k) => [k.key, k.value] as const), ...(own?.domains ?? []).map((d) => [d.key, null] as const)].filter(([k]) => k.toLowerCase() === key).map(([, v]) => v);
-    return values.length === 1 && values[0]?.state === 'known-absent' ? [] : values.map((v) => (v?.state === 'present' && typeof v.value === 'string' ? v.value : null));
+    const [only] = values;
+    if (values.length === 0 || (values.length === 1 && only?.state === 'known-absent')) return [];
+    // Said more than once it is not one text, whatever each says.
+    return [values.length === 1 && only?.state === 'present' && typeof only.value === 'string' ? only.value : null];
   };
   const path = describe(p.history, arn, (stepId) => stated(stepId, 'sts:externalid'));
 

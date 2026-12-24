@@ -15,6 +15,12 @@ export function visible(value: string): string {
   return value.replace(/\\(?=u\{)/gu, escaped).replace(UNSEEN, escaped);
 }
 
+/** A cell of a row that is one line with others. Between quotation marks when it could be read as more than one cell. */
+function cell(value: string): string {
+  const shown = visible(value);
+  return /;|^"/u.test(shown) ? `"${shown.replace(/"/gu, '\\u{22}')}"` : shown;
+}
+
 function lines(block: Block): string[] {
   switch (block.kind) {
     case 'text':
@@ -24,7 +30,7 @@ function lines(block: Block): string[] {
     case 'facts':
       return block.rows.map(([term, value]) => `${visible(term)}: ${visible(value)}`);
     case 'table':
-      return block.rows.map((row) => `- ${row.map((cell, i) => `${visible(block.head[i] ?? '')}: ${visible(cell)}`).join('; ')}`);
+      return block.rows.map((row) => `- ${row.map((value, i) => `${visible(block.head[i] ?? '')}: ${cell(value)}`).join('; ')}`);
   }
 }
 

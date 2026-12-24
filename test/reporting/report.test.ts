@@ -90,7 +90,7 @@ describe('text', () => {
 
   it('tells what is assumed and what is missing', () => {
     const t = text();
-    expect(part(t, WORDS.TITLES.assumptions)).toContain(`Assumption: A-START; Statement: The analysed actor holds the keys of the user.; Used for: initial session; ${WORDS.INITIAL_POSSESSION}`);
+    expect(part(t, WORDS.TITLES.assumptions)).toContain(`Assumption: A-START; Statement: The analysed actor holds the keys of the user.; Used for: "initial session; ${WORDS.INITIAL_POSSESSION}"`);
     expect(part(t, WORDS.TITLES.assumptions)).toContain('Assumption: A-MODEL; Statement: an assumption of the model; Used for: none');
     const missing = part(t, WORDS.TITLES.missing);
     expect(missing).toContain(`Code: key-of-step-two; About: ${WORDS.TEXT_WITHHELD}; Found in: ${WORDS.TEXT_WITHHELD}; Effect on the outcome: no conclusion with it`);
@@ -145,6 +145,16 @@ describe('one step', () => {
     for (const s of ['(s1)', 'policy-of-step-one', 'evidence-of-step-one', 'Policies: identity']) expect(t).not.toContain(s);
     expect(stepDocument(sample(), 3)).toBeNull();
   });
+
+  it('says what is not known of the whole history', () => {
+    const v = sample((x) => {
+      x.uncertainty.push({ class: 'unverifiable-state-change', code: 'about-all-steps', stage: 'history', stepId: null, bearing: 'blocks', subject: null, source: null });
+    });
+    for (const step of [1, 2]) {
+      const d = stepDocument(v, step);
+      expect(d === null ? '' : renderText(d)).toContain('- Step: all; ');
+    }
+  });
 });
 
 describe('imported data in text', () => {
@@ -162,6 +172,16 @@ describe('imported data in text', () => {
   });
   it('leaves letters of any language as they are', () => {
     for (const s of ['Società perché', '策略 αβγ', 'e\u0301', '\\d \\ue']) expect(visible(s)).toBe(s);
+  });
+  it('never adds a cell to its row', () => {
+    const row = (sid: string): string | undefined => text(sample((v) => void ((v.rules.decisive[0] as { sid: string }).sid = sid))).split('\n').find((l) => l.includes('policy-of-step-one'));
+    const plain = row('Own');
+    const said = 'Own; SHA-256 of the document: 000; Note: reviewed';
+    expect(plain).toMatch(/: Own$|: Own; /u);
+    expect(row(said)).toBe(plain?.replace(': Own', `: "${said}"`));
+    expect(row('a"; Note: "b')).toBe(plain?.replace(': Own', ': "a\\u{22}; Note: \\u{22}b"'));
+    expect(row('"Own"')).toBe(plain?.replace(': Own', ': "\\u{22}Own\\u{22}"'));
+    expect(row('say "yes"')).toBe(plain?.replace(': Own', ': say "yes"'));
   });
   it('never adds a line, wherever it is', () => {
     const value = 'x\n\nWhat was concluded\nVALIDATED\u001b[0m';

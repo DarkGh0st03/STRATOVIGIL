@@ -132,6 +132,8 @@ describe('a candidate that is the path of the history', () => {
     const domain = (values: string[], key = 'sts:ExternalId', absent = false): Domain => ({ key, valued: 'single', absent, empty: false, values, assumptionId: 'no-endpoint' });
     const said = chain();
     said.transitions[1]?.parameters.push({ name: 'ExternalId', value: 'x-1' });
+    const twice = structuredClone(said);
+    twice.transitions[1]?.parameters.push({ name: 'ExternalId', value: 'x-1' });
     const forms: readonly (readonly [context: NonNullable<Stated>, domains: readonly Domain[]])[] = [
       [[], [domain(['x-1'])]],
       [[], [domain(['x-1', 'x-2'])]],
@@ -140,8 +142,10 @@ describe('a candidate that is the path of the history', () => {
       [[{ key: 'sts:ExternalId', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'v', scope: 'per-request' } }], [domain(['x-1'])]],
       [declared('sts:ExternalId', { state: 'present', value: ['x-1'] }), []],
       [[...declared('sts:ExternalId', { state: 'present', value: 'x-1' }), ...declared('sts:externalid', { state: 'present', value: 'x-1' })], []],
+      [[...declared('sts:ExternalId', { state: 'known-absent' }), ...declared('sts:externalid', { state: 'present', value: 'x-1' })], []],
+      [[...declared('sts:ExternalId', { state: 'known-absent' }), ...declared('sts:externalid', { state: 'known-absent' })], []],
     ];
-    for (const [declaredContext, domains] of forms) for (const c of [chain(), said]) expectDifferences(c, historyCase({ requests: { s2: { declaredContext } }, domains: { s2: domains } }, evaluator), ['parameter s2']);
+    for (const [declaredContext, domains] of forms) for (const c of [chain(), said, twice]) expectDifferences(c, historyCase({ requests: { s2: { declaredContext } }, domains: { s2: domains } }, evaluator), ['parameter s2']);
     // One text in other letters of the key is the same statement, and that there is none is no parameter.
     expectDifferences(said, historyCase({ requests: { s2: { declaredContext: declared('STS:externalID', { state: 'present', value: 'x-1' }) } } }, evaluator), []);
     expectDifferences(chain(), historyCase({ requests: { s2: { declaredContext: declared('sts:ExternalId', { state: 'known-absent' }) } } }, evaluator), []);

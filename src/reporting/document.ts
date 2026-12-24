@@ -197,7 +197,8 @@ export function stepDocument(view: ResultView, step: number): ReportDocument | n
     transitions: [found],
     rules: { ...view.rules, decisive: view.rules.decisive.filter(own) },
     coverage: { ...view.coverage, policySources: view.coverage.policySources.filter(own) },
-    uncertainty: view.uncertainty.filter(own),
+    // What is not known of the whole history bears on every step.
+    uncertainty: view.uncertainty.filter((u) => u.stepId === null || own(u)),
   };
   return {
     label: view.outcome.exposed.label,
