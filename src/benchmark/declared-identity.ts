@@ -37,12 +37,13 @@ export function contradictedIdentities({ steps, requests }: Pick<PathSpec, 'step
     const caller = USER.test(by) ? null : sessions.get(by);
     const called = step.kind === 'assume-role' ? (step.sourceIdentity ?? caller) : undefined;
     const has = new Map([['aws:sourceidentity', caller], ['sts:sourceidentity', called]]);
-    for (const { key, value: v } of spec.data?.declaredContext ?? []) {
+    for (const { key, value: v, justification } of spec.data?.declaredContext ?? []) {
+      // The steps settle it, so it is no variable of the environment either.
       const right = has.get(normalizeKey(key));
       const said = v.state !== 'present' ? null : typeof v.value === 'string' ? v.value : v.value.length === 1 ? v.value[0] : v.value;
-      if (right !== undefined && said !== right) notices.push({ stepId: step.stepId, key });
+      if (right !== undefined && (said !== right || justification.kind === 'environment')) notices.push({ stepId: step.stepId, key });
     }
-    // Nor does it vary: the steps settle it.
+    // Nor does it vary over a domain.
     for (const { key } of (request?.domains ?? []).flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? [])) if (has.get(normalizeKey(key)) !== undefined) notices.push({ stepId: step.stepId, key });
     if (step.kind !== 'assume-role') continue;
     const session = opened(step.roleArn, step.sessionName);

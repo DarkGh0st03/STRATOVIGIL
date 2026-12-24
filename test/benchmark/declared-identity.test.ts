@@ -34,6 +34,12 @@ describe('a declared source identity', () => {
     expect(steps(varies('sts:SourceIdentity'), varies('aws:SourceIdentity'), varies('aws:PrincipalTag/team'))).toEqual(['s1 sts:SourceIdentity', 's2 aws:SourceIdentity']);
   });
 
+  it('is one when it is said to be a variable of the environment, also where nobody has one', () => {
+    const environment = (key: string): Partial<Assumption> => ({ context: [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'identity', scope: 'per-request' } }] });
+    expect(steps(environment('aws:SourceIdentity'), environment('sts:SourceIdentity'), environment('aws:PrincipalTag/team'))).toEqual(['s1 aws:SourceIdentity', 's2 sts:SourceIdentity']);
+    expect(steps(ALICE, { session: sessionIn(ONE, 'elsewhere'), ...environment('aws:SourceIdentity') })).toEqual([]);
+  });
+
   it('is not judged when the path does not say who asks', () => {
     const unknown = { session: sessionIn(ONE, 'elsewhere') };
     expect(steps(ALICE, { ...unknown, ...says('sts:SourceIdentity', 'mallory') }, says('aws:SourceIdentity', 'mallory'))).toEqual([]);
