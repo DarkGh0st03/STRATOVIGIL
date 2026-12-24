@@ -10,17 +10,17 @@
  * confined process says about itself. It is not signed: whoever can write to
  * the host can forge it.
  */
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { FsArtifactStore } from '../../adapters/index.js';
+import { FsArtifactStore, writeNewFile } from '../../adapters/index.js';
 import { canonicalBytes, isSha256Hex, sha256Hex } from '../../foundation/index.js';
 import type { ContainerRuntime } from '../../ports/container-runtime.js';
 import { buildIdentity } from '../build-info.js';
 import { workspaceProblem } from '../workspace.js';
 import { ConfinementRefused, executeConfined, type ConfinedRun } from './execute.js';
 import { APPLICATION_DIRECTORY, DEFAULT_LIMITS, INPUT_DIRECTORY, PROFILE_VERSION, WORKSPACE_DIRECTORY, confinedUser, digestOf, type ConfinementLimits } from './profile.js';
-import { StagingError, collectWorkspace, distributionDigest, giveTo, liesIn, makeWorkspace, stageDirectory, stageFile, stageWorkspace, watchWorkspace, writeNew, type StagedInput } from './staging.js';
+import { StagingError, collectFile, collectWorkspace, distributionDigest, giveTo, liesIn, makeWorkspace, stageDirectory, stageFile, stageWorkspace, watchWorkspace, writeNew, writing, WriteError, type StagedInput } from './staging.js';
 
 export const RECORD_SCHEMA = 'stratovigil.confinement-record/v0.1';
 export const REFUSAL_SCHEMA = 'stratovigil.confinement-refusal/v0.1';
@@ -37,21 +37,33 @@ export const EXIT_STOPPED = 75;
 /** A verification was completed and its status is FAILED: the command published a run, as with 0. */
 const EXIT_VERIFICATION_FAILED = 76;
 
-type FlagKind = 'directory' | 'file' | 'workspace' | 'run' | 'text';
+type FlagKind = 'directory' | 'file' | 'workspace' | 'run' | 'text' | 'new-file';
+/** What a command leaves besides what it prints: one run in a new workspace, one new file, or nothing. */
+type Writes = 'run' | 'file' | 'nothing';
 
 interface CommandProfile {
   readonly flags: Readonly<Record<string, { readonly kind: FlagKind; readonly required: boolean }>>;
-  /** The command publishes exactly one run, in a new workspace. */
-  readonly publishes: boolean;
+  readonly writes: (values: ReadonlyMap<string, string>) => Writes;
 }
+
+const always = (writes: Writes) => (): Writes => writes;
+const OVER_A_RUN = { '--workspace': { kind: 'workspace', required: true }, '--run': { kind: 'run', required: true } } as const;
+const VERIFIED = { ...OVER_A_RUN, '--verification': { kind: 'run', required: false } } as const;
+const GROUPS = { '--group-fixture': { kind: 'directory', required: false }, '--group-config': { kind: 'file', required: false } } as const;
+const ASKED = { ...OVER_A_RUN, '--request': { kind: 'file', required: true }, '--domains': { kind: 'file', required: false }, ...GROUPS } as const;
 
 /** The closed set of confined commands. A command that is not here cannot run confined. */
 const COMMANDS: Readonly<Record<string, CommandProfile>> = Object.freeze({
-  ingest: { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--candidates': { kind: 'file', required: false } }, publishes: true },
-  validate: { flags: { '--workspace': { kind: 'workspace', required: true }, '--run': { kind: 'run', required: true }, '--spec': { kind: 'file', required: true } }, publishes: true },
-  verify: { flags: { '--workspace': { kind: 'workspace', required: true }, '--run': { kind: 'run', required: true } }, publishes: true },
-  inspect: { flags: { '--workspace': { kind: 'workspace', required: true }, '--run': { kind: 'run', required: true }, '--verification': { kind: 'run', required: false } }, publishes: false },
-  'access-review': { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--output': { kind: 'text', required: false } }, publishes: false },
+  ingest: { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--candidates': { kind: 'file', required: false } }, writes: always('run') },
+  validate: { flags: { ...OVER_A_RUN, '--spec': { kind: 'file', required: true } }, writes: always('run') },
+  verify: { flags: OVER_A_RUN, writes: always('run') },
+  inspect: { flags: VERIFIED, writes: always('nothing') },
+  report: { flags: { ...VERIFIED, '--format': { kind: 'text', required: true }, '--output': { kind: 'new-file', required: true } }, writes: always('file') },
+  explain: { flags: { ...VERIFIED, '--step': { kind: 'text', required: false } }, writes: always('nothing') },
+  classify: { flags: { ...ASKED, '--output': { kind: 'text', required: false } }, writes: (values) => (values.get('--output') === 'run' ? 'run' : 'nothing') },
+  'classify-path': { flags: { ...OVER_A_RUN, '--path': { kind: 'file', required: true }, ...GROUPS }, writes: always('run') },
+  'verify-classification': { flags: { ...ASKED, '--classification': { kind: 'file', required: true } }, writes: always('nothing') },
+  'access-review': { flags: { '--fixture': { kind: 'directory', required: true }, '--config': { kind: 'file', required: true }, '--output': { kind: 'text', required: false } }, writes: always('nothing') },
 });
 
 export const USAGE = [
@@ -64,13 +76,22 @@ export const USAGE = [
   '  --image          image.json of the image build, which read the image back',
   '  --records        directory for the record of the run; created when missing;',
   '                   not inside an input or the new workspace',
-  '  --new-workspace  where a command that publishes leaves its workspace; must not exist',
+  '  --new-workspace  where a command that publishes a run leaves its workspace, complete',
+  '                   with what it was given; must not exist',
   '',
   'Commands and arguments, as without confinement and without a workspace to write:',
   '  ingest --fixture <dir> --config <file> [--candidates <file>]',
   '  validate --workspace <dir> --run <ingest-run-id> --spec <file>',
   '  verify --workspace <dir> --run <validate-run-id>',
   '  inspect --workspace <dir> --run <validate-run-id> [--verification <verify-run-id>]',
+  '  report --workspace <dir> --run <run-id> [--verification <verify-run-id>] --format json|html --output <new file>',
+  '  explain --workspace <dir> --run <run-id> [--verification <verify-run-id>] [--step <n>]',
+  '  classify --workspace <dir> --run <ingest-run-id> --request <file> [--domains <file>]',
+  '           [--group-fixture <dir> --group-config <file>] [--output summary|claim|run]',
+  '  classify-path --workspace <dir> --run <ingest-run-id> --path <file>',
+  '           [--group-fixture <dir> --group-config <file>]',
+  '  verify-classification --workspace <dir> --run <ingest-run-id> --request <file> --classification <file>',
+  '           [--domains <file>] [--group-fixture <dir> --group-config <file>]',
   '  access-review --fixture <dir> --config <file> [--output summary|evidence]',
   '',
   'Exit code: the one of the command when it ended by itself; 64 usage; 65 an input',
@@ -100,6 +121,7 @@ interface Request {
   readonly newWorkspace: string | null;
   readonly command: string;
   readonly profile: CommandProfile;
+  readonly writes: Writes;
   readonly values: ReadonlyMap<string, string>;
 }
 
@@ -121,15 +143,16 @@ function parse(args: readonly string[]): Request | null {
     const known = Object.hasOwn(profile.flags, flag) ? profile.flags[flag] : undefined;
     if (known === undefined || values.has(flag) || value === '' || value.startsWith('--')) return null;
     if (known.kind === 'run' && !isSha256Hex(value)) return null;
-    if (known.kind === 'text' && !/^[a-z]+$/.test(value)) return null;
+    if (known.kind === 'text' && !/^[a-z0-9]+$/.test(value)) return null;
     values.set(flag, value);
   }
   const image = own.get('--image');
   const records = own.get('--records');
   const newWorkspace = own.get('--new-workspace') ?? null;
+  const writes = profile.writes(values);
   const complete = Object.entries(profile.flags).every(([flag, { required }]) => !required || values.has(flag));
-  if (image === undefined || records === undefined || !complete || (newWorkspace !== null) !== profile.publishes) return null;
-  return { image, records, newWorkspace, command, profile, values };
+  if (image === undefined || records === undefined || !complete || (newWorkspace !== null) !== (writes === 'run')) return null;
+  return { image, records, newWorkspace, command, profile, writes, values };
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -157,10 +180,21 @@ async function builtImage(file: string): Promise<BuiltImage> {
   return { id: image, distribution, contentSha256 };
 }
 
+/** The file a command is told to write; null when it writes none. */
+const newFileOf = ({ profile, values }: Request): string | null => {
+  const file = [...values].find(([flag]) => profile.flags[flag]?.kind === 'new-file')?.[1];
+  return file === undefined ? null : path.resolve(file);
+};
+/** What a command says of an output that lies over bases, last in its summary: the new workspace holds them already. */
+const COMPLETED_BY_BASES = /,\n {2}"completeWith": "[^"\n]*"(?=\n\}\n?$)/u;
+/** Its name in the output directory of the run. */
+const NEW_FILE = 'output';
+
 /** Refuses places for records and results that would change an input or one another. */
 async function checkPlaces(request: Request): Promise<void> {
   const inputs = [...request.values].filter(([flag]) => ['directory', 'workspace'].includes(request.profile.flags[flag]?.kind ?? '')).map(([, value]) => value);
-  const outputs = [request.records, ...(request.newWorkspace === null ? [] : [request.newWorkspace])];
+  const newFile = newFileOf(request);
+  const outputs = [request.records, ...(request.newWorkspace === null ? [] : [request.newWorkspace]), ...(newFile === null ? [] : [newFile])];
   for (const input of inputs) {
     for (const output of outputs) if (await liesIn(input, output)) throw new StagingError(`${output} is inside an input`);
   }
@@ -178,17 +212,15 @@ async function writeRecord(directory: string, value: unknown): Promise<string> {
 interface Staged {
   readonly argv: string[];
   readonly inputs: StagedInput[];
-  /** Names of the workspace files the run was given, and their size. */
-  readonly given: ReadonlySet<string>;
-  readonly givenBytes: number;
+  /** Copy of the workspace the run is given, which it cannot write; null when it is given none. */
+  readonly base: string | null;
 }
 
 /** Copies every input into the directories of the run and translates the arguments to what the container sees. */
-async function stage(request: Request, input: string, workspace: string): Promise<Staged> {
+async function stage(request: Request, input: string): Promise<Staged> {
   const argv = [`${APPLICATION_DIRECTORY}/dist/application/main.js`, request.command];
   const inputs: StagedInput[] = [];
-  let given: ReadonlySet<string> = new Set();
-  let givenBytes = 0;
+  let base: string | null = null;
   await mkdir(input);
   for (const [flag, value] of request.values) {
     const role = flag.slice(2);
@@ -205,23 +237,24 @@ async function stage(request: Request, input: string, workspace: string): Promis
         break;
       }
       case 'workspace': {
-        const staged = await stageWorkspace(value, request.profile.publishes ? workspace : path.join(input, role));
-        inputs.push(staged.input);
-        given = staged.names;
-        givenBytes = staged.bytes;
-        argv.push(flag, request.profile.publishes ? WORKSPACE_DIRECTORY : `${INPUT_DIRECTORY}/${role}`);
+        base = path.join(input, role);
+        inputs.push(await stageWorkspace(value, base));
+        argv.push('--base', `${INPUT_DIRECTORY}/${role}`, ...(request.writes === 'run' ? ['--into', WORKSPACE_DIRECTORY] : []));
         break;
       }
+      case 'new-file':
+        argv.push(flag, `${WORKSPACE_DIRECTORY}/${NEW_FILE}`);
+        break;
       default:
         argv.push(flag, value);
     }
   }
-  if (request.profile.publishes && !request.values.has('--workspace')) {
-    await makeWorkspace(workspace);
-    argv.push('--workspace', WORKSPACE_DIRECTORY);
-  }
-  return { argv, inputs, given, givenBytes };
+  if (request.writes === 'run' && base === null) argv.push('--workspace', WORKSPACE_DIRECTORY);
+  return { argv, inputs, base };
 }
+
+/** The commands a manifest may name where they are not only the one that published it. */
+const MANIFEST_COMMANDS: Readonly<Record<string, readonly string[]>> = { verify: ['verify', 'verify-classification'], 'classify-path': ['classify'] };
 
 /** The one run the command had to publish, read back with every object it refers to. */
 async function publishedRun(command: string, workspace: string, runs: readonly string[]): Promise<string> {
@@ -231,7 +264,7 @@ async function publishedRun(command: string, workspace: string, runs: readonly s
   try {
     const run = await store.readRun(runId);
     if (!run.ok) throw new StagingError(`the published run is not intact: ${run.error.message}`);
-    if (run.value.manifest.semantic.command !== command) throw new StagingError(`the run did not publish a manifest of ${command}`);
+    if (!(MANIFEST_COMMANDS[command] ?? [command]).includes(run.value.manifest.semantic.command)) throw new StagingError(`the run did not publish a manifest of ${command}`);
   } finally {
     await store.dispose();
   }
@@ -258,6 +291,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
   const input = path.join(scratch, 'in');
   const workspace = path.join(scratch, 'workspace');
   let pending: string | null = null;
+  let placed: string | null = null;
   try {
     if (/[,"\r\n]/.test(scratch)) throw new StagingError('the path of the temporary directory cannot be mounted');
     if (newWorkspace !== null) {
@@ -267,19 +301,27 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     }
     await checkPlaces(request);
     const image = await builtImage(request.image);
-    const staged = await stage(request, input, workspace);
+    const newFile = newFileOf(request);
+    if (newFile !== null) {
+      if (await lstat(newFile).then(() => true, () => false)) throw new StagingError('the file to write exists already');
+      if (!(await stat(path.dirname(newFile))).isDirectory()) throw new StagingError('the file to write is not in a directory');
+    }
+    const staged = await stage(request, input);
+    const writable = request.writes !== 'nothing';
+    if (request.writes === 'run') await makeWorkspace(workspace);
+    else if (writable) await mkdir(workspace);
     const user = confinedUser();
     // Readable for the user of the run also where the caller's files are private; the mount keeps the inputs unchanged.
     await giveTo(user, input);
-    if (request.profile.publishes) await giveTo(user, workspace);
+    if (writable) await giveTo(user, workspace);
     await mkdir(request.records, { recursive: true });
 
-    const bounds = { files: staged.given.size + limits.outputFiles, bytes: staged.givenBytes + limits.outputBytes };
+    const bounds = { files: limits.outputFiles, bytes: limits.outputBytes };
     const startedAt = new Date().toISOString();
     const profile = { version: PROFILE_VERSION, command, limits: { ...limits } };
     const distribution = dependencies.distribution ?? (await distributionDigest());
     const common = { profile, inputs: staged.inputs };
-    const withinBounds = request.profile.publishes ? await watchWorkspace(workspace, bounds, limits.outputBytes) : () => Promise.resolve(true);
+    const excess = writable ? await watchWorkspace(workspace, bounds, limits.outputBytes) : () => Promise.resolve(null);
     let run: ConfinedRun;
     try {
       if (image.distribution !== distribution) throw new ConfinementRefused(['the image was built from another build than this wrapper']);
@@ -288,10 +330,10 @@ export async function runConfined(args: readonly string[], dependencies: Confine
         distribution,
         argv: staged.argv,
         input,
-        workspace: request.profile.publishes ? workspace : null,
+        workspace: writable ? workspace : null,
         user,
         limits,
-        withinBounds,
+        excess,
         ...(dependencies.signal === undefined ? {} : { signal: dependencies.signal }),
       });
     } catch (error) {
@@ -307,18 +349,27 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     }
 
     let outputs: Record<string, unknown> | null = null;
-    let unusable: string | null = null;
-    if (run.ending === 'exited' && (run.exitCode === 0 || run.exitCode === EXIT_VERIFICATION_FAILED) && newWorkspace !== null) {
-      await mkdir(path.dirname(path.resolve(newWorkspace)), { recursive: true });
-      pending = await mkdtemp(`${path.resolve(newWorkspace)}.incomplete-`);
-      try {
-        const collected = await collectWorkspace(workspace, staged.given, bounds, pending);
-        outputs = { run: await publishedRun(command, pending, collected.runs), files: collected.added.length, bytes: collected.addedBytes, sha256: collected.sha256 };
-      } catch (error) {
-        unusable = messageOf(error);
+    let fault: { readonly ending: 'unusable-output' | 'not-written'; readonly message: string } | null = null;
+    // The result is in its place before the record says so, and goes again when the record cannot be written.
+    try {
+      if (run.ending === 'exited' && (run.exitCode === 0 || run.exitCode === EXIT_VERIFICATION_FAILED) && newWorkspace !== null) {
+        await writing(mkdir(path.dirname(path.resolve(newWorkspace)), { recursive: true }));
+        pending = await writing(mkdtemp(`${path.resolve(newWorkspace)}.incomplete-`));
+        const collected = await collectWorkspace(workspace, staged.base, bounds, pending);
+        const published = await publishedRun(command, pending, collected.runs);
+        await writing(rename(pending, newWorkspace));
+        [pending, placed] = [null, newWorkspace];
+        outputs = { run: published, files: collected.added.length, bytes: collected.addedBytes, sha256: collected.sha256 };
+      } else if (run.ending === 'exited' && run.exitCode === 0 && newFile !== null) {
+        const bytes = await collectFile(workspace, NEW_FILE, bounds);
+        const written = await writeNewFile(newFile, bytes, []);
+        if (!written.ok) throw new WriteError(written.message);
+        placed = newFile;
+        outputs = { file: sha256Hex(bytes), bytes: bytes.byteLength };
       }
+    } catch (error) {
+      fault = { ending: error instanceof WriteError ? 'not-written' : 'unusable-output', message: messageOf(error) };
     }
-    const usable = run.ending === 'exited' && unusable === null;
     const record = await writeRecord(request.records, {
       schema: RECORD_SCHEMA,
       ...common,
@@ -330,7 +381,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       engine: run.engine,
       build: await buildIdentity(),
       outputs,
-      ending: unusable === null ? run.ending : 'unusable-output',
+      ending: fault?.ending ?? run.ending,
       exitCode: run.exitCode,
       containerRemoved: run.removed,
       leftovers: run.leftovers,
@@ -339,25 +390,22 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       wallMs: run.wallMs,
       peakMemory: 'not-measured',
     });
+    placed = null;
     if (!run.removed || run.leftovers.length > 0) say({ warning: 'containers left behind', thisRun: !run.removed, earlier: run.leftovers });
-    if (!usable) {
-      say({ result: 'stopped', ending: unusable === null ? run.ending : 'unusable-output', message: unusable, record });
-      return EXIT_STOPPED;
+    if (run.ending !== 'exited' || fault !== null) {
+      say({ result: 'stopped', ending: fault?.ending ?? run.ending, message: fault?.message ?? null, record });
+      return fault?.ending === 'not-written' ? EXIT_IOERR : EXIT_STOPPED;
     }
-    if (pending !== null && newWorkspace !== null) {
-      await rename(pending, newWorkspace);
-      pending = null;
-    }
-    io.out(run.stdout);
+    io.out(newWorkspace === null ? run.stdout : run.stdout.replace(COMPLETED_BY_BASES, ''));
     io.error(run.stderr);
-    say({ result: 'confined', exitCode: run.exitCode, workspace: outputs === null ? null : newWorkspace, record });
+    say({ result: 'confined', exitCode: run.exitCode, workspace: outputs === null ? null : newWorkspace, ...(outputs === null || newFile === null ? {} : { file: newFile }), record });
     return run.exitCode;
   } catch (error) {
     const isInput = error instanceof StagingError || (error instanceof Error && 'path' in error && 'code' in error && error.code === 'ENOENT');
     say({ result: isInput ? 'input-error' : 'store-error', message: messageOf(error), published: false });
     return isInput ? EXIT_DATAERR : EXIT_IOERR;
   } finally {
-    if (pending !== null) await rm(pending, { recursive: true, force: true });
+    for (const left of [pending, placed]) if (left !== null) await rm(left, { recursive: true, force: true });
     await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
   }
 }

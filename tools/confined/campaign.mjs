@@ -15,7 +15,7 @@
  * when every check passed.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arch, availableParallelism, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -88,6 +88,9 @@ export function unreached(endings) {
   ];
   return kinds.filter(([, is]) => !endings.some(is)).map(([problem]) => problem);
 }
+
+/** The arguments of a native command as the profile takes them: the base is the workspace, and the output is not named. @param {readonly string[]} args */
+export const confinedForm = (args) => args.filter((a, i) => a !== '--into' && args[i - 1] !== '--into').map((a) => (a === '--base' ? '--workspace' : a));
 
 /** @param {readonly number[]} values */
 export function summary(values) {
@@ -205,6 +208,11 @@ async function several(items, work) {
 export async function campaign(image, reportFile, { quick = false, sizes: measured = true } = {}) {
   if (existsSync(reportFile)) throw new Error(`${reportFile} exists`);
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'stratovigil-campaign-')));
+  // Every run gets this as its temporary directory, so that what one leaves behind is seen.
+  const temporary = path.join(scratch, 'temporary');
+  mkdirSync(temporary);
+  const callers = ['TMPDIR', 'TEMP', 'TMP'].map((name) => /** @type {const} */ ([name, process.env[name]]));
+  for (const [name] of callers) process.env[name] = temporary;
   const all = forms(image, scratch);
   /** @type {readonly ('native' | 'confined')[]} */
   const kinds = image === null ? ['native'] : ['native', 'confined'];
@@ -257,23 +265,26 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
         item.change?.(files);
         const input = saved(`later-${String(i)}`, files);
         for (const kind of kinds) {
+          // Confined, a given workspace is always a read-only base and the output is always apart.
+          const needs = kind === 'confined' && item.needs === '--base' ? 'verify' : item.needs;
           const help = (await (kind === 'native' ? node([path.join(DIST, 'main.js'), '--help']) : node([path.join(DIST, 'confinement', 'main.js'), '--help']))).text;
-          if (!help.split('\n').some((line) => line.startsWith(`  ${item.needs} `) || (item.needs.startsWith('--') && line.includes(`${item.needs} `)))) {
-            notRun.push({ case: item.name, form: kind, reason: `this build has no ${item.needs}${kind === 'native' ? '' : ' in the confined profile'}` });
+          if (!help.split('\n').some((line) => line.startsWith(`  ${needs} `) || (needs.startsWith('--') && line.includes(`${needs} `)))) {
+            notRun.push({ case: item.name, form: kind, reason: `this build has no ${needs}${kind === 'native' ? '' : ' in the confined profile'}` });
             continue;
           }
           const before = await chain(all, 'native', input, `${input}-for-${kind}`);
           const fresh = `${input}-${kind}-new`;
-          const args = item.args.map((a) => a.replace('@workspace', before.workspace).replace('@input', input).replace('@new', fresh).replace(/^@(ingest|validate|verify)$/, (_, command) => String(before.runs[String(command)])));
+          const args = (kind === 'native' ? item.args : confinedForm(item.args)).map((a) => a.replace('@workspace', before.workspace).replace('@input', input).replace('@new', fresh).replace(/^@(ingest|validate|verify)$/, (_, command) => String(before.runs[String(command)])));
           const kept = readdirSync(path.join(before.workspace, 'runs')).length;
-          const ran = await (kind === 'native' ? all.native(args) : all.confined(args));
+          const ran = await (kind === 'native' ? all.native(args) : all.confined(args, item.publishes === true ? fresh : undefined));
           const text = item.writes === true && existsSync(fresh) ? readFileSync(fresh, 'utf8') : ran.text;
           note(`${item.name}, ${kind}`, [
             ...(before.at === 'end' ? [] : ['the chain before it failed']),
             ...(ran.code === item.exit ? [] : [`exit code ${String(ran.code)}, not ${String(item.exit)}`]),
             ...(item.exit === 0 && CONTROL.test(text) ? ['characters that direct a terminal'] : []),
             ...(item.forbidden?.test(text) === true ? ['markup that is not text'] : []),
-            ...((item.exit !== 0 || item.needs === '--base') && readdirSync(path.join(before.workspace, 'runs')).length !== kept ? ['the given workspace changed'] : []),
+            ...((item.exit !== 0 || item.needs === '--base' || kind === 'confined') && readdirSync(path.join(before.workspace, 'runs')).length !== kept ? ['the given workspace changed'] : []),
+            ...(kind === 'confined' && item.exit !== 0 && existsSync(fresh) ? ['a command that failed left a result'] : []),
           ], { exit: ran.code });
         }
       }
@@ -327,6 +338,9 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
       });
     });
 
+    const left = leftBehind(scratch, temporary);
+    note('no run left a temporary directory or a part of a result', left, null);
+
     /** @type {Json | null} */
     let engine = null;
     if (image !== null) {
@@ -351,9 +365,19 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
     process.stderr.write(`${String(checks.filter((c) => c.passed).length)} of ${String(checks.length)} checks passed, ${String(notRun.length)} not run\n`);
     if (!report.passed) process.exitCode = 1;
   } finally {
+    for (const [name, value] of callers) {
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    }
     rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
   }
 }
+
+/** What the wrapper makes for a run and has to remove. @param {string} results @param {string} temporary */
+export const leftBehind = (results, temporary) => [
+  ...readdirSync(temporary).filter((name) => name.startsWith('stratovigil-confined-')),
+  ...readdirSync(results).filter((name) => name.includes('.incomplete-')),
+];
 
 /** @param {string} directory @returns {number} */
 function sizeOf(directory) {

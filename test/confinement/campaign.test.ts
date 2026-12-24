@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** The cases of the campaign without a container, and the rules it judges with. */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { campaign, documents, failedVerification, outcome, problems, summary, unreached, whole } from '../../tools/confined/campaign.mjs';
+import { campaign, confinedForm, documents, failedVerification, leftBehind, outcome, problems, summary, unreached, whole } from '../../tools/confined/campaign.mjs';
 import { CANARY, FORGED, HOSTILE, LATER, baseline, enlarge } from '../../tools/confined/inputs.mjs';
 import { Scratch, requireBuild } from '../application/m3-world.js';
 
@@ -67,6 +68,26 @@ describe('the cases', () => {
     const observations = (files: typeof small): unknown[] => (files['bundle.json'] as { observations: unknown[] }).observations;
     expect(observations(large).slice(0, observations(small).length)).toEqual(observations(small));
     expect(observations(large)).toHaveLength(observations(small).length + 3 * 4);
+  });
+});
+
+it('finds what a run left behind, and nothing else', () => {
+  const [results, temporary] = [scratch.fresh('results'), scratch.fresh('temporary')];
+  for (const directory of [path.join(results, 'a-verify'), path.join(temporary, 'node-cache')]) mkdirSync(directory, { recursive: true });
+  expect(leftBehind(results, temporary)).toEqual([]);
+  for (const directory of [path.join(results, 'a.incomplete-x1'), path.join(temporary, 'stratovigil-confined-x2')]) mkdirSync(directory);
+  expect(leftBehind(results, temporary)).toEqual(['stratovigil-confined-x2', 'a.incomplete-x1']);
+});
+
+describe('the form of a case', () => {
+  it('names the given workspace and leaves the place of the output to the wrapper', () => {
+    expect(confinedForm(['verify', '--base', 'w', '--into', 'n', '--run', 'r'])).toEqual(['verify', '--workspace', 'w', '--run', 'r']);
+    const plain = ['report', '--workspace', 'w', '--format', 'json', '--output', 'n'];
+    expect(confinedForm(plain)).toEqual(plain);
+  });
+
+  it('gives a new workspace to every case that publishes', () => {
+    for (const item of LATER) expect(item.publishes === true, item.name).toBe(item.args.includes('--into') || (item.args[0] === 'classify' && item.args.at(-1) === 'run'));
   });
 });
 

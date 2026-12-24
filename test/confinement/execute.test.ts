@@ -13,7 +13,7 @@ const request = (changes: Partial<ConfinedRequest> = {}): ConfinedRequest => ({
   user: '10001:10001',
   // Shorter than the time limit of a test, so that a bound that does not work gives a failed expectation.
   limits: { ...DEFAULT_LIMITS, wallMs: 5_000 },
-  withinBounds: () => Promise.resolve(true),
+  excess: () => Promise.resolve(null),
   ...changes,
 });
 const forever = (): Promise<never> => new Promise(() => undefined);
@@ -83,13 +83,18 @@ describe('the end of a run', () => {
   });
 
   it('kills when the workspace passes its bound, or cannot be measured', async () => {
-    for (const withinBounds of [() => Promise.resolve(false), () => Promise.reject(new Error('unreadable'))]) {
-      expect(await executeConfined(runtimeWith({ behaviour: forever }), request({ withinBounds })), String(withinBounds)).toMatchObject({ ending: 'output-limit' });
+    const measures: [string, ReturnType<typeof request>['excess']][] = [
+      ['output-limit', () => Promise.resolve('output-limit')],
+      ['disk-space', () => Promise.resolve('disk-space')],
+      ['output-limit', () => Promise.reject(new Error('unreadable'))],
+    ];
+    for (const [ending, excess] of measures) {
+      expect(await executeConfined(runtimeWith({ behaviour: forever }), request({ excess })), String(excess)).toMatchObject({ ending });
     }
   });
 
   it('finds a workspace past its bound also when the command ended first', async () => {
-    expect(await executeConfined(new FakeRuntime(), request({ withinBounds: () => Promise.resolve(false) }))).toMatchObject({ ending: 'output-limit' });
+    for (const ending of ['output-limit', 'disk-space'] as const) expect(await executeConfined(new FakeRuntime(), request({ excess: () => Promise.resolve(ending) }))).toMatchObject({ ending });
   });
 
   it('kills when the output passes its bound', async () => {

@@ -4,7 +4,7 @@
  * host: its inputs are copied into directories made for it, and what it wrote
  * is read back, checked and copied out only after its container has ended.
  */
-import { chmod, chown, copyFile, lstat, mkdir, open, opendir, realpath, statfs } from 'node:fs/promises';
+import { chmod, chown, copyFile, lstat, mkdir, open, opendir, realpath, rm, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boundedRead, errorCode } from '../../adapters/fs-common.js';
@@ -12,10 +12,16 @@ import { OPERATION_LIMITS } from '../../adapters/fs-operation-log.js';
 import { ARTEFACT_JSON_LIMITS, MAX_STORED_OBJECT_BYTES, OperationRecord } from '../../domain/index.js';
 import { decodeJson, sha256Hex } from '../../foundation/index.js';
 import { packageRoot } from '../workspace.js';
+import type { Excess } from './execute.js';
 
 /** An input or an output that may not cross the border of the run. */
 export class StagingError extends Error {
   override readonly name = 'StagingError';
+}
+
+/** A place of the caller, or the disk, does not take what a run gave. */
+export class WriteError extends Error {
+  override readonly name = 'WriteError';
 }
 
 const MAX_INPUT_FILES = 100_000;
@@ -197,29 +203,21 @@ export async function makeWorkspace(target: string): Promise<void> {
   for (const directory of STORE_DIRECTORIES) await mkdir(path.join(target, directory), { recursive: true });
 }
 
-export interface StagedWorkspace {
-  readonly input: StagedInput;
-  readonly names: ReadonlySet<string>;
-  readonly bytes: number;
-}
-
 /** Copies a workspace for a run. Each file must be what its name says. */
-export async function stageWorkspace(source: string, target: string): Promise<StagedWorkspace> {
+export async function stageWorkspace(source: string, target: string): Promise<StagedInput> {
   const real = await inputDirectory(source);
   await makeWorkspace(target);
   const files = [];
-  let bytes = 0;
-  for (const { name, size } of await filesBelow(real, { files: MAX_INPUT_FILES, bytes: MAX_INPUT_BYTES })) {
+  for (const { name } of await filesBelow(real, { files: MAX_INPUT_FILES, bytes: MAX_INPUT_BYTES })) {
     if (name.startsWith('tmp/') || OPERATION_FILE.test(name)) continue; // of earlier commands; never part of a run
     const sha256 = namedDigest(name);
     if (sha256 === null) throw new StagingError(`${name} is not a file of a workspace`);
     await copyIn(path.join(real, name), path.join(target, name));
     if ((await digestOfFile(path.join(target, name), MAX_STORED_OBJECT_BYTES)) !== sha256) throw new StagingError(`${name} does not have the content its name says`);
     files.push({ name, sha256 });
-    bytes += size;
   }
   if (files.length === 0) throw new StagingError(`${source} is not a workspace`);
-  return { input: { role: 'workspace', sha256: digestOfList(files) }, names: new Set(files.map((f) => f.name)), bytes };
+  return { role: 'workspace', sha256: digestOfList(files) };
 }
 
 /** Gives a directory tree to the user of the run, where the host lets the caller do so. */
@@ -243,17 +241,17 @@ const DISK_MARGIN_BYTES = 256 * 1024 * 1024;
 /**
  * Measures a workspace during a run: its files against `bounds`, and what its
  * disk lost, because a file that was deleted while open still grows and has no
- * name. Only the losses from one measure to the next are added up, so space
- * that another program frees later or earlier hides nothing.
+ * name. The loss is counted from the most free space seen since the start, so
+ * space that another program frees before the loss hides nothing, and a
+ * temporary file of another program counts once and only while it is there.
  */
-export async function watchWorkspace(directory: string, bounds: Bounds, addedBytes: number, free = freeSpace): Promise<() => Promise<boolean>> {
-  let last = await free(directory);
-  let lost = 0;
+export async function watchWorkspace(directory: string, bounds: Bounds, addedBytes: number, free = freeSpace): Promise<() => Promise<Excess | null>> {
+  let most = await free(directory);
   return async () => {
     const now = await free(directory);
-    lost += Math.max(0, last - now);
-    last = now;
-    return lost <= addedBytes + DISK_MARGIN_BYTES && (await withinBounds(directory, bounds));
+    most = Math.max(most, now);
+    if (!(await withinBounds(directory, bounds))) return 'output-limit';
+    return most - now > addedBytes + DISK_MARGIN_BYTES ? 'disk-space' : null;
   };
 }
 
@@ -274,43 +272,70 @@ export interface CollectedWorkspace {
 
 /**
  * Reads what a run left in its workspace, after its container is gone, and
- * copies it to `target`. Every file must belong to the layout and be what its
- * name says, a record of an operation has to follow its contract, and no file that was given may be missing.
+ * copies it to `target` beside the files of `base`, the workspace it was given
+ * and could not write. Every file must belong to the layout and be what its
+ * name says, and a record of an operation has to follow its contract.
  */
-export async function collectWorkspace(source: string, given: ReadonlySet<string>, bounds: Bounds, target: string): Promise<CollectedWorkspace> {
+export async function collectWorkspace(source: string, base: string | null, bounds: Bounds, target: string): Promise<CollectedWorkspace> {
   await makeWorkspace(target);
   const added = [];
   const runs = [];
   let addedBytes = 0;
-  let known = 0;
-  for (const { name, size } of await filesBelow(source, bounds)) {
-    const isRecord = OPERATION_FILE.test(name);
-    const named = namedDigest(name);
-    if (named === null && !isRecord) throw new StagingError(`the run left ${name}, which is not a file of a workspace`);
-    const read = await boundedRead(path.join(source, name), MAX_STORED_OBJECT_BYTES);
-    const sha256 = read.state === 'read' ? sha256Hex(read.bytes) : null;
-    if (read.state !== 'read' || sha256 === null || (isRecord ? !isOperationRecord(name, read.bytes) : sha256 !== named)) throw new StagingError(`the run left ${name} with other content than its name says`);
-    await writeNew(path.join(target, name), read.bytes);
-    if (given.has(name)) {
-      known += 1;
-      continue;
-    }
-    added.push({ name, sha256 });
-    addedBytes += size;
-    if (name.startsWith('runs/')) runs.push(sha256);
+  const given = new Set<string>();
+  for (const { name } of base === null ? [] : await filesBelow(base, { files: MAX_INPUT_FILES, bytes: MAX_INPUT_BYTES })) {
+    given.add(name);
+    await writeNew(path.join(target, name), await checked(path.join(base ?? '', name), name, 'the copy of the workspace has'));
   }
-  if (known !== given.size) throw new StagingError('the run removed files it was given');
+  for (const { name, size } of await filesBelow(source, bounds)) {
+    const bytes = await checked(path.join(source, name), name, 'the run left');
+    if (given.has(name)) continue; // The same content, since both are what the name says.
+    await writeNew(path.join(target, name), bytes);
+    added.push({ name, sha256: sha256Hex(bytes) });
+    addedBytes += size;
+    if (name.startsWith('runs/')) runs.push(path.basename(name, '.json'));
+  }
   return { added: added.map((f) => f.name), addedBytes, sha256: digestOfList(added), runs };
 }
 
-/** Writes a file that must not exist, down to the disk. */
-export async function writeNew(file: string, bytes: Uint8Array): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  const handle = await open(file, 'wx');
+/** The bytes of one file of a workspace, which must be what its name says. */
+async function checked(file: string, name: string, who: string): Promise<Uint8Array> {
+  const isRecord = OPERATION_FILE.test(name);
+  const named = namedDigest(name);
+  if (named === null && !isRecord) throw new StagingError(`${who} ${name}, which is not a file of a workspace`);
+  const read = await boundedRead(file, MAX_STORED_OBJECT_BYTES);
+  if (read.state !== 'read' || (isRecord ? !isOperationRecord(name, read.bytes) : sha256Hex(read.bytes) !== named)) throw new StagingError(`${who} ${name} with other content than its name says`);
+  return read.bytes;
+}
+
+/** The one file a run was told to write, read after its container is gone. */
+export async function collectFile(source: string, name: string, bounds: Bounds): Promise<Uint8Array> {
+  const files = await filesBelow(source, bounds);
+  if (files.length !== 1 || files[0]?.name !== name) throw new StagingError(`the run left ${String(files.length)} files instead of the one it was told to write`);
+  const read = await boundedRead(path.join(source, name), MAX_STORED_OBJECT_BYTES);
+  if (read.state !== 'read') throw new StagingError(`the file the run wrote cannot be read: ${read.state}`);
+  return read.bytes;
+}
+
+/** The same work, with a failure of it told apart from a fault of what the run left. */
+export async function writing<T>(work: Promise<T>): Promise<T> {
   try {
-    await handle.writeFile(bytes);
-    await handle.sync();
+    return await work;
+  } catch (error) {
+    throw new WriteError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Writes a file that must not exist, down to the disk, and leaves no part of it. */
+export async function writeNew(file: string, bytes: Uint8Array): Promise<void> {
+  await writing(mkdir(path.dirname(file), { recursive: true }));
+  const handle = await writing(open(file, 'wx'));
+  let written = false;
+  try {
+    await writing(handle.writeFile(bytes));
+    await writing(handle.sync());
+    written = true;
   } finally {
     await handle.close();
+    if (!written) await rm(file, { force: true });
   }
 }

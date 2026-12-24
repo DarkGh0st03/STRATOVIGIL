@@ -4,7 +4,7 @@
  * this process, on the directories the container would see.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -13,10 +13,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { runCli as RunCli } from '../../src/application/cli.js';
 import { runConfined } from '../../src/application/confinement/command.js';
 import { DEFAULT_LIMITS, type ConfinementLimits } from '../../src/application/confinement/profile.js';
-import { watchWorkspace } from '../../src/application/confinement/staging.js';
+import { WriteError, watchWorkspace, writeNew } from '../../src/application/confinement/staging.js';
 import { visible } from '../../src/application/confinement/text.js';
-import { OperationRecord } from '../../src/domain/index.js';
+import { LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_SCHEMA } from '../../src/domain/index.js';
 import { sha256Hex } from '../../src/foundation/index.js';
+import { SCRATCH as WORLDS, groupRun } from '../application/classify-world.js';
 import { M3_FIXTURES, ROOT, Scratch, expectedOutcomes, requireBuild } from '../application/m3-world.js';
 import { DISTRIBUTION, FakeRuntime, IMAGE, type Started } from './fake-runtime.js';
 
@@ -52,6 +53,7 @@ function imageFile(changes: Json = {}): string {
 interface Outcome {
   readonly code: number;
   readonly out: string;
+  readonly error: string;
   readonly report: Json;
   readonly records: Json[];
   readonly workspace: string;
@@ -74,7 +76,7 @@ async function confined(args: readonly string[], options: { behaviour?: FakeRunt
   for (const name of names) expect(name).toBe(`${sha256Hex(readFileSync(path.join(recordsDirectory, name)))}.json`);
   const last = text.error.lastIndexOf('\n{\n');
   const report = text.error.includes('{\n') ? parse(text.error.slice(last === -1 ? text.error.indexOf('{\n') : last)) : {};
-  return { code, out: text.out, report, records: names.map((n) => parse(readFileSync(path.join(recordsDirectory, n), 'utf8'))), workspace, runtime };
+  return { code, out: text.out, error: text.error, report, records: names.map((n) => parse(readFileSync(path.join(recordsDirectory, n), 'utf8'))), workspace, runtime };
 }
 
 const tree = (directory: string): string[] => readdirSync(directory, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => `${path.relative(directory, path.join(e.parentPath, e.name))} ${sha256Hex(readFileSync(path.join(e.parentPath, e.name)))}`).sort();
@@ -91,15 +93,16 @@ beforeAll(async () => {
   expect(os.tmpdir()).toBe(temporary);
   ({ runCli } = (await import(pathToFileURL(path.join(ROOT, 'dist', 'application', 'cli.js')).href)) as { runCli: typeof RunCli });
   ingested = await confined(INGEST);
-  expect(ingested.code, ingested.out).toBe(0);
+  expect([ingested.code, existsSync(ingested.workspace)], ingested.error).toEqual([0, true]);
   ingestRun = String(parse(ingested.out)['runId']);
 });
-afterAll(() => { scratch.dispose(); });
+afterAll(() => { scratch.dispose(); WORLDS.dispose(); });
 
 describe('a chain of confined commands', () => {
   it('gives the frozen outcome and the native digests, and never changes the workspace it reads', async () => {
     const before = tree(ingested.workspace);
     const validated = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', path.join(FIXTURE, 'validation-spec.json')]);
+    expect(validated.code, JSON.stringify(validated.report)).toBe(0);
     const validateRun = String(parse(validated.out)['runId']);
     const verified = await confined(['verify', '--workspace', validated.workspace, '--run', validateRun]);
     const inspected = await confined(['inspect', '--workspace', verified.workspace, '--run', validateRun, '--verification', String(parse(verified.out)['runId'])], { publishes: false });
@@ -148,6 +151,240 @@ describe('a chain of confined commands', () => {
     expect(outcome.code).toBe(0);
     expect(outcome.records[0]).toMatchObject({ outputs: null });
     expect([...((outcome.runtime.container?.['Mounts'] ?? []) as Json[])].map((m) => m['Destination'])).toEqual(['/in']);
+  });
+});
+
+describe('a workspace that is given', () => {
+  const REQUEST = {
+    schema: 'stratovigil.request-spec/v0.1', requestId: 'req-1', principalArn: 'arn:aws:iam::111111111111:role/t1-caller', action: 'sts:AssumeRole', resourceArn: 'arn:aws:iam::111111111111:role/t1-target', resourceAccountId: '111111111111',
+    sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [],
+  };
+  const file = (name: string, text: string): string => {
+    const at = scratch.fresh(name);
+    writeFileSync(at, text);
+    return at;
+  };
+  const SPEC = path.join(FIXTURE, 'validation-spec.json');
+  const argvOf = (o: Outcome): string[] => ((o.runtime.container?.['Args'] ?? []) as string[]).slice(1);
+  let validated: Outcome;
+  let view: string[];
+  let asked: string[];
+  beforeAll(async () => {
+    validated = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC]);
+    expect(validated.code, JSON.stringify(validated.report)).toBe(0);
+    view = ['--workspace', validated.workspace, '--run', String(parse(validated.out)['runId'])];
+    asked = ['--workspace', ingested.workspace, '--run', ingestRun, '--request', file('request.json', JSON.stringify(REQUEST))];
+  });
+
+  it('is a base the run cannot write, and what the run writes is apart', () => {
+    expect(argvOf(validated)).toEqual(['validate', '--base', '/in/workspace', '--into', '/workspace', '--run', ingestRun, '--spec', '/in/spec/validation-spec.json']);
+    const mounts = (validated.runtime.container?.['Mounts'] ?? []) as Json[];
+    expect(mounts.map((m) => [m['Destination'], m['RW']])).toEqual([['/in', false], ['/workspace', true]]);
+  });
+
+  it('is not counted as output of the run', async () => {
+    const [record = {}] = validated.records;
+    const outputs = record['outputs'] as { files: number; bytes: number };
+    const [before, after] = [tree(ingested.workspace), tree(validated.workspace)];
+    expect(outputs.files).toBe(after.filter((f) => !before.includes(f)).length);
+    // Room for what is added is enough, although the new workspace holds more.
+    const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC], { limits: { outputFiles: outputs.files } });
+    expect(outcome.code).toBe(0);
+    expect((await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC], { limits: { outputFiles: outputs.files - 1 } })).report).toMatchObject({ ending: 'output-limit' });
+  });
+
+  it('stays complete in the new workspace when the run writes a file of it again', async () => {
+    const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC], {
+      behaviour: async (s) => {
+        const done = await product(s);
+        cpSync(path.join(s.mounts.get('/in') ?? '', 'workspace', 'objects'), path.join(s.mounts.get('/workspace') ?? '', 'objects'), { recursive: true, force: true });
+        return done;
+      },
+    });
+    expect(outcome.code).toBe(0);
+    expect((outcome.records[0]?.['outputs'] as Json)['files']).toBe((validated.records[0]?.['outputs'] as Json)['files']);
+  });
+
+  it.each(['json', 'html'])('gives a report as %s in one new file, as the native command does', async (format) => {
+    const [native, output] = [scratch.fresh(`native.${format}`), scratch.fresh(`report.${format}`)];
+    expect(await runCli(['report', ...view, '--format', format, '--output', native], { out: () => undefined, error: () => undefined })).toBe(0);
+    const outcome = await confined(['report', ...view, '--format', format, '--output', output], { publishes: false });
+    expect([outcome.code, outcome.report['file'], outcome.report['workspace']]).toEqual([0, output, null]);
+    const bytes = readFileSync(output);
+    expect(bytes.equals(readFileSync(native))).toBe(true);
+    expect(outcome.records).toEqual([expect.objectContaining({ ending: 'exited', outputs: { file: sha256Hex(bytes), bytes: bytes.byteLength } })]);
+    expect(argvOf(outcome)).toEqual(expect.arrayContaining(['--output', '/workspace/output']));
+    expect(JSON.stringify(outcome.records)).not.toContain(scratch.dir);
+  });
+
+  it.each<[string, (directory: string) => void]>([
+    ['nothing', (w) => { rmSync(path.join(w, 'output')); }],
+    ['one more file', (w) => { writeFileSync(path.join(w, 'more'), 'x'); }],
+    ['a file with another name', (w) => { cpSync(path.join(w, 'output'), path.join(w, 'other')); rmSync(path.join(w, 'output')); }],
+    ['a link', (w) => { rmSync(path.join(w, 'output')); symlinkSync('/etc/passwd', path.join(w, 'output')); }],
+  ])('gives no report when the run leaves %s', async (_name, spoil) => {
+    const output = scratch.fresh('report.json');
+    const outcome = await confined(['report', ...view, '--format', 'json', '--output', output], { publishes: false, behaviour: async (s) => { const done = await product(s); spoil(s.mounts.get('/workspace') ?? ''); return done; } });
+    expect([outcome.code, outcome.out, existsSync(output)]).toEqual([75, '', false]);
+    expect(outcome.records).toEqual([expect.objectContaining({ ending: 'unusable-output', outputs: null })]);
+  });
+
+  it('keeps no file of a report that failed or was stopped', async () => {
+    const output = scratch.fresh('report.json');
+    const failing = async (code: number): Promise<Outcome> => confined(['report', ...view, '--format', 'json', '--output', output], { publishes: false, behaviour: async (s) => ({ ...(await product(s)), code }) });
+    expect([(await failing(74)).code, (await failing(137)).code, existsSync(output)]).toEqual([74, 75, false]);
+  });
+
+  it('writes a report only to a new file in a directory outside the inputs', async () => {
+    const existing = file('existing', 'kept');
+    const link = scratch.fresh('link');
+    symlinkSync(scratch.fresh('nowhere'), link);
+    for (const output of [existing, link, path.join(scratch.fresh('missing'), 'r.json'), path.join(existing, 'r.json'), path.join(validated.workspace, 'r.json')]) {
+      const outcome = await confined(['report', ...view, '--format', 'json', '--output', output], { publishes: false });
+      expect([outcome.code, outcome.runtime.steps, outcome.records], output).toEqual([65, [], []]);
+    }
+    expect(readFileSync(existing, 'utf8')).toBe('kept');
+  });
+
+  it('gives a report that only its owner can read, also when the name ends with a slash', async () => {
+    const output = scratch.fresh('report.json');
+    const outcome = await confined(['report', ...view, '--format', 'json', '--output', `${output}${path.sep}`], { publishes: false });
+    expect([outcome.code, outcome.report['file']]).toEqual([0, output]);
+    if (process.platform !== 'win32') expect(statSync(output).mode & 0o777).toBe(0o600);
+    expect((outcome.records[0]?.['outputs'] as Json)['file']).toBe(sha256Hex(readFileSync(output)));
+  });
+
+  it('says that a report could not be written, in the record too', async () => {
+    const directory = scratch.fresh('gone');
+    mkdirSync(directory);
+    const outcome = await confined(['report', ...view, '--format', 'json', '--output', path.join(directory, 'r.json')], { publishes: false, behaviour: async (s) => { const done = await product(s); rmSync(directory, { recursive: true }); return done; } });
+    expect([outcome.code, outcome.out, outcome.report['ending'], existsSync(directory)]).toEqual([74, '', 'not-written', false]);
+    expect(outcome.records).toEqual([expect.objectContaining({ ending: 'not-written', exitCode: 0, outputs: null })]);
+  });
+
+  it('says that a new workspace found its place taken, and leaves what is there', async () => {
+    const workspace = scratch.fresh('workspace');
+    const outcome = await confined(INGEST, { workspace, behaviour: async (s) => { const done = await product(s); mkdirSync(workspace); writeFileSync(path.join(workspace, 'theirs'), 'x'); return done; } });
+    expect([outcome.code, outcome.out, readdirSync(workspace)]).toEqual([74, '', ['theirs']]);
+    expect(outcome.records).toEqual([expect.objectContaining({ ending: 'not-written', outputs: null })]);
+    expect(readdirSync(path.dirname(workspace)).filter((n) => n.includes('.incomplete-'))).toEqual([]);
+  });
+
+  it.each(['a report', 'a workspace'])('removes %s that has no record', async (what) => {
+    const [records, workspace, output] = [scratch.fresh('records'), scratch.fresh('workspace'), scratch.fresh('report.json')];
+    let recorded = true;
+    const behaviour: FakeRuntime['behaviour'] = async (s) => { const done = await product(s); rmSync(records, { recursive: true }); writeFileSync(records, ''); recorded = false; return done; };
+    const args = what === 'a report' ? ['report', ...view, '--format', 'json', '--output', output] : INGEST;
+    const io = { text: '' };
+    const code = await runConfined(['--image', imageFile(), '--records', records, ...(what === 'a report' ? [] : ['--new-workspace', workspace]), ...args], { runtime: Object.assign(new FakeRuntime(), { behaviour }), distribution: DISTRIBUTION, limits: DEFAULT_LIMITS, io: { out: (t) => { io.text += t; }, error: () => undefined } });
+    expect([code, io.text, recorded, existsSync(output), existsSync(workspace)]).toEqual([74, '', false, false, false]);
+  });
+
+  it('leaves no part of a file that could not be written', async () => {
+    const at = scratch.fresh('part');
+    await expect(writeNew(at, 1 as unknown as Uint8Array)).rejects.toBeInstanceOf(WriteError);
+    expect(existsSync(at)).toBe(false);
+    writeFileSync(at, 'kept');
+    await expect(writeNew(at, new Uint8Array(1))).rejects.toBeInstanceOf(WriteError);
+    expect(readFileSync(at, 'utf8')).toBe('kept');
+  });
+
+  it('is stopped while it writes a report past the bound', async () => {
+    const outcome = await confined(['report', ...view, '--format', 'json', '--output', scratch.fresh('report.json')], { publishes: false, limits: { outputBytes: 10, wallMs: 5000 }, behaviour: async (s) => { await product(s); return new Promise(() => undefined); } });
+    expect([outcome.code, outcome.report['ending']]).toEqual([75, 'output-limit']);
+  });
+
+  it('says nothing of bases beside a workspace that is complete', async () => {
+    expect(validated.out).not.toContain('completeWith');
+    const text = JSON.stringify({ result: 'x', completeWith: 'the bases it was made over' }, null, 2);
+    const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC], { behaviour: async (s) => ({ ...(await product(s)), stdout: `${text}\n` }) });
+    expect(outcome.out).toBe('{\n  "result": "x"\n}\n');
+  });
+
+  it.each<[string, 'in' | 'workspace', string]>([
+    ['the copy of it was changed', 'in', 'the copy of the workspace has'],
+    ['the run left a file of its name with other content', 'workspace', 'the run left'],
+  ])('is not put together when %s', async (_name, where, message) => {
+    const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', SPEC], {
+      behaviour: async (s) => {
+        const done = await product(s);
+        const [given = ''] = readdirSync(path.join(s.mounts.get('/in') ?? '', 'workspace', 'runs'));
+        const file = path.join(...(where === 'in' ? [s.mounts.get('/in') ?? '', 'workspace'] : [s.mounts.get('/workspace') ?? '']), 'runs', given);
+        rmSync(file, { force: true });
+        writeFileSync(file, '{}');
+        return done;
+      },
+    });
+    expect([outcome.code, outcome.report['ending'], existsSync(outcome.workspace)]).toEqual([75, 'unusable-output', false]);
+    expect(outcome.report['message']).toMatch(new RegExp(`^${message} runs/.* with other content`, 'u'));
+  });
+
+  it('explains a result, classifies a request and checks the claim, writing nothing', async () => {
+    const same = async (args: readonly string[]): Promise<Outcome> => {
+      const lines: string[] = [];
+      const code = await runCli(args, { out: (l) => { lines.push(l); }, error: (l) => { lines.push(l); } });
+      const outcome = await confined(args, { publishes: false });
+      expect([outcome.code, outcome.out]).toEqual([code, `${lines.join('\n')}\n`]);
+      expect(code).toBe(0);
+      expect(outcome.records).toEqual([expect.objectContaining({ outputs: null })]);
+      expect(((outcome.runtime.container?.['Mounts'] ?? []) as Json[]).map((m) => m['Destination'])).toEqual(['/in']);
+      return outcome;
+    };
+    await same(['explain', ...view]);
+    await same(['explain', ...view, '--step', '1']);
+    await same(['classify', ...asked]);
+    const claim = await same(['classify', ...asked, '--output', 'claim']);
+    await same(['verify-classification', ...asked, '--classification', file('claim.json', claim.out)]);
+  });
+
+  it('publishes a classification, which is verified as any other run', async () => {
+    const classified = await confined(['classify', ...asked, '--output', 'run']);
+    expect(classified.code, JSON.stringify(classified.report)).toBe(0);
+    const verified = await confined(['verify', '--workspace', classified.workspace, '--run', String(parse(classified.out)['runId'])]);
+    expect(verified.code, JSON.stringify(verified.report)).toBe(0);
+    expect([verified.code, parse(verified.out)['verificationStatus']]).toEqual([0, 'VERIFIED']);
+  });
+
+  it('publishes a declared path, which is verified as any other run', async () => {
+    const { at, request, groups } = await groupRun();
+    const asks = parse(readFileSync(request, 'utf8')) as typeof REQUEST;
+    const [from, to] = [asks.principalArn, asks.resourceArn].map((arn) => ({ kind: 'principal', arn }));
+    const spec = {
+      schema: PATH_SPEC_SCHEMA,
+      historyId: 'h-1',
+      candidate: {
+        candidateId: 'declared-1',
+        initialState: { foothold: from, capabilities: [LONG_TERM_CAPABILITY], abstractState: [] },
+        goal: { kind: 'action-on-resource', action: 'sts:AssumeRole', resource: to },
+        transitions: [{ step: 1, family: 'assume-role', actor: from, target: to, parameters: [{ name: 'RoleSessionName', value: 'session-s1' }] }],
+        controlledParameters: [],
+        assumptions: [{ assumptionId: 'no-endpoint', statement: 'nothing else is on the network' }],
+        domain: { accountIds: [asks.resourceAccountId], regions: [], services: ['sts'] },
+        bounds: { maxSteps: 4, maxBranches: 1, maxEvaluations: 8 },
+      },
+      start: asks.principalArn,
+      steps: [{ kind: 'assume-role', stepId: 's1', roleArn: asks.resourceArn, sessionName: 'session-s1', sourceIdentity: null, sessionTags: [], transitiveTagKeys: [], sessionPolicy: false }],
+      requests: [{ stepId: 's1', spec: asks, domains: [] }],
+    };
+    const args = ['classify-path', '--workspace', at.workspace, '--run', at.run, '--path', file('path.json', JSON.stringify(spec)), '--group-fixture', groups.fixture, '--group-config', groups.config];
+    const classified = await confined(args);
+    expect(classified.code, JSON.stringify(classified.report) + classified.error).toBe(0);
+    const verified = await confined(['verify', '--workspace', classified.workspace, '--run', String(parse(classified.out)['runId'])]);
+    expect(verified.code, JSON.stringify(verified.report)).toBe(0);
+    expect(parse(verified.out)['verificationStatus']).toBe('VERIFIED');
+    // Last, because the native command writes into the workspace it is given.
+    const lines: string[] = [];
+    expect(await runCli(args, { out: (l) => { lines.push(l); }, error: (l) => { lines.push(l); } })).toBe(0);
+    expect(parse(classified.out)['semanticDigest']).toBe(parse(lines.join('\n'))['semanticDigest']);
+  });
+
+  it('gives the inputs of a declared path to the run', async () => {
+    const groups = path.join(ROOT, 'test', 'fixtures', 'iam-group', 'review-a');
+    const outcome = await confined(['classify-path', '--workspace', ingested.workspace, '--run', ingestRun, '--path', file('path.json', '{}'), '--group-fixture', groups, '--group-config', `${groups}.config.json`]);
+    expect(outcome.code).toBe(65);
+    expect((outcome.records[0]?.['inputs'] as Json[]).map((i) => i['role'])).toEqual(['workspace', 'path', 'group-fixture', 'group-config']);
+    expect(argvOf(outcome)).toEqual(['classify-path', '--base', '/in/workspace', '--into', '/workspace', '--run', ingestRun, '--path', expect.stringMatching(/^\/in\/path\//), '--group-fixture', '/in/group-fixture', '--group-config', '/in/group-config/review-a.config.json']);
+    expect(existsSync(outcome.workspace)).toBe(false);
   });
 });
 
@@ -233,13 +470,12 @@ describe('a run that gives no result', () => {
   });
 
   it.each(['given', 'written'])('is unusable when a file it was %s is missing', async (which) => {
-    const given = new Set(tree(ingested.workspace).map((line) => line.split(' ')[1]));
     const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', ingestRun, '--spec', path.join(FIXTURE, 'validation-spec.json')], {
       behaviour: async (s) => {
         const done = await product(s);
-        const [file] = objects(s.mounts.get('/workspace') ?? '').filter((f) => given.has(path.basename(f)) === (which === 'given'));
-        if (file === undefined) throw new Error('nothing to remove');
-        rmSync(file);
+        const files = objects(which === 'given' ? path.join(s.mounts.get('/in') ?? '', 'workspace') : (s.mounts.get('/workspace') ?? ''));
+        if (files.length === 0) throw new Error('nothing to remove');
+        for (const file of files) rmSync(file);
         return done;
       },
     });
@@ -378,25 +614,29 @@ describe('the measure of a workspace', () => {
   it('counts what the disk lost, also when no file shows it', async () => {
     const directory = scratch.fresh('measured');
     mkdirSync(directory);
-    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe(true);
+    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBeNull();
     // As if the disk had lost more than the bound and the margin.
-    expect(await (await watchWorkspace(directory, wide, -1e15))()).toBe(false);
+    expect(await (await watchWorkspace(directory, wide, -1e15))()).toBe('disk-space');
     writeFileSync(path.join(directory, 'x'), 'x'.repeat(1001));
-    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe(false);
+    expect(await (await watchWorkspace(directory, wide, 1e15))()).toBe('output-limit');
+    // What is in the workspace is the first thing to say.
+    expect(await (await watchWorkspace(directory, wide, -1e15))()).toBe('output-limit');
   });
 
   it.each<[string, readonly number[], readonly boolean[]]>([
     ['the bound and 256 MiB, and no more', [5000, 5000 - 1000 - 256, 5000 - 1000 - 257], [true, false]],
-    ['losses that another program hides by freeing space', [5000, 4300, 6000, 5300], [true, true, false]],
+    ['a loss after another program freed space', [5000, 6500, 5300, 5200], [true, true, false]],
     ['a loss once', [5000, 4000, 4000, 4000], [true, true, true]],
+    ['temporary files of another program only while they are there', [5000, 4000, 5000, 4000, 5000, 4000], [true, true, true, true, true]],
+    ['small losses that add up', [5000, 4600, 4200, 3800, 3700], [true, true, true, false]],
     ['nothing when space is only freed', [5000, 6000, 9000, 9000], [true, true, true]],
-  ])('adds up %s', async (_name, free, expected) => {
+  ])('counts %s', async (_name, free, expected) => {
     const directory = scratch.fresh('measured');
     mkdirSync(directory);
     const MiB = 1024 * 1024;
     const values = [...free];
     const within = await watchWorkspace(directory, wide, 1000 * MiB, () => Promise.resolve((values.shift() ?? 0) * MiB));
-    for (const answer of expected) expect(await within()).toBe(answer);
+    for (const answer of expected) expect(await within()).toBe(answer ? null : 'disk-space');
   });
 
   it('is asked during a run', async () => {
@@ -443,6 +683,11 @@ describe('arguments', () => {
     ['an option twice', [...own, '--image', IMAGE, '--new-workspace', 'w', ...INGEST]],
     ['a run id that is a path', [...own, '--new-workspace', 'w', 'verify', '--workspace', 'x', '--run', '../x']],
     ['a missing argument', [...own, '--new-workspace', 'w', 'verify', '--workspace', 'x']],
+    ['a new workspace for a classification that is only printed', [...own, '--new-workspace', 'w', 'classify', '--workspace', 'x', '--run', 'a'.repeat(64), '--request', 'y', '--output', 'claim']],
+    ['no new workspace for a classification that is published', [...own, 'classify', '--workspace', 'x', '--run', 'a'.repeat(64), '--request', 'y', '--output', 'run']],
+    ['a new workspace for a report', [...own, '--new-workspace', 'w', 'report', '--workspace', 'x', '--run', 'a'.repeat(64), '--format', 'json', '--output', 'z']],
+    ['a report without its file', [...own, 'report', '--workspace', 'x', '--run', 'a'.repeat(64), '--format', 'json']],
+    ['a base, as in the native form', [...own, '--new-workspace', 'w', 'verify', '--base', 'x', '--run', 'a'.repeat(64)]],
     ['an output form with other characters', [...own, 'access-review', '--fixture', 'x', '--config', 'y', '--output', 'a b']],
   ])('refuses %s', async (_name, args) => {
     expect(await run(args)).toBe(64);

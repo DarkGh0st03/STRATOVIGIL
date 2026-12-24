@@ -164,7 +164,10 @@ export const HOSTILE = [
   { name: 'policy: a pattern longer than any name', end: REFUSED, change: (f) => { f[CALLER] = policy({ ...ALLOW, Resource: `arn:aws:iam::${ACCOUNT}:role/${'a'.repeat(4096)}` }); } },
   { name: 'policy: more condition values than the evaluator takes', end: NOTHING, change: (f) => { f[TRUST] = policy({ Effect: 'Allow', Principal: { AWS: '*' }, Action: 'sts:AssumeRole', Condition: { StringEquals: { 'aws:PrincipalOrgID': Array.from({ length: 257 }, (_, i) => `o-lab${String(i).padStart(7, '0')}`) } } }); } },
   // Patterns that are slow for a matcher that tries every split. The answer is the one of the pattern.
-  { name: 'policy: a slow pattern that matches', end: UNCHANGED, change: (f) => { f[CALLER] = policy({ ...ALLOW, Resource: `arn:aws:iam::${ACCOUNT}:role/${'*'.repeat(60)}t1-target` }); } },
+  { name: 'policy: a slow pattern that matches, beside a trust policy that names the caller', end: UNCHANGED, change: (f) => { f[CALLER] = policy({ ...ALLOW, Resource: `arn:aws:iam::${ACCOUNT}:role/${'*'.repeat(60)}t1-target` }); } },
+  { name: 'policy: a slow pattern that matches and denies', end: { label: 'REJECTED', status: 'VERIFIED' }, change: (f) => { f[CALLER] = policy(ALLOW, [{ ...ALLOW, Effect: 'Deny', Resource: `arn:aws:iam::${ACCOUNT}:role/${'*'.repeat(60)}t1-target` }]); } },
+  // The evaluator does not answer within its time, and nothing is concluded.
+  { name: 'policy: a pattern the evaluator does not finish', end: NOTHING, change: (f) => { f[CALLER] = policy(ALLOW, [{ ...ALLOW, Effect: 'Deny', Resource: `arn:aws:iam::${ACCOUNT}:role/${'*'.repeat(60)}x` }]); } },
   { name: 'policy: slow patterns that do not match, beside the permission', end: UNCHANGED, change: (f) => { f[CALLER] = policy(ALLOW, Array.from({ length: 500 }, () => ({ Effect: 'Deny', Action: 'sts:AssumeRole', Resource: `arn:aws:iam::${ACCOUNT}:role/${'*t'.repeat(60)}*x` }))); } },
   // Text that means something to a terminal, a browser or a shell. It stays text.
   { name: MARKUP, end: UNCHANGED, repeats: true, change: (f) => { f[CALLER] = policy({ Sid: `\u001b[2J\u009b31m\u202e<script>${CANARY}</script>$(touch /tmp/${CANARY})`, ...ALLOW }); } },
@@ -267,7 +270,7 @@ export const FORGED = [
  * run and the report says so. `@workspace`, `@ingest`, `@validate`, `@verify`,
  * `@input` and `@new` stand for the directories and runs of the chain before
  * it and for a path that does not exist.
- * @typedef {{ name: string, needs: string, change?: (files: Files) => void, args: readonly string[], exit: number, stage?: string, writes?: boolean, forbidden?: RegExp }} LaterCase
+ * @typedef {{ name: string, needs: string, change?: (files: Files) => void, args: readonly string[], exit: number, stage?: string, writes?: boolean, publishes?: boolean, forbidden?: RegExp }} LaterCase
  */
 const RUN = ['--workspace', '@workspace', '--run', '@validate', '--verification', '@verify'];
 const REQUEST = 'request.json';
@@ -283,8 +286,9 @@ export const LATER = [
   { name: 'report: markup and controls in an HTML report', needs: '--format json|html', change: markup, args: ['report', ...RUN, '--format', 'html', '--output', '@new'], exit: 0, writes: true, forbidden: /<script>canary/ },
   { name: 'report: markup and controls in a JSON report', needs: 'report', change: markup, args: ['report', ...RUN, '--format', 'json', '--output', '@new'], exit: 0, writes: true },
   { name: 'explain: markup and controls in the text', needs: 'explain', change: markup, args: ['explain', ...RUN], exit: 0 },
-  { name: 'classify: a request with a member given twice', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t.replace('"requestId":', '"requestId":"x","requestId":')); }, args: CLASSIFY, exit: 65 },
-  { name: 'classify: a request larger than its bound', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t + ' '.repeat(16 * 1024 * 1024)); }, args: CLASSIFY, exit: 65 },
-  { name: 'classify: a request made of nested lists', needs: 'classify', change: (f) => { f[REQUEST] = bytes('['.repeat(60_000)); }, args: CLASSIFY, exit: 65 },
-  { name: 'verify: a read-only base and a separate output', needs: '--base', args: ['verify', '--base', '@workspace', '--into', '@new', '--run', '@validate'], exit: 0 },
+  { name: 'classify: an ordinary request', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; }, args: CLASSIFY, exit: 0, publishes: true },
+  { name: 'classify: a request with a member given twice', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t.replace('"requestId":', '"requestId":"x","requestId":')); }, args: CLASSIFY, exit: 65, publishes: true },
+  { name: 'classify: a request larger than its bound', needs: 'classify', change: (f) => { f[REQUEST] = ASKED; rewrite(f, REQUEST, (t) => t + ' '.repeat(16 * 1024 * 1024)); }, args: CLASSIFY, exit: 65, publishes: true },
+  { name: 'classify: a request made of nested lists', needs: 'classify', change: (f) => { f[REQUEST] = bytes('['.repeat(60_000)); }, args: CLASSIFY, exit: 65, publishes: true },
+  { name: 'verify: a read-only base and a separate output', needs: '--base', args: ['verify', '--base', '@workspace', '--into', '@new', '--run', '@validate'], exit: 0, publishes: true },
 ];

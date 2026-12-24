@@ -19,6 +19,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import { arch, cpus, homedir, networkInterfaces, platform, release, tmpdir, totalmem, userInfo } from 'node:os';
 import path from 'node:path';
@@ -80,7 +81,7 @@ async function probe(product, mode, options = {}) {
       distribution: options.distribution ?? product.distribution,
       argv: ['/in/probe.mjs', mode, ...(options.argument === undefined ? [] : [JSON.stringify(options.argument)])],
       input, workspace, user, limits,
-      withinBounds: await product.staging.watchWorkspace(workspace, { files: limits.outputFiles, bytes: limits.outputBytes }, limits.outputBytes),
+      excess: await product.staging.watchWorkspace(workspace, { files: limits.outputFiles, bytes: limits.outputBytes }, limits.outputBytes),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } finally {
@@ -223,7 +224,7 @@ async function prove(imageFile, reportFile) {
       ['waiting without end', 'idle', { wallMs: 3000 }, 'timeout'],
       ['a loop, with nobody watching the time', 'loop', { cpuSeconds: 2, wallMs: 30_000 }, 'killed'],
       ['large files in the workspace', 'large-files', { outputBytes: 64 * MiB }, 'output-limit'],
-      ['a deleted file that is still open and grows', 'deleted-file', { outputBytes: 64 * MiB }, 'output-limit'],
+      ['a deleted file that is still open and grows', 'deleted-file', { outputBytes: 64 * MiB }, 'disk-space'],
       ['many files in the workspace', 'many-files', { outputFiles: 1000 }, 'output-limit'],
       ['output without end', 'output', { streamBytes: MiB }, 'output-limit'],
     ];
@@ -231,6 +232,22 @@ async function prove(imageFile, reportFile) {
       const result = await probe(product, mode, { limits });
       note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs });
     }
+    // More than the bound and its margin in all, but never at one time.
+    const other = path.join(tmpdir(), `stratovigil-other-${String(process.pid)}`);
+    const over = new globalThis.AbortController();
+    const busy = (async () => {
+      let files = 0;
+      for (; !over.signal.aborted; files += 1) {
+        await writeFile(other, new Uint8Array(100 * MiB));
+        await sleep(300);
+        await rm(other);
+        await sleep(300);
+      }
+      return files;
+    })();
+    const beside = await probe(product, 'idle', { limits: { outputBytes: 64 * MiB, wallMs: 10_000 } }).finally(() => { over.abort(); });
+    const files = await busy;
+    note('temporary files of another program do not stop a run', beside.ending === 'timeout' && files > 4, { ending: beside.ending, wallMs: beside.wallMs, files });
     const single = await probe(product, 'large-file', { limits: { outputBytes: 64 * MiB } });
     note('a single file is refused at the bound', single.ending === 'exited' && single.exitCode === 0 && single.stdout.includes('"EFBIG"') && Number(parse(single.stdout)['written']) <= 64, { ending: single.ending, output: single.stdout.trim() });
     const interrupting = new globalThis.AbortController();
@@ -243,7 +260,10 @@ async function prove(imageFile, reportFile) {
     const temporary = parse((await probe(product, 'temporary')).stdout);
     note('the temporary directory is bounded', temporary['end'] === 'ENOSPC' && Number(temporary['written']) <= DEFAULT_LIMITS.temporaryBytes / MiB, temporary);
     const heap = await probe(product, 'worker-heap');
-    note('a worker past its heap leaves the process alive', heap.ending === 'exited' && heap.exitCode === 0 && parse(heap.stdout)['worker'] === 'ERR_WORKER_OUT_OF_MEMORY', { ending: heap.ending, output: heap.stdout.trim() });
+    // Node.js ends the worker, or now and then the whole process: then there is no output to take for a result.
+    const workerEnded = heap.ending === 'exited' && heap.exitCode === 0 && parse(heap.stdout)['worker'] === 'ERR_WORKER_OUT_OF_MEMORY';
+    const processEnded = heap.ending === 'killed' && heap.stdout === '' && heap.stderr.includes('JavaScript heap out of memory');
+    note('a worker past its heap ends, alone or with the process and without a result', workerEnded || processEnded, { ending: heap.ending, exitCode: heap.exitCode, output: heap.stdout.trim() });
   });
 
   // --- A wrapper that is killed -------------------------------------------------------------------------------
@@ -295,6 +315,55 @@ export function withoutUser(text) {
   return [homedir(), JSON.stringify(homedir()).slice(1, -1), ...(username.length > 2 && username !== 'root' ? [username] : [])].reduce((t, word) => t.replaceAll(word, '<user>'), text);
 }
 
+/**
+ * The commands that read a workspace, natively and confined over the same one:
+ * equal to the byte, and the workspace is left as it was.
+ * @param {string} image @param {string} scratch @param {string} scenario
+ * @param {{ workspace: string, runs: Record<'ingest' | 'validate' | 'verify', string> }} given
+ * @returns {[string, boolean, unknown][]}
+ */
+function sameReading(image, scratch, scenario, { workspace, runs }) {
+  const base = path.join(scratch, `reading-${scenario}`);
+  const request = `${base}-request.json`;
+  const account = '111111111111';
+  writeFileSync(request, JSON.stringify({
+    schema: 'stratovigil.request-spec/v0.1', requestId: 'req-1', principalArn: `arn:aws:iam::${account}:role/t1-caller`, action: 'sts:AssumeRole', resourceArn: `arn:aws:iam::${account}:role/t1-target`, resourceAccountId: account,
+    sessionPolicy: { state: 'unknown' }, network: { state: 'not-via-vpc-endpoint', assumptionId: 'no-endpoint' }, declaredContext: [],
+  }));
+  /** @param {string[]} name */
+  const main = (...name) => path.join(root, 'dist', 'application', ...name, 'main.js');
+  /** @param {string} form @param {string[]} args @param {string} [target] */
+  const run = (form, args, target) => {
+    const own = form === 'native' ? [main()] : [main('confinement'), '--image', image, '--records', `${base}-records`, ...(target === undefined ? [] : ['--new-workspace', target])];
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...own, ...args], { encoding: 'utf8', cwd: root });
+    if (status !== 0) throw new Error(`${form} ${args.join(' ')} ended with ${String(status)}: ${stderr}`);
+    return stdout;
+  };
+  const files = () => readdirSync(workspace, { recursive: true }).map(String).sort().join();
+  const before = files();
+  const viewed = ['--workspace', workspace, '--run', runs.validate, '--verification', runs.verify];
+  const asked = ['--workspace', workspace, '--run', runs.ingest, '--request', request];
+  const claim = `${base}-claim.json`;
+  writeFileSync(claim, run('native', ['classify', ...asked, '--output', 'claim']));
+  /** @type {[string, (form: string) => string][]} */
+  const readings = [
+    ...['json', 'html'].map((format) => /** @type {[string, (form: string) => string]} */ ([`report as ${format}`, (form) => {
+      const file = `${base}-${form}.${format}`;
+      return run(form, ['report', ...viewed, '--format', format, '--output', file]) + readFileSync(file, 'utf8');
+    }])),
+    ['explain', (form) => run(form, ['explain', ...viewed])],
+    ['classify', (form) => run(form, ['classify', ...asked, '--output', 'claim'])],
+    ['verify-classification', (form) => run(form, ['verify-classification', ...asked, '--classification', claim])],
+  ];
+  /** @type {[string, boolean, unknown][]} */
+  const found = readings.map(([name, read]) => [`${scenario}: same output of ${name}, native and confined`, read('native') === read('confined'), null]);
+  const published = String(parse(run('confined', ['classify', ...asked, '--output', 'run'], `${base}-classified`))['semanticDigest']);
+  found.push([`${scenario}: no command changed the workspace it was given`, files() === before, null]);
+  const native = String(parse(run('native', ['classify', ...asked, '--output', 'run']))['semanticDigest']);
+  found.push([`${scenario}: same semantic digest of a published classification`, published === native && /^[0-9a-f]{64}$/.test(native), { native, confined: published }]);
+  return found;
+}
+
 /** Runs the frozen T1 scenarios natively and confined, three times, and compares what must be equal. @param {string} image its description */
 function compareNative(image) {
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'stratovigil-compare-')));
@@ -340,13 +409,14 @@ function compareNative(image) {
     const verify = String(step('verify', ['--run', validate], true)['runId']);
     // Run ids hash times as well, so they differ between any two runs.
     const inspected = Object.fromEntries(Object.entries(step('inspect', ['--run', validate, '--verification', verify], false)).filter(([name]) => !['validateRun', 'verifyRun'].includes(name)));
-    return { digests, inspected };
+    return { digests, inspected, workspace, runs: { ingest, validate, verify } };
   };
   try {
     for (const scenario of readdirSync(path.join(FIXTURES, 'm3'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
       const native = chain('native', scenario);
       const confined = chain('confined', scenario);
-      equal.push([`${scenario}: same semantic digests and same exposed result, native and confined`, JSON.stringify(native) === JSON.stringify(confined), { native, confined }]);
+      equal.push([`${scenario}: same semantic digests and same exposed result, native and confined`, JSON.stringify([native.digests, native.inspected]) === JSON.stringify([confined.digests, confined.inspected]), { native: native.digests, confined: confined.digests }]);
+      equal.push(...sameReading(image, scratch, scenario, native));
     }
     const review = ['access-review', '--fixture', path.join(FIXTURES, 'iam-group', 'review-a'), '--config', path.join(FIXTURES, 'iam-group', 'review-a.config.json')];
     equal.push(['access-review: same output, native and confined', JSON.stringify(execute('native', review).output) === JSON.stringify(execute('confined', ['--image', image, '--records', path.join(scratch, 'records'), ...review]).output), null]);

@@ -14,7 +14,9 @@ import { CONFINED_LABEL, createArguments, differences, digestOf, effectiveConfig
  * How a started run ended. Only `exited` lets the command speak for itself:
  * after any other ending nothing it wrote or printed may be used.
  */
-export type Ending = 'exited' | 'timeout' | 'out-of-memory' | 'output-limit' | 'interrupted' | 'killed' | 'output-lost';
+/** What a workspace in use has too much of: what is in it, or what its disk lost, perhaps to another program. */
+export type Excess = 'output-limit' | 'disk-space';
+export type Ending = 'exited' | 'timeout' | 'out-of-memory' | Excess | 'interrupted' | 'killed' | 'output-lost';
 
 export interface ConfinedRequest {
   readonly image: string;
@@ -26,7 +28,7 @@ export interface ConfinedRequest {
   readonly user: string;
   readonly limits: ConfinementLimits;
   /** True while the workspace is within its bounds; called again and again during the run and once after it. */
-  readonly withinBounds: () => Promise<boolean>;
+  readonly excess: () => Promise<Excess | null>;
   readonly signal?: AbortSignal;
 }
 
@@ -104,7 +106,7 @@ export async function executeConfined(runtime: ContainerRuntime, request: Confin
     const unchanged = digestOf(effectiveConfiguration(after, spec)) === digestOf(effective);
     const exitCode = typeof state['ExitCode'] === 'number' ? state['ExitCode'] : -1;
     const ended = state['Running'] === false && unchanged && exitCode >= 0 && exitCode < 128;
-    const ending: Ending = run.stopped ?? (state['OOMKilled'] === true ? 'out-of-memory' : !(await request.withinBounds()) ? 'output-limit' : !ended ? 'killed' : run.clientCode === exitCode ? 'exited' : 'output-lost');
+    const ending: Ending = run.stopped ?? (state['OOMKilled'] === true ? 'out-of-memory' : (await request.excess()) ?? (!ended ? 'killed' : run.clientCode === exitCode ? 'exited' : 'output-lost'));
     await remove();
     return { ending, exitCode, stdout: run.stdout, stderr: run.stderr, engine, effective, wallMs: run.wallMs, removed, leftovers };
   } finally {
@@ -129,10 +131,11 @@ async function supervise(runtime: ContainerRuntime, id: string, request: Confine
   request.signal?.addEventListener('abort', interrupt, { once: true });
   const over = new AbortController();
   // A workspace that cannot be measured is not within its bounds.
-  const within = (): Promise<boolean> => request.withinBounds().catch(() => false);
+  const excess = (): Promise<Excess | null> => request.excess().catch(() => 'output-limit');
   const watch = (async () => {
     while (await sleep(POLL_MS, true, { signal: over.signal }).catch(() => false)) {
-      if (!(await within())) stop('output-limit');
+      const found = await excess();
+      if (found !== null) stop(found);
     }
   })();
   try {
