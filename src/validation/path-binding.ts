@@ -11,6 +11,7 @@ import {
   CandidatePath,
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
+  LaunchInstanceStep,
   SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
@@ -20,6 +21,7 @@ import {
   PositionRequest,
   RequestSpec,
   STEP_FAMILY,
+  launchPartId,
   partId,
   StateWriteSet,
   WrittenDocument,
@@ -71,6 +73,11 @@ function actOf(raw: unknown): Act | null {
     if (s.sessionPolicy) parameters.set('Policy', null);
     return { family: STEP_FAMILY['assume-role'], action: 'sts:AssumeRole', targetId: s.target.identityId, parameters, written: null };
   }
+  const launch = LaunchInstanceStep.safeParse(raw);
+  if (launch.success) {
+    const { target, instanceProfile, resources } = launch.data;
+    return { family: STEP_FAMILY['launch-instance'], action: 'iam:PassRole', targetId: target.identityId, parameters: new Map([['InstanceProfileArn', instanceProfile.arn], ...resources.map((arn, i): [string, string] => [`Resource.${String(i + 1)}`, arn])]), written: null };
+  }
   const claim = OperationClaim.safeParse(OperationStep.safeParse(raw).data?.claim);
   if (!claim.success) return null;
   const entry = operationEntry(claim.data.operation);
@@ -119,7 +126,7 @@ function externalIdOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]):
  * a candidate can state, so it cannot be bound.
  */
 function unlikeOperation(act: Act, spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
-  if (act.action === 'sts:AssumeRole') return [];
+  if (act.action === 'sts:AssumeRole' || act.action === 'iam:PassRole') return [];
   const same = (c: RequestSpec['declaredContext'][number]): boolean => c.key.toLowerCase() === 'iam:policyarn' && c.value.state === 'present' && typeof c.value.value === 'string' && c.value.value === act.parameters.get('PolicyArn');
   return [...spec.declaredContext.filter((c) => !same(c)), ...domains].map((c) => c.key).filter((k) => /^iam:/iu.test(k));
 }
@@ -147,13 +154,19 @@ function sessionState(held: InitialSession | undefined): Map<string, string | nu
   return said;
 }
 
-/** The names of the requests each role assumption has beside its own: what it passes, or its session hands on, needs a permission. */
+/** The names of the requests a step has beside its own: a launch for each resource, a role assumption for what it passes or its session hands on. */
 function partsOfSteps(history: TransitionHistory): Map<string, string[]> {
   const { session } = history.initial;
   let identity = (session?.sourceIdentity ?? null) !== null;
   let handedOn = (session?.transitiveTagKeys ?? []).length > 0;
   return new Map(
     history.steps.flatMap((raw): [string, string[]][] => {
+      const launch = LaunchInstanceStep.safeParse(raw);
+      if (launch.success) {
+        // The session of the instance is a new one, and hands nothing on.
+        [identity, handedOn] = [false, false];
+        return [[launch.data.stepId, launch.data.resources.map((_r, i) => launchPartId(launch.data.stepId, i + 1))]];
+      }
       const step = AssumeRoleStep.safeParse(raw);
       if (!step.success) return [];
       const { stepId, sourceIdentity, sessionTags, transitiveTagKeys } = step.data;
@@ -215,6 +228,17 @@ export function bindPath(input: BindPathInput): BindPathResult {
     if (act === null) { open('family', 'the step is not one a candidate can name', stepId); return; }
     accounts.add(accountOf(arnOf(act.targetId)));
     services.add(act.action.split(':')[0] ?? '');
+    const launch = LaunchInstanceStep.safeParse(raw).data;
+    if (launch !== undefined) {
+      services.add('ec2');
+      for (const arn of [launch.instanceProfile.arn, ...launch.resources]) {
+        if (accountOf(arn) !== '') accounts.add(accountOf(arn));
+        const region = arn.split(':')[3] ?? '';
+        if (region !== '') regions.add(region);
+      }
+      const { assumptionId } = launch.instanceProfile;
+      if (!claimed.has(assumptionId)) open('assumption', assumptionId, stepId);
+    }
 
     const requestOf = (id: string) => {
       const own = requests.data.filter((r) => r.stepId === id);

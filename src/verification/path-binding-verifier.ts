@@ -19,6 +19,7 @@ import {
   CandidatePath,
   DeclaredKeyDomain,
   LONG_TERM_CAPABILITY,
+  LaunchInstanceStep,
   SESSION_CAPABILITY,
   OperationClaim,
   OperationStep,
@@ -40,7 +41,7 @@ import { m1ContentValue } from '../evidence/index.js';
 import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.6.0';
+export const PATH_BINDING_VERIFIER_VERSION = '0.7.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -69,11 +70,13 @@ interface Described {
   readonly actor: string | null;
   readonly target: string | null;
   readonly action: string | null;
-  /** The requests that belong to the step: its own, and one for each permission a role assumption needs beside its action. */
+  /** The requests that belong to the step: its own, and one for each permission it needs beside its action. */
   readonly asked: readonly string[];
   /** Name and value of every parameter; `complete` is false when the step has one whose value is not known as text. */
   readonly parameters: readonly Parameter[];
   readonly complete: boolean;
+  /** The ARNs a launch names beside its role, and what it assumes of its instance profile. */
+  readonly launch?: { readonly arns: readonly string[]; readonly assumptionId: string };
   /** The parameters whose text only a document has, and the content of the state after the step. */
   readonly documents: ReadonlyMap<string, string>;
 }
@@ -98,6 +101,27 @@ function describe(h: TransitionHistory, arn: (id: string) => string | null, exte
       if (sourceIdentity !== null) named.push(['SourceIdentity', sourceIdentity]);
       for (const v of external) if (v !== null) named.push(['ExternalId', v]);
       return { stepId, family: 'assume-role', actor, target: arn(target.identityId), action: 'sts:AssumeRole', asked, parameters: named, complete: sessionTags.length + transitiveTagKeys.length === 0 && !sessionPolicy && !external.includes(null), documents: new Map() };
+    }
+    const instance = LaunchInstanceStep.safeParse(raw).data;
+    if (instance !== undefined) {
+      const { stepId, target, resources, instanceProfile } = instance;
+      acting = target.identityId;
+      // Amazon EC2 opens the next session: what the caller hands on stops here.
+      goesOn.identity = false;
+      goesOn.tags = false;
+      const numbered = resources.map((resource, i): Parameter => [`Resource.${String(i + 1)}`, resource]);
+      return {
+        stepId,
+        family: 'pass-role-run-instances',
+        actor,
+        target: arn(target.identityId),
+        action: 'iam:PassRole',
+        asked: [stepId, ...resources.map((_r, i) => `${stepId}.resource-${String(i + 1)}`)],
+        parameters: [['InstanceProfileArn', instanceProfile.arn], ...numbered],
+        complete: true,
+        launch: { arns: [instanceProfile.arn, ...resources], assumptionId: instanceProfile.assumptionId },
+        documents: new Map(),
+      };
     }
     const stepId = String((raw as { readonly stepId?: unknown }).stepId);
     const operation = OperationStep.safeParse(raw);
@@ -152,7 +176,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   const fits = (d: Described): boolean => {
     const own = specs.get(d.stepId);
     const keys = [...(own?.spec.declaredContext ?? []), ...(own?.domains ?? [])].map((k) => k.key.toLowerCase()).filter((k) => k.startsWith('iam:'));
-    if (d.action === 'sts:AssumeRole' || keys.length === 0) return true;
+    if (d.action === 'sts:AssumeRole' || d.launch !== undefined || keys.length === 0) return true;
     const [policy, ...more] = stated(d.stepId, 'iam:policyarn');
     return keys.length === 1 && more.length === 0 && typeof policy === 'string' && d.parameters.some(([name, value]) => name === 'PolicyArn' && value === policy);
   };
@@ -182,6 +206,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
       check(false, 'family', d.stepId);
       continue;
     }
+    check(d.launch === undefined || declared.has(d.launch.assumptionId), 'assumption', d.stepId);
     for (const id of d.asked) {
       const spec = specs.get(id)?.spec;
       const own = requests.filter((r) => r.stepId === id);
@@ -212,7 +237,10 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
   check(end !== undefined && c.goal.resource.kind === 'principal' && c.goal.action === end.action && c.goal.resource.arn === end.target, 'goal');
 
   const arns = [arn(p.history.initial.identityId), ...path.flatMap((d) => (d.action === null ? [] : [d.target]))];
-  const inside = arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
+  // An image can be named without an account.
+  const launched = path.flatMap((d) => d.launch?.arns ?? []).map((a) => a.split(':'));
+  const outside = (launched.length > 0 && !c.domain.services.includes('ec2')) || launched.some(([, , , region = '', account = '']) => (region !== '' && !c.domain.regions.includes(region)) || (account !== '' && !c.domain.accountIds.includes(account)));
+  const inside = !outside && arns.every((a) => a !== null && c.domain.accountIds.includes(a.split(':')[4] ?? '')) && path.every((d) => d.action === null || c.domain.services.includes(d.action.slice(0, d.action.indexOf(':'))));
   // A region a request names, alone, in a list or in a domain, is one of the candidate.
   const regions = path.flatMap((d) => d.asked).flatMap((id) => {
     const own = specs.get(id);

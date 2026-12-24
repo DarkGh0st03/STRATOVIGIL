@@ -102,7 +102,7 @@ function questionOf(transition: PathSpec['candidate']['transitions'][number] | u
   if (!parsed.success) return no('request-malformed');
   const spec = parsed.data;
   const [actorArn, target] = [arnOf(transition.actor), arnOf(transition.target)];
-  const [action, resource] = step.kind === 'assume-role' ? ['sts:AssumeRole', step.roleArn] : [step.operation, step.targetArn];
+  const [action, resource] = step.kind === 'operation' ? [step.operation, step.targetArn] : [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', step.roleArn];
   if (actorArn === null || spec.action !== action || spec.resourceArn !== resource || target !== resource) return no('request-mismatch');
   const actor = currentPrincipal(snapshot, actorArn);
   if (actor === null || currentPrincipal(snapshot, resource) === null) return no('absent-in-initial-snapshot');
@@ -132,9 +132,11 @@ const OUTCOME: Readonly<Record<ClassificationStatus, ExposedOutcome>> = Object.f
 /**
  * Whether the call of a step needs a permission beside its action
  * (`sts:SetSourceIdentity`, `sts:TagSession`) for what the step itself
- * passes. What it inherits from an earlier session is composition.
+ * passes. What it inherits from an earlier session is composition. A launch
+ * needs `ec2:RunInstances` for each resource, and a role that the service can
+ * assume.
  */
-export const needsMore = (step: PathStep | null): boolean => step?.kind === 'assume-role' && (step.sourceIdentity !== null || step.sessionTags.length + step.transitiveTagKeys.length > 0);
+export const needsMore = (step: PathStep | null): boolean => step?.kind === 'launch-instance' || (step?.kind === 'assume-role' && (step.sourceIdentity !== null || step.sessionTags.length + step.transitiveTagKeys.length > 0));
 
 export type IsolatedClaim = { readonly ok: true; readonly classification: RequestClassification; readonly outcome: ExposedOutcome } | { readonly ok: false; readonly reason: BaselineReason };
 

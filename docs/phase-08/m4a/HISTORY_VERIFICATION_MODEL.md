@@ -154,3 +154,11 @@ The verifier starts from the declaration, not from the record: a record that
 leaves out the source identity, the tag keys or the policy of that session is
 FAILED, as is one in which the role acts without a session. A record of an
 earlier checker is INCONCLUSIVE.
+
+## The launch of an instance (checker 0.5.0, verifier 0.6.0)
+
+A step can launch an instance with a role
+([TRANSITION_HISTORY_MODEL.md](TRANSITION_HISTORY_MODEL.md), section 2.2). The
+verifier derives who acts after it from the step. A record that gives the
+session of the instance a source identity, a tag key or a session policy of the
+caller is FAILED. A record of checker 0.4.0 is INCONCLUSIVE.

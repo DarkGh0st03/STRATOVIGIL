@@ -11,15 +11,18 @@ import { z } from 'zod';
 import { CandidatePath } from './candidate.js';
 import { PositionRequest } from './history-classification.js';
 import { Arn, LocalId } from './primitives.js';
-import { AssumeRoleStep, InitialSession } from './transition-history.js';
+import { AssumeRoleStep, InitialSession, LaunchInstanceStep } from './transition-history.js';
 
 export const PATH_SPEC_SCHEMA = 'stratovigil.path-spec/v0.1';
 export const PATH_SPEC_LIMITS = Object.freeze({ maxSteps: 16, maxRequests: 48 });
 
 const { sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = AssumeRoleStep.shape;
+const { instanceProfile, resources } = LaunchInstanceStep.shape;
 
 export const PathSpecStep = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('assume-role'), stepId: LocalId, roleArn: Arn, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy }),
+  /** The launch of an instance with a role: every resource by its ARN, and the profile with the assumption that it holds the role. */
+  z.strictObject({ kind: z.literal('launch-instance'), stepId: LocalId, roleArn: Arn, instanceProfile, resources }),
   /** One documented call on a role or a user, with the parameters that identify what it changes, and the text of the policy that it writes. */
   z.strictObject({ kind: z.literal('operation'), stepId: LocalId, operation: z.string().regex(/^iam:[A-Za-z]{1,64}$/u), targetArn: Arn, parameters: z.record(z.string().min(1).max(64), z.string().min(1).max(4096)) }),
 ]);

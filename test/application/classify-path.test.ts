@@ -17,7 +17,7 @@ import { classificationCheckConfiguration } from '../../src/application/classifi
 import { resultView } from '../../src/application/result-view.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
 import { verifyRun } from '../../src/application/verify-run.js';
-import { ClassificationRunManifest, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, SESSION_CAPABILITY, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, UNCERTAINTY_LIMITS, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
+import { ClassificationRunManifest, LAUNCHED_SESSION_NAME, LONG_TERM_CAPABILITY, OperationRecord, PATH_SPEC_LIMITS, PATH_SPEC_SCHEMA, REQUEST_SPEC_SCHEMA, RESULT_VIEW_TEXTS, SESSION_CAPABILITY, STATE_FRESHNESS_POLICY_SCHEMA, Snapshot, UNCERTAINTY_LIMITS, type CanonicalRef, type ResultView } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import type { Evaluator } from '../../src/ports/index.js';
 import { A1 } from '../evidence/helpers.js';
@@ -99,6 +99,7 @@ function pathSpec(account: string, start: string, moves: readonly Move[], over: 
 
 const of = named(MEMBER);
 const [APP, OTHER, STRONG, NAMED, MARKED, UNMARKED] = [of('role/app'), of('role/other'), of('role/strong'), of('role/named'), of('role/marked'), of('role/unmarked')];
+const [LAUNCHER, WORKER, CLOSED] = [of('role/launcher'), of('role/worker'), of('role/closed')];
 const SESSION = `arn:aws:sts::${MEMBER}:assumed-role/target/session-s1`;
 /** A user allowed by its one group assumes a role, and the session of that role assumes another. */
 const CHAIN: readonly Move[] = [{ id: 's1', from: BOB, to: TARGET }, { id: 's2', from: TARGET, to: APP, session: SESSION }];
@@ -124,6 +125,9 @@ beforeAll(async () => {
       { ...role(MARKED, 'AROAMARKEDMARKEDMAR1', {}), trust: doc({ Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: ['sts:AssumeRole', SET] }) },
       role(UNMARKED, 'AROAUNMARKEDUNMARKE1', {}),
       role(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:ExternalId': 'x-1' } }),
+      role(LAUNCHER, 'AROALAUNCHERLAUNCHE1', { ask: doc(allow(undefined, { Action: 'iam:PassRole', Resource: [WORKER, CLOSED] }), allow(undefined, { Action: 'ec2:RunInstances', Resource: '*' })) }),
+      { ...role(WORKER, 'AROAWORKERWORKERWOR1', { ask: doc(allow(undefined, { Resource: APP })) }), trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }) },
+      role(CLOSED, 'AROACLOSEDCLOSEDCLO1', { ask: doc(allow(undefined, { Resource: APP })) }),
     ],
   });
   operationsFixture = SCRATCH.fresh('operations');
@@ -292,6 +296,55 @@ describe('one declared path of several steps', () => {
     it('is not the one of a user', async () => {
       const r = printed(await classified(at, pathSpec(MEMBER, BOB, [CHAIN[0] as Move], { startSession: held })));
       expect(r['outcome']).toBe('UNKNOWN');
+    });
+  });
+
+  describe('with a step that launches an instance', () => {
+    const profile = { arn: of('instance-profile/work'), assumptionId: 'profile-holds-role' };
+    const LAUNCH = ['image/ami-1', 'instance/*', 'volume/*', 'subnet/subnet-1', 'security-group/sg-1', 'network-interface/*'].map((r) => `arn:aws:ec2:eu-west-1:${r.startsWith('image/') ? '' : MEMBER}:${r}`);
+    const launching = (role: string, asked = LAUNCH.length, holds = true): Json => {
+      const startSession = { origin: { kind: 'assume-role' }, sessionName: 'at-work', sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+      const spec = pathSpec(MEMBER, LAUNCHER, [
+        { id: 's1', from: LAUNCHER, to: role, session: `arn:aws:sts::${MEMBER}:assumed-role/launcher/at-work` },
+        { id: 's2', from: role, to: APP, session: `arn:aws:sts::${MEMBER}:assumed-role/${role.split('/')[1] ?? ''}/${LAUNCHED_SESSION_NAME}` },
+      ], { startSession });
+      const [one, two] = spec['requests'] as [{ spec: Json }, Json];
+      const parts = LAUNCH.slice(0, asked).map((resourceArn, i) => ({ stepId: `s1.resource-${String(i + 1)}`, spec: { ...one.spec, requestId: `req-part-${String(i + 1)}`, action: 'ec2:RunInstances', resourceArn }, domains: [] }));
+      const candidate = candidateOf(spec);
+      const [first, second] = candidate['transitions'] as [Json, Json];
+      const parameters = [{ name: 'InstanceProfileArn', value: profile.arn }, ...LAUNCH.map((value, i) => ({ name: `Resource.${String(i + 1)}`, value }))];
+      return {
+        ...spec,
+        steps: [{ kind: 'launch-instance', stepId: 's1', roleArn: role, instanceProfile: profile, resources: LAUNCH }, (spec['steps'] as Json[])[1]],
+        requests: [{ ...one, spec: { ...one.spec, action: 'iam:PassRole' } }, ...parts, two],
+        candidate: {
+          ...candidate,
+          initialState: { foothold: principal(LAUNCHER), capabilities: [SESSION_CAPABILITY], abstractState: [{ name: 'RoleSessionName', value: 'at-work' }] },
+          transitions: [{ ...first, family: 'pass-role-run-instances', parameters }, second],
+          assumptions: [...(candidate['assumptions'] as Json[]), ...(holds ? [{ assumptionId: profile.assumptionId, statement: 'the profile holds the role' }] : [])],
+          domain: { accountIds: [MEMBER], regions: ['eu-west-1'], services: ['iam', 'ec2', 'sts'] },
+        },
+      };
+    };
+
+    it('goes on with the credentials of the instance', async () => {
+      const r = printed(await classified(at, launching(WORKER), null));
+      expect([r['bound'], r['differences'], r['outcome']]).toEqual([true, [], 'VALIDATED']);
+      const v = await verified(at, r['runId']);
+      expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'VALIDATED']);
+      const { transitions } = await viewed(at, r['runId'], v['runId']);
+      expect(transitions.map((t) => t.step)).toEqual([...Array<number>(7).fill(1), 2]);
+    });
+
+    it('is UNKNOWN when the role is not known to be one that the service can assume, a request is missing or nobody answers for the profile', async () => {
+      for (const [spec, bound, code] of [[launching(CLOSED), true, 'service-trust-not-established'], [launching(WORKER, 5), false, 'no-request'], [launching(WORKER, 6, false), false, null]] as const) {
+        const r = printed(await classified(at, spec, null));
+        expect([code, r['bound'], r['outcome']]).toEqual([code, bound, 'UNKNOWN']);
+        const v = await verified(at, r['runId']);
+        expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'UNKNOWN']);
+        const text = JSON.stringify(await viewed(at, r['runId'], v['runId']));
+        if (code !== null) expect(text).toContain(code);
+      }
     });
   });
 

@@ -30,6 +30,7 @@
 import {
   AssumeRoleStep,
   INITIAL_SESSION,
+  LaunchInstanceStep,
   M1_SUBJECT_KIND,
   OPERATION_CLAIM_CONTRACT_VERSION,
   OPERATION_CLAIM_LIMITS,
@@ -52,20 +53,21 @@ import { checkAbstractTransition, checkEnvironmentSupport, encodeM1SlotKey, enco
 import { canonicalBytes, canonicalDigest, decodeJson, type JsonLimits } from '../foundation/index.js';
 import { OPERATION_CATALOG_VERSION, UNSUPPORTED_OPERATIONS, inParameterDomain, operationEntry, parameterDomain, requiredParameters, slotKeyOf, undischargedPreconditions, type OperationEntry, type UndischargedPrecondition } from '../transitions/index.js';
 
-export const HISTORY_VERIFIER_VERSION = '0.5.0';
+export const HISTORY_VERIFIER_VERSION = '0.6.0';
 
 /** The versions of the engine whose conclusions this verifier reconstructs. */
-const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.4.0' })]);
+const RECONSTRUCTS = Object.freeze([Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter: '0.2.0', checker: '0.5.0' })]);
 /**
  * Earlier engines. Checker 0.1.0 did not bind the evidence state of the M1
  * output and the starting overlay of a history to the environment.
  * Interpreter 0.1.0 took the prior content of a slot from evidence that was no
  * longer fresh, and a shared state reference from an earlier request. Checker
- * 0.3.0 knew no history that begins in a session. Their
+ * 0.3.0 knew no history that begins in a session, and checker 0.4.0 no
+ * launch of an instance. Their
  * records are not reconstructed here: a version this verifier does not
  * reconstruct, not a wrong conclusion.
  */
-const EARLIER = Object.freeze([['0.1.0', '0.1.0'], ['0.1.0', '0.2.0'], ['0.1.0', '0.3.0'], ['0.2.0', '0.3.0']].map(([interpreter, checker]) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter, checker })));
+const EARLIER = Object.freeze([['0.1.0', '0.1.0'], ['0.1.0', '0.2.0'], ['0.1.0', '0.3.0'], ['0.2.0', '0.3.0'], ['0.2.0', '0.4.0']].map(([interpreter, checker]) => Object.freeze({ catalog: OPERATION_CATALOG_VERSION, interpreter, checker })));
 
 export interface HistoryVerificationContext {
   readonly environment: VariableEnvironment;
@@ -214,7 +216,7 @@ function principalState(m1: M1OverlayAdapterOutput, identityId: string, types: r
   return null;
 }
 
-type ParsedStep = { readonly kind: 'operation'; readonly s: OperationStep } | { readonly kind: 'assume-role'; readonly s: AssumeRoleStep };
+type ParsedStep = { readonly kind: 'operation'; readonly s: OperationStep } | { readonly kind: 'assume-role'; readonly s: AssumeRoleStep } | { readonly kind: 'launch-instance'; readonly s: LaunchInstanceStep };
 
 /** The conclusion the engine must have reached about a parsed history. */
 function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): HistoryConclusion {
@@ -238,6 +240,14 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
         if (seen.has(r.data.stepId)) codes.push('duplicate-step');
         seen.add(r.data.stepId);
         steps.push({ kind: 'assume-role', s: r.data });
+      }
+    } else if (kind === 'launch-instance') {
+      const r = LaunchInstanceStep.safeParse(raw);
+      if (!r.success) codes.push('malformed');
+      else {
+        if (seen.has(r.data.stepId)) codes.push('duplicate-step');
+        seen.add(r.data.stepId);
+        steps.push({ kind: 'launch-instance', s: r.data });
       }
     } else codes.push('malformed');
   }
@@ -291,13 +301,20 @@ function reconstruct(h: TransitionHistory, ctx: HistoryVerificationContext): His
       overlay = c.postOverlay;
       continue;
     }
-    const s = step.s;
-    const target = principalState(ctx.m1, s.target.identityId, ['role']);
+    const target = principalState(ctx.m1, step.s.target.identityId, ['role']);
     if (target === undefined) return refuse('target-invalid');
     if (target !== null) {
-      reasons.push({ stepId: s.stepId, reason: 'principal-not-established', detail: [target] });
+      reasons.push({ stepId: step.s.stepId, reason: 'principal-not-established', detail: [target] });
       return unknown(i);
     }
+    if (step.kind === 'launch-instance') {
+      // The service gives the instance its session: the caller hands nothing on to it.
+      who = { identityId: step.s.target.identityId, session: step.s.stepId, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+      open.add('authorization').add('call-succeeds');
+      done.push({ stepId: step.s.stepId, kind: 'launch-instance', principal: who });
+      continue;
+    }
+    const s = step.s;
     const chained = who.session !== null;
     const source = chained ? who.sourceIdentity : null;
     const carried = chained ? who.transitiveTagKeys : [];

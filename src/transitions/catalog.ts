@@ -17,7 +17,7 @@ import type { EvidenceClass } from '../domain/index.js';
 import { LAUNCH_RESOURCES } from './registry.js';
 import type { Citation } from './sources.js';
 
-export const CATALOG_VERSION = '0.4.0';
+export const CATALOG_VERSION = '0.5.0';
 
 export type FamilyStatus =
   /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
@@ -91,7 +91,7 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   },
   {
     familyId: 'pass-role-run-instances',
-    version: '0.2.0',
+    version: '0.3.0',
     title: 'iam:PassRole with ec2:RunInstances',
     status: 'request-context',
     inputs: [
@@ -99,16 +99,16 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
       { name: 'passed role ARN', classification: 'D', note: 'must resolve to a current role of the account of the caller' },
       { name: 'ARN of each resource of the launch', classification: 'D', note: 'supplied: the evidence does not hold it' },
     ],
-    preconditions: ['caller and passed role exist at the analysis time', 'each call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
-    requiredEvidence: PRINCIPAL_EVIDENCE,
+    preconditions: ['caller and passed role exist at the analysis time', 'each call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy', 'the trust policy of the passed role lets Amazon EC2 assume it'],
+    requiredEvidence: [...PRINCIPAL_EVIDENCE, 'trust-policy'],
     requestContexts: [{ registryEntry: 'iam-pass-role', action: 'iam:PassRole', resource: 'passed role ARN' }, ...LAUNCH_RESOURCES.map((type) => ({ registryEntry: `ec2-launch-${type}`, action: 'ec2:RunInstances', resource: `${type} ARN` }))],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['the launch as a whole: each request is about one resource', 'ec2:CreateTags for the tags of a launch', 'resources that another account shares'],
+    unsupported: ['launch templates and Spot requests in a step of a path', 'ec2:CreateTags for the tags of a launch', 'resources that another account shares'],
     citations: [{ source: 'IAM-PASSROLE', section: 'Granting a user permissions to pass a role to an AWS service' }, { source: 'EC2-RUN', section: 'Launch instances (RunInstances)' }],
   },
   {
     familyId: 'instance-credentials',
-    version: '0.1.0',
+    version: '0.2.0',
     title: 'Use of the instance profile credentials as a modelled identity state',
     status: 'unsupported',
     inputs: [],
@@ -116,7 +116,7 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
     requiredEvidence: ['resource', 'session'],
     requestContexts: [],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['identity state transitions are not implemented'],
+    unsupported: ['no request and no step of its own: in a declared path, the step after a launch is made with the credentials of the instance'],
     citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
   },
   {

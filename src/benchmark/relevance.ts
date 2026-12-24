@@ -37,8 +37,12 @@ export interface RelevanceSources {
   readonly registry: readonly RegistryEntry[];
 }
 
-/** The name the catalog has for the family of a transition, and none for a family that a candidate cannot name. */
-const catalogName = (family: string): string => ((FR37_FAMILIES as readonly string[]).includes(family) ? (Object.entries(STEP_FAMILY).find(([, name]) => name === family)?.[0] ?? family) : '');
+/** What the catalog says of the family of a transition, under its own name or that of its step, and nothing for a family that a candidate cannot name. */
+function declaredFamily(family: string, catalog: readonly TransitionFamily[]): TransitionFamily | undefined {
+  if (!(FR37_FAMILIES as readonly string[]).includes(family)) return undefined;
+  const names = [family, ...Object.entries(STEP_FAMILY).flatMap(([step, name]) => (name === family ? [step] : []))];
+  return catalog.find((f) => names.includes(f.familyId));
+}
 
 /** The registry entries of a family, or null when something about it is not covered. */
 function contextsOf(family: TransitionFamily | undefined, registry: readonly RegistryEntry[]): readonly RegistryEntry[] | null {
@@ -52,7 +56,7 @@ function contextsOf(family: TransitionFamily | undefined, registry: readonly Reg
 export function relevantEvidence(path: Pick<CandidatePath, 'transitions'>, { catalog, registry }: RelevanceSources = { catalog: CATALOG, registry: REGISTRY }): readonly string[] {
   const kinds = new Set<string>();
   for (const { family, actor } of path.transitions) {
-    const declared = catalog.find((f) => f.familyId === catalogName(family));
+    const declared = declaredFamily(family, catalog);
     const entries = contextsOf(declared, registry);
     if (declared === undefined || entries === null) return [...EVIDENCE_KINDS].sort();
     const rules = entries.flatMap((e) => e.classes.map((c) => c.applicability));
@@ -65,4 +69,4 @@ export function relevantEvidence(path: Pick<CandidatePath, 'transitions'>, { cat
 
 /** The families whose need is bounded by less than every class, for a reader of the bound. */
 export const boundedFamilies = (sources: RelevanceSources = { catalog: CATALOG, registry: REGISTRY }): readonly string[] =>
-  FR37_FAMILIES.filter((family) => contextsOf(sources.catalog.find((f) => f.familyId === catalogName(family)), sources.registry) !== null);
+  FR37_FAMILIES.filter((family) => contextsOf(declaredFamily(family, sources.catalog), sources.registry) !== null);

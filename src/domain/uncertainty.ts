@@ -66,6 +66,7 @@ export const UNCERTAINTY_CODES: Readonly<Record<string, UncertaintyClass>> = Obj
   'additional-permission-not-modelled': 'unsupported-semantics',
   'permission-not-documented': 'unsupported-semantics',
   'permission-in-one-policy': 'unsupported-semantics',
+  'service-trust-not-established': 'unsupported-semantics',
   'notprincipal-not-established': 'unsupported-semantics',
   'principal-id-not-established': 'unsupported-semantics',
   'principal-arn-not-established': 'unsupported-semantics',

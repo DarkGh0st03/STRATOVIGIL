@@ -43,6 +43,7 @@ import {
   REQUEST_CLASSIFICATION_LIMITS,
   DeclaredKeyDomain,
   GroupEvidence,
+  LAUNCHED_SESSION_NAME,
   RequestClassification,
   RequestSpec,
   type Attribution,
@@ -68,9 +69,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.16.0';
+export const REQUEST_VERIFIER_VERSION = '0.17.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.8.0', resolver: '0.8.0', contextBuilder: '0.6.0', conclusionRules: '0.6.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.9.0', resolver: '0.8.0', contextBuilder: '0.7.0', conclusionRules: '0.6.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -349,7 +350,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
   if (key === 'aws:tokenissuetime') return a.user || !none;
   if (key === 'aws:userid') {
     // The unique id of a user is known here: without it neither are its groups, and nothing gets this far.
-    if (none || a.user) return false;
+    if (none || a.user || (a.session && sessionNameOf(spec) === LAUNCHED_SESSION_NAME)) return false;
     const id = observedId(a);
     const before = id === null ? /^[^:]+:/u : new RegExp(`^${id}:`, 'u');
     return values.every((v) => before.test(v) && (a.session ? v.replace(before, '') === sessionNameOf(spec) : /^[^:]+$/u.test(v.replace(before, ''))));
@@ -398,7 +399,7 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
       return a.user ? single('D', a.callerArn.slice(a.callerArn.lastIndexOf('/') + 1)) : single('D', null);
     case 'aws:userid': {
       const id = observedId(a);
-      if (id === null || (!a.user && !a.session)) return null;
+      if (id === null || (!a.user && !a.session) || (a.session && sessionNameOf(spec) === LAUNCHED_SESSION_NAME)) return null;
       return single('D', a.user ? id : `${id}:${sessionNameOf(spec)}`);
     }
     // No service principal and no root user is in the fragment.
@@ -716,7 +717,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     checks.add('fragment', 'inconclusive', actors.reason);
     return verdict();
   }
-  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.assumes, rcp: actors.value.act.assumes });
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.assumes, rcp: actors.value.act.assumes, unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
   if (!set.ok) {
     checks.add('policies', 'inconclusive', set.reason);
     return verdict();

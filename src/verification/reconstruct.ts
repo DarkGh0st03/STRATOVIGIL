@@ -219,19 +219,20 @@ function nameIn(arn: string): { readonly account: string; readonly type: string;
  * read as they stand. A unique id is never matched: it is somebody else's only
  * when the evidence has another id for the caller. An ARN with the name of the
  * caller and another path or other capitals is nobody else's: a name is unique
- * in its account whatever they are.
+ * in its account whatever they are. One session of the role may be the caller
+ * when the name of its own session is not known (`unnamed`).
  */
-function mistaken(entry: unknown, caller: ScopedIdentity): string | null {
+function mistaken(entry: unknown, caller: ScopedIdentity, unnamed: boolean): string | null {
   if (typeof entry !== 'string') return 'names a principal in a form that is not read';
   if (entry === '*' || /^[0-9]{12}$/u.test(entry)) return null;
   if (!entry.startsWith('arn:')) return caller.uniqueId !== 'unknown' && caller.uniqueId !== entry ? null : 'names a principal by a unique id that is, or may be, the one of the caller';
   const [own, other] = [nameIn(caller.arn ?? ''), nameIn(entry)];
   if (own === null || other === null || own.account !== other.account || own.type !== other.type || own.name.toLowerCase() !== other.name.toLowerCase()) return null;
   // As it is written: the role or the user itself, or a session of the role, whose ARN has no path.
-  return entry === caller.arn || (entry.includes(':assumed-role/') && own.name === other.name) ? null : 'names a principal with the name of the caller and not its ARN';
+  return entry === caller.arn || (entry.includes(':assumed-role/') && own.name === other.name && !unnamed) ? null : 'names a principal with the name of the caller and not its ARN';
 }
 
-async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, caller: ScopedIdentity): Promise<Collected> {
+async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, caller: ScopedIdentity, unnamed: boolean): Promise<Collected> {
   const slots = ev.slots(target.identityId, 'trust-policy');
   const only = slots[0];
   if (slots.length !== 1 || only === undefined) return { ok: false, reason: 'trust policy of the target role not evidenced' };
@@ -244,7 +245,7 @@ async function trust(ev: EvidenceView, read: Reader, target: ScopedIdentity, cal
   for (const s of (Array.isArray(body) ? body : [body]) as unknown[]) {
     const principal = typeof s === 'object' && s !== null ? (s as Record<string, unknown>)['Principal'] : undefined;
     const aws = typeof principal === 'object' && principal !== null ? (principal as Record<string, unknown>)['AWS'] : undefined;
-    const why = aws === undefined ? [] : (Array.isArray(aws) ? (aws as unknown[]) : [aws]).flatMap((e) => mistaken(e, caller) ?? []);
+    const why = aws === undefined ? [] : (Array.isArray(aws) ? (aws as unknown[]) : [aws]).flatMap((e) => mistaken(e, caller, unnamed) ?? []);
     if (why[0] !== undefined) return { ok: false, reason: `the trust policy ${why[0]}` };
   }
   return { ok: true, policies: [{ policyClass: 'trust', level: null, name: 'v:trust', entry: 'trust', document, sha256: only.content.document.canonical.sha256 }] };
@@ -312,19 +313,61 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
   return { ok: true, policies: out, levels };
 }
 
-export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean; readonly unnamed?: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
   const identity = await identityPolicies(ev, read, caller, attached);
   if (!identity.ok) return no(identity.reason);
   const pb = await boundary(ev, read, caller, attached);
   if (!pb.ok) return no(pb.reason);
   if (takesPart.trust && target === null) return no('the role has no identity in the evidence');
-  const t = takesPart.trust && target !== null ? await trust(ev, read, target, caller) : { ok: true as const, policies: [] };
+  const t = takesPart.trust && target !== null ? await trust(ev, read, target, caller, takesPart.unnamed === true) : { ok: true as const, policies: [] };
   if (!t.ok) return no(t.reason);
   const scp = await orgPolicies(ev, read, callerAccount, 'scp');
   if (!scp.ok) return no(scp.reason);
   const rcp = takesPart.rcp ? await orgPolicies(ev, read, targetAccount, 'rcp') : { ok: true as const, policies: [], levels: [] };
   if (!rcp.ok) return no(rcp.reason);
   return { ok: true, value: { policies: [...identity.policies, ...pb.policies, ...t.policies, ...scp.policies, ...rcp.policies], scpLevels: scp.levels, rcpLevels: rcp.levels } };
+}
+
+/** Whether a text of a policy that names an action can mean `sts:AssumeRole`. */
+function meansAssuming(named: unknown): boolean {
+  if (typeof named !== 'string') return true;
+  const parts = named.toLowerCase().split(/([*?])/u).map((p) => (p === '*' ? '[^]*' : p === '?' ? '[^]' : p.replace(/[^a-z0-9:]/gu, (c) => `\\${c}`)));
+  return new RegExp(`^(?:${parts.join('')})$`).test('sts:assumerole');
+}
+
+/**
+ * Whether Amazon EC2 can open a session of the role for an instance: the trust
+ * policy has an Allow for the service that no condition narrows and no Deny
+ * that may be about it, and the account has no resource control policy of its
+ * own. The reason when this is not established. No SCP is asked for: they are
+ * about the principals of an account, and the service is none.
+ */
+export async function serviceOpensSession(ev: EvidenceView, read: Reader, role: ScopedIdentity, accountId: string): Promise<string | null> {
+  const [slot, ...others] = ev.slots(role.identityId, 'trust-policy');
+  if (slot === undefined || others.length > 0 || ev.slotStatus(slot) !== 'present' || slot.content.state !== 'document' || slot.content.document.state !== 'accepted') return 'the trust policy of the role is not established';
+  const document = await load(read, slot.content.document.canonical);
+  const rcp = await orgPolicies(ev, read, accountId, 'rcp');
+  if (!rcp.ok) return rcp.reason;
+  if (rcp.policies.length > 0) return 'the account has a resource control policy of its own';
+  const body = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['Statement'] : undefined;
+  let allowed = false;
+  for (const s of (Array.isArray(body) ? body : [body]) as unknown[]) {
+    if (typeof s !== 'object' || s === null) return 'the trust policy cannot be read';
+    const has = new Map<string, unknown>(Object.entries(s));
+    const by = has.get('Principal');
+    const service = typeof by === 'object' && by !== null && !Array.isArray(by) ? [(by as Record<string, unknown>)['Service'] ?? []].flat() : null;
+    const actions = has.has('Action') ? [has.get('Action')].flat() : null;
+    if (has.get('Effect') === 'Allow') {
+      const narrowed = [...has.keys()].some((k) => k !== 'Sid' && k !== 'Effect' && k !== 'Principal' && k !== 'Action');
+      if (!narrowed && service?.includes('ec2.amazonaws.com') === true && actions?.some((a) => typeof a === 'string' && meansAssuming(a)) === true) allowed = true;
+      continue;
+    }
+    // A denial counts unless it is about other calls, or about other principals that it names one by one.
+    if (actions !== null && !actions.some(meansAssuming)) continue;
+    const named = service === null || has.has('NotPrincipal') ? null : Object.values(by as Record<string, unknown>).flat();
+    if (named === null || named.some((p) => typeof p !== 'string' || p === '*' || p.toLowerCase().startsWith('ec2.'))) return 'the trust policy may deny the service';
+  }
+  return allowed ? null : 'the trust policy has no unconditional Allow for the service';
 }
 
 // ---------------------------------------------------------------------------

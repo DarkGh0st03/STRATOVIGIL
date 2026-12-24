@@ -225,6 +225,7 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'additional-permission-not-modelled',
   'permission-not-documented',
   'permission-in-one-policy',
+  'service-trust-not-established',
   'notprincipal-not-established',
   'set-operator-missing',
   'unmodelled-deny-source',

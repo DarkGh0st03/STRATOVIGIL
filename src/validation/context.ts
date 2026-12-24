@@ -28,12 +28,12 @@
  * No environmental domain is explored and no partition is built (M4).
  */
 import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
-import { EVALUATION_LIMITS } from '../domain/index.js';
+import { EVALUATION_LIMITS, LAUNCHED_SESSION_NAME } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource, unreliableKey, type KeyApplicability } from '../transitions/index.js';
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.6.0';
+export const CONTEXT_BUILDER_VERSION = '0.7.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -132,7 +132,7 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   // The unique id of a user, or that of the role with the name of the session.
   const sessionName = p.kind === 'role-session' ? p.arn.slice(p.arn.lastIndexOf('/') + 1) : null;
   const uniqueId = resolution.principalUniqueId;
-  if (uniqueId !== null && p.kind !== 'iam-role') {
+  if (uniqueId !== null && p.kind !== 'iam-role' && sessionName !== LAUNCHED_SESSION_NAME) {
     put({ key: 'aws:userid', value: { state: 'present', value: sessionName === null ? uniqueId : `${uniqueId}:${sessionName}` }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'unique id of the evidenced principal' } });
   }
   for (const key of ['aws:PrincipalServiceName', 'aws:PrincipalServiceNamesList']) put(absentFor(key, principalRefs, 'only an AWS service principal has a service name (IAM-KEYS)'));
@@ -233,7 +233,7 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
         absent: false,
         fits: (v) => {
           const [role, session, ...more] = v.split(':');
-          return more.length === 0 && session !== undefined && session !== '' && role !== '' && (id === null || role === id) && (name === null || session === name);
+          return name !== LAUNCHED_SESSION_NAME && more.length === 0 && session !== undefined && session !== '' && role !== '' && (id === null || role === id) && (name === null || session === name);
         },
         rule: 'aws:userid of a role is its unique id and the name of the session',
       };

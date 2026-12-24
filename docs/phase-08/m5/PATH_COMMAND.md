@@ -25,13 +25,15 @@ that is missing. It performs nothing.
 | `candidate` | the declared path, by the `CandidatePath` contract |
 | `start` | ARN of who acts first: a user with its long-term credentials, or a role in the session of `startSession` |
 | `startSession` | only for a role: the session it has already, by its origin (`assume-role`, or `ec2-instance` with the ARN of the instance), name, source identity, transitive tag keys and whether it has a session policy |
-| `steps` | 1 to 16 steps, in order: `assume-role` with the role and the parameters of the call, or `operation` with a documented IAM operation, its target, its identifying parameters and, for a call that writes a policy document, the exact text of the document as `PolicyDocument`, up to 4,096 characters |
-| `requests` | one request for each step, and one for each [permission beside a role assumption](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption), with their declared key domains |
+| `steps` | 1 to 16 steps, in order: `assume-role` with the role and the parameters of the call, `launch-instance` with the role, the instance profile and its assumption, and the resources, or `operation` with a documented IAM operation, its target, its identifying parameters and, for a call that writes a policy document, the exact text of the document as `PolicyDocument`, up to 4,096 characters |
+| `requests` | one request for each step, for each [permission beside a role assumption](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption) and for each [resource of a launch](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-requests-of-a-launch), with their declared key domains |
 
 The candidate and the steps say the same path twice. This is on purpose:
 neither is made from the other, and a difference between them leaves the path
 `UNKNOWN`. After a role is assumed, the request of the next step names the
-session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`.
+session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`. After a launch the
+session name is `i-00000000000000000`, because the id of the instance is not
+known.
 
 What the requests declare of their context is compared with the evidence and
 with the step. Between steps only the times are compared: that of a request, and

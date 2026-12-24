@@ -56,7 +56,7 @@
   ],
   "evaluation": {
     "kind": "canonical",
-    "sha256": "705753cac2bd240da4a1bf7aa88d0347d8927501dbc3258a1893e868136c75f3",
+    "sha256": "e0c32ba981ac85c3424b2b48a4ca800103d834dc32418a15664dd51199592712",
     "size": 17892
   },
   "finalState": {
@@ -91,7 +91,7 @@
   "specId": "t1a",
   "transition": {
     "kind": "canonical",
-    "sha256": "51543b46e034aac4b31765a8fcd7120af91c820dd4aab043b92e01d10eceed29",
+    "sha256": "812e782138d99f2a92187e654ba0f4afe248a84a71770be49f11ddafd36a488a",
     "size": 3422
   },
   "versions": {
@@ -99,7 +99,7 @@
       "name": "stratovigil-iam-adapter",
       "version": "0.4.0"
     },
-    "catalog": "0.4.0",
+    "catalog": "0.5.0",
     "evaluationContract": "0.2.0",
     "evaluator": {
       "name": "@actsecurity/iam-simulate",

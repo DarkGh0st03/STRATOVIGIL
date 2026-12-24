@@ -12,7 +12,7 @@
  * specification that violates its contract cannot be bound to a digest and is
  * rejected before resolution.
  */
-import { RequestSpec, type EvaluatorCall, type RequestConclusion, type ResolvedRequest, type Snapshot } from '../domain/index.js';
+import { LAUNCHED_SESSION_NAME, RequestSpec, type EvaluatorCall, type RequestConclusion, type ResolvedRequest, type Snapshot } from '../domain/index.js';
 import { classifyDocument } from '../evidence/index.js';
 import { sha256Hex } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
@@ -45,7 +45,8 @@ export interface EvaluateRequestInput {
 
 type Loaded = { readonly ok: true; readonly documents: Map<string, unknown> } | { readonly ok: false; readonly code: string; readonly message: string };
 
-async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution): Promise<Loaded> {
+/** The documents of the resolved policies, each checked against its reference. */
+export async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution): Promise<Loaded> {
   const documents = new Map<string, unknown>();
   for (const policy of resolution.policies) {
     const ref = policy.document;
@@ -85,18 +86,22 @@ async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution)
  * `paths`: an ARN of the account of the caller with the name of the caller and
  * not its path, or not its capitals. A name is unique in an account whatever
  * its path and its capitals are, so there is no other principal it could mean.
+ * A session of the role is one of these too while the name of the session of
+ * the caller is not known.
  */
 export function uncertainPrincipals(resolution: PolicyResolution, snapshot: Snapshot, documents: ReadonlyMap<string, unknown>): { readonly ids: string[]; readonly paths: string[] } {
   const caller = snapshot.identities.find((i) => i.identityId === resolution.principalIdentity);
   const own = caller?.uniqueId ?? 'unknown';
   const [, account, kind, name] = /^arn:[^:]*:iam::(\d{12}):(role|user)\/(?:.*\/)?([^/]+)$/u.exec(caller?.arn ?? '') ?? [];
   const same = (a: string | undefined): boolean => a !== undefined && a.toLowerCase() === name?.toLowerCase();
+  // The session of an instance that a step launches has no name yet.
+  const unnamed = resolution.facts?.principal.arn.endsWith(`/${LAUNCHED_SESSION_NAME}`) === true;
   const misnamed = (arn: string): boolean => {
     const [, where, what, rest = ''] = /^arn:[^:]*:(?:iam|sts)::(\d{12}):(role|user|assumed-role)\/(.*)$/u.exec(arn) ?? [];
     if (where === undefined || where !== account) return false;
     const parts = rest.split('/');
     // A session is named by its role, without the path, and by its own name. The grammar refuses one with a path.
-    if (what === 'assumed-role') return kind === 'role' && same(parts[0]) && parts[0] !== name;
+    if (what === 'assumed-role') return kind === 'role' && same(parts[0]) && (parts[0] !== name || unnamed);
     return what === kind && same(parts.at(-1)) && arn !== caller?.arn;
   };
   const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : [v]).filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x));

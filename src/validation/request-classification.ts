@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.8.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.9.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */

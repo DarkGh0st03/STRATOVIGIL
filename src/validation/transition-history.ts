@@ -21,7 +21,8 @@
  *   long-term credentials, or in a session of a role that is there already and
  *   whose properties the caller declares (checker 0.4.0). Every step acts as
  *   the current principal and session. A role assumption makes a session of
- *   the target role current.
+ *   the target role current. The launch of an instance makes the session of
+ *   that instance current, which carries nothing on (checker 0.5.0).
  * - **Persistent constraints** (STS AssumeRole, IAM source identity pages):
  *   a source identity, once set, is inherited by chained sessions and a
  *   chained assumption with another value is denied; transitive session tags
@@ -43,6 +44,7 @@
 import {
   AssumeRoleStep,
   INITIAL_SESSION,
+  LaunchInstanceStep,
   OperationStep,
   TRANSITION_HISTORY_CONTRACT_VERSION,
   TRANSITION_HISTORY_LIMITS,
@@ -56,7 +58,7 @@ import { canonicalDigest, decodeJson, type JsonLimits } from '../foundation/inde
 import { OPERATION_CATALOG_VERSION, type OperationSource, type UndischargedPrecondition } from '../transitions/index.js';
 import { checkOperationClaim, type OperationContext, type OperationUnknownReason } from './operational-transition.js';
 
-export const TRANSITION_HISTORY_CHECKER_VERSION = '0.4.0';
+export const TRANSITION_HISTORY_CHECKER_VERSION = '0.5.0';
 
 const L = TRANSITION_HISTORY_LIMITS;
 
@@ -73,7 +75,8 @@ export interface HistoryPrincipal {
 
 export type HistoryStepSummary =
   | { readonly stepId: string; readonly kind: 'operation'; readonly operation: string; readonly request: string; readonly preOverlay: string; readonly postOverlay: string; readonly undischarged: readonly UndischargedPrecondition[] }
-  | { readonly stepId: string; readonly kind: 'assume-role'; readonly principal: HistoryPrincipal; readonly chained: boolean };
+  | { readonly stepId: string; readonly kind: 'assume-role'; readonly principal: HistoryPrincipal; readonly chained: boolean }
+  | { readonly stepId: string; readonly kind: 'launch-instance'; readonly principal: HistoryPrincipal };
 
 export type HistoryUnknownReason =
   | { readonly stepId: string; readonly reason: 'operation-unknown'; readonly detail: readonly OperationUnknownReason[] }
@@ -130,7 +133,8 @@ function hasUniqueId(identityId: string): boolean {
   return i >= 0 && i < identityId.length - 1 && identityId.slice(i + 1) !== 'unknown';
 }
 
-type Step = { readonly kind: 'operation'; readonly s: OperationStep } | { readonly kind: 'assume-role'; readonly s: AssumeRoleStep };
+const STEPS = { operation: OperationStep, 'assume-role': AssumeRoleStep, 'launch-instance': LaunchInstanceStep } as const;
+type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep;
 
 /** Why an identity of the M1 adapter output does not establish a principal, or null when it does. Undefined when it is not a subject. */
 function principalProblem(context: OperationContext, identityId: string, type: readonly string[]): string | null | undefined {
@@ -166,9 +170,9 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   const ids = new Set<string>(h.initial.session === undefined ? [] : [INITIAL_SESSION]);
   for (const [i, raw] of h.steps.entries()) {
     const kind = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>)['kind'] : undefined;
-    const r = kind === 'operation' ? OperationStep.safeParse(raw) : kind === 'assume-role' ? AssumeRoleStep.safeParse(raw) : null;
+    const r = typeof kind === 'string' && Object.hasOwn(STEPS, kind) ? STEPS[kind as keyof typeof STEPS].safeParse(raw) : null;
     if (r === null) {
-      problems.push(issue('malformed', `/steps/${String(i)}/kind`, 'a step is an operation or an assume-role'));
+      problems.push(issue('malformed', `/steps/${String(i)}/kind`, 'a step is an operation, an assume-role or a launch-instance'));
       continue;
     }
     if (!r.success) {
@@ -178,7 +182,7 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
     const s = r.data;
     if (ids.has(s.stepId)) problems.push(issue('duplicate-step', `/steps/${String(i)}/stepId`, `step ${s.stepId} is named twice`));
     ids.add(s.stepId);
-    steps.push(s.kind === 'operation' ? { kind: 'operation', s } : { kind: 'assume-role', s });
+    steps.push(s);
   }
   if (problems.length > 0) return refuse(...problems);
   const digest = canonicalDigest(h);
@@ -201,7 +205,7 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   const summaries: HistoryStepSummary[] = [];
   const reasons: HistoryUnknownReason[] = [];
   const undischarged = new Set<UndischargedPrecondition>();
-  const rest = (i: number): string[] => steps.slice(i + 1).map((x) => x.s.stepId);
+  const rest = (i: number): string[] => steps.slice(i + 1).map((x) => x.stepId);
   const unknown = (i: number): HistoryResult => ({ ok: true, value: deepFreeze({ ...common, outcome: 'unknown', steps: summaries, reasons, unchecked: rest(i) }) });
   if (initial !== null) {
     reasons.push({ stepId: null, reason: 'principal-not-established', detail: [initial] });
@@ -212,38 +216,45 @@ export function checkTransitionHistory(value: unknown, context: OperationContext
   let overlay = h.pre.overlayDigest;
 
   // 3. Steps, in order.
-  for (const [i, step] of steps.entries()) {
+  for (const [i, s] of steps.entries()) {
     const at = `/steps/${String(i)}`;
-    const { actor } = step.s;
-    if (actor.identityId !== current.identityId || actor.session !== current.session) return refuse(issue('actor-mismatch', `${at}/actor`, `step ${step.s.stepId} acts as another principal or session than the current one`));
+    const { actor } = s;
+    if (actor.identityId !== current.identityId || actor.session !== current.session) return refuse(issue('actor-mismatch', `${at}/actor`, `step ${s.stepId} acts as another principal or session than the current one`));
 
-    if (step.kind === 'operation') {
-      const r = checkOperationClaim(step.s.claim, context);
+    if (s.kind === 'operation') {
+      const r = checkOperationClaim(s.claim, context);
       if (!r.ok) return refuse(...r.issues.map((x) => issue('claim-invalid', `${at}/claim${x.pointer}`, x.message, x.code)));
       const o = r.value;
       if (o.outcome === 'unsupported') {
-        reasons.push({ stepId: step.s.stepId, reason: 'operation-unsupported', detail: [o.operation, o.reason] });
+        reasons.push({ stepId: s.stepId, reason: 'operation-unsupported', detail: [o.operation, o.reason] });
         return unknown(i);
       }
-      const t = (step.s.claim as { readonly transition: { readonly pre: { readonly request: string; readonly overlay: { readonly overlayDigest: string } } } }).transition;
-      if (t.pre.overlay.overlayDigest !== overlay) return refuse(issue('binding-mismatch', `${at}/claim/transition/pre/overlay`, `step ${step.s.stepId} does not start from the post-state of the step before it`));
+      const t = (s.claim as { readonly transition: { readonly pre: { readonly request: string; readonly overlay: { readonly overlayDigest: string } } } }).transition;
+      if (t.pre.overlay.overlayDigest !== overlay) return refuse(issue('binding-mismatch', `${at}/claim/transition/pre/overlay`, `step ${s.stepId} does not start from the post-state of the step before it`));
       if (o.outcome === 'unknown') {
-        reasons.push({ stepId: step.s.stepId, reason: 'operation-unknown', detail: o.reasons });
+        reasons.push({ stepId: s.stepId, reason: 'operation-unknown', detail: o.reasons });
         return unknown(i);
       }
       for (const u of o.undischarged) undischarged.add(u);
-      summaries.push({ stepId: step.s.stepId, kind: 'operation', operation: o.operation, request: t.pre.request, preOverlay: overlay, postOverlay: o.post.overlayDigest, undischarged: o.undischarged });
+      summaries.push({ stepId: s.stepId, kind: 'operation', operation: o.operation, request: t.pre.request, preOverlay: overlay, postOverlay: o.post.overlayDigest, undischarged: o.undischarged });
       overlay = o.post.overlayDigest;
       continue;
     }
 
-    // Role assumption.
-    const s = step.s;
+    // Role assumption, or a launch with a role.
     const target = principalProblem(context, s.target.identityId, ['role']);
     if (target === undefined) return refuse(issue('target-invalid', `${at}/target/identityId`, 'the target is not a role of the M1 adapter output'));
     if (target !== null) {
       reasons.push({ stepId: s.stepId, reason: 'principal-not-established', detail: [target] });
       return unknown(i);
+    }
+    if (s.kind === 'launch-instance') {
+      // Amazon EC2 opens the session of the instance: neither what the caller passes on nor its session policy goes with it.
+      current = { identityId: s.target.identityId, session: s.stepId, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
+      undischarged.add('authorization');
+      undischarged.add('call-succeeds');
+      summaries.push({ stepId: s.stepId, kind: 'launch-instance', principal: current });
+      continue;
     }
     const chained = current.session !== null;
     const inheritedSource = chained ? current.sourceIdentity : null;

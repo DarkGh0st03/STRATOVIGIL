@@ -4,9 +4,10 @@ A **transition history** is a supplied, ordered list of steps over one
 variable environment, starting from one user with its long-term credentials,
 or from one role in a session that somebody holds already (checker 0.4.0).
 A step is an operation claim
-([OPERATIONAL_TRANSITION_MODEL.md](OPERATIONAL_TRANSITION_MODEL.md)) or a role
-assumption. The checker checks the structure of a history. It never builds,
-extends, orders or searches one, and it has no notion of a goal.
+([OPERATIONAL_TRANSITION_MODEL.md](OPERATIONAL_TRANSITION_MODEL.md)), a role
+assumption or the launch of an instance with a role (checker 0.5.0). The
+checker checks the structure of a history. It never builds, extends, orders or
+searches one, and it has no notion of a goal.
 
 ## 1. What is checked
 
@@ -74,6 +75,30 @@ a session that a step opened, and a role assumed from it is chained.
 The history does not say that the instance is there, that its profile holds
 the role, or how somebody came to the credentials.
 
+### 2.2 The launch of an instance
+
+A step `launch-instance` passes a role to Amazon EC2 with `RunInstances`. After
+it the instance acts, in a session of that role. The step names:
+
+| field | content |
+| --- | --- |
+| `target` | the role, a current one of the evidence |
+| `instanceProfile` | the ARN of the profile, and the assumption that it holds the role: no evidence says it |
+| `resources` | the ARN of each resource of the launch, 16 at most |
+
+An image, an instance, a network interface, a security group, a subnet and a
+volume are required, because the
+[EC2 guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ExamplePolicies_EC2.html)
+asks for them in every launch. There is one image and one new instance, all
+resources are of one region, and the instance is of the account of the profile.
+A launch template or a Spot request is refused: with a template, part of the
+launch is said somewhere else.
+
+The session of the instance has no source identity, no tags and no session
+policy, whatever the caller had. The checker does not ask whether the launch is
+allowed. How somebody comes to use the credentials of the instance is not
+modelled either.
+
 ## 3. Outcomes
 
 | Outcome | When |
@@ -83,7 +108,7 @@ the role, or how somebody came to the credentials.
 | `unknown` | An operation is unknown or unsupported, a principal is not established, or a constraint cannot be decided; the steps after the first stop are listed as unchecked |
 
 Each outcome lists the steps checked, with the overlays of every operation
-and the principal after every role assumption, and the digest of the history.
+and the principal after every role assumption and every launch, and the digest of the history.
 `consistent` lists the preconditions no step discharges and is always
 `hypothetical`: it never says that the history is authorized, possible or
 executed.

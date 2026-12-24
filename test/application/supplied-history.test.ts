@@ -197,7 +197,7 @@ describe('a verification record', () => {
       engineRecord: rawOf(recordTransitionHistory(straight(), CTX)).ref,
       context: manifest.context,
       profile: PROFILE,
-      versions: { engine: { checker: '0.4.0' }, historyVerifier: '0.5.0', environmentDerivationVerifier: '0.1.0' },
+      versions: { engine: { checker: '0.5.0' }, historyVerifier: '0.6.0', environmentDerivationVerifier: '0.1.0' },
       build: BUILD,
       outcome: 'consistent',
       status: 'VERIFIED',

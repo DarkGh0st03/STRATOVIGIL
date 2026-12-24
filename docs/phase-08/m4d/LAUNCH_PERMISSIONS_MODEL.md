@@ -52,7 +52,9 @@ For an image or a snapshot, the account in the request is that of the caller.
 - Two outcomes on two resources do not say that a launch works. It also needs
   `iam:PassRole` when an instance profile is given, and `ec2:CreateTags` for
   the tags it gives, which is not modelled.
-- Whether the trust policy of the role lets the service assume it is not asked.
+- For one request, whether the trust policy of the role lets the service assume
+  it is not asked. A [launch in a declared path](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-requests-of-a-launch)
+  asks for every request, and for that trust policy.
 - Whether an image, a snapshot or a key can be used, quotas and capacity are
   not evaluated.
 - The verifier reads the ARN and the keys with code of its own. The registry

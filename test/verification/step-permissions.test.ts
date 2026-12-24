@@ -199,7 +199,7 @@ describe('the two requests of one step', () => {
     const plain = await classify(NAMED);
     const f = await verify({ ...structuredClone(plain.claim), binding: claim.binding }, input);
     expect(f.status).toBe('FAILED');
-    expect(['the two requests of the step are not about one call', 'the request is not the act of the step']).toContain(f.positions[1]?.detail);
+    expect(['the requests of the step are not about one call', 'the request is not the act of the step']).toContain(f.positions[1]?.detail);
   });
 
   it('are named after the step, and a name that is taken or not needed is refused', async () => {

@@ -196,6 +196,7 @@ export async function storeDeclaredHistory({ store, runId, spec, m1: source }: D
     }
     const target = identityOf(snapshot, s.roleArn, `the role of step ${s.stepId}`);
     actor = { identityId: target, session: s.stepId };
+    if (s.kind === 'launch-instance') return { kind: 'launch-instance', ...at, target: { identityId: target }, instanceProfile: s.instanceProfile, resources: s.resources };
     const { sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy } = s;
     return { kind: 'assume-role', ...at, target: { identityId: target }, sessionName, sourceIdentity, sessionTags, transitiveTagKeys, sessionPolicy };
   });

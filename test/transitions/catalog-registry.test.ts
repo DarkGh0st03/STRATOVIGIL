@@ -106,7 +106,7 @@ describe('AC/DC registry seed (MC1)', () => {
 
 describe('transition catalog seed (FR37)', () => {
   it('declares the six FR37 families, AssumeRole first, with no implemented effect', () => {
-    expect(CATALOG_VERSION).toBe('0.4.0');
+    expect(CATALOG_VERSION).toBe('0.5.0');
     expect(CATALOG.map((f) => f.familyId)).toEqual([
       'assume-role',
       'pass-role-run-instances',

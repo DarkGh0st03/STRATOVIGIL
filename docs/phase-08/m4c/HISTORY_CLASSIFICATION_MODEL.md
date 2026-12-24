@@ -1,14 +1,15 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.10.0,
-verifier 0.10.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.11.0,
+verifier 0.11.0.
 
 ## What it answers
 
 The input is a stored supplied history, the record of its verification, and
-one supplied request for each step and for each
-[permission beside it](#the-permissions-beside-a-role-assumption). The question for each step is the one of
+one supplied request for each step, for each
+[permission beside it](#the-permissions-beside-a-role-assumption) and for each
+[resource of a launch](#the-requests-of-a-launch). The question for each step is the one of
 [REQUEST_CLASSIFICATION_MODEL.md](REQUEST_CLASSIFICATION_MODEL.md), asked in
 the state **before** that step: with the effects of the earlier steps, and
 without those of the step itself or of later ones.
@@ -177,6 +178,41 @@ The step is allowed when all its positions are, and denied when one is.
   [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sts.html)
   does not list `sts:ExternalId` and `sts:RoleSessionName` for them. A policy
   that tests one of these leaves the part unknown.
+
+## The requests of a launch
+
+A step that launches an instance with a role
+([TRANSITION_HISTORY_MODEL.md](../m4a/TRANSITION_HISTORY_MODEL.md), section 2.2)
+is one call that needs `iam:PassRole` on the role and `ec2:RunInstances` on
+every resource:
+
+| Request | Action | Resource |
+| --- | --- | --- |
+| `<step>` | `iam:PassRole` | the role |
+| `<step>.resource-1`, `<step>.resource-2`, … | `ec2:RunInstances` | the resources, in the order of the step |
+
+- All have to be allowed, and one denial is enough. As above, a missing request
+  leaves the history unknown and one too many is refused.
+- The requests are about one call: the same caller, network and session policy,
+  and the same value for a key that two of them declare. The keys of one
+  resource are the exception: its id, name, owner and tags.
+- `iam:PassedToService` can be declared only as `ec2.amazonaws.com`, and
+  `ec2:InstanceProfile` only as the profile of the step. The step has no launch
+  template and no tags, so `ec2:LaunchTemplate`, `aws:RequestTag/` and
+  `aws:TagKeys` can be declared absent and nothing else.
+- Amazon EC2 has to be able to assume the role, or no credentials reach the
+  instance. An Allow of `iam:PassRole` therefore also needs a trust policy with
+  an Allow of `sts:AssumeRole` for `ec2.amazonaws.com` without a condition, no
+  Deny that may be about that call, and no resource control policy of the
+  customer, because AWS does not say how one applies to it. Otherwise the
+  position is unknown (`service-trust-not-established`).
+
+The next step is made with the credentials of the instance. Its id is not known
+before the launch. The model writes the name of the session as
+`i-00000000000000000`, and what depends on that name is never decided: a
+condition on `aws:userid` or `ec2:SourceInstanceArn`, and a policy that names a
+session of the role. The rest is as for
+[a history that begins on an instance](#the-request-of-a-position).
 
 ## What the positions give together
 

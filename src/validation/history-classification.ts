@@ -18,6 +18,8 @@ import {
   HISTORY_CLASSIFICATION_SCHEMA,
   HistoryClassification,
   INITIAL_SESSION,
+  LAUNCHED_SESSION_NAME,
+  LaunchInstanceStep,
   OperationClaim,
   OperationStep,
   AssumeRoleStep,
@@ -26,6 +28,7 @@ import {
   RequestSpec,
   STEP_PARTS,
   WrittenDocument,
+  launchPartId,
   partId,
   type ClassificationReason,
   type HistoryConclusion,
@@ -50,8 +53,9 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
+import { serviceTrustOpen } from './service-trust.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.10.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.11.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -81,7 +85,7 @@ export type ClassifyHistoryResult = { readonly ok: true; readonly value: History
 const L = HISTORY_CLASSIFICATION_LIMITS;
 const reason = (code: string, stage: ClassificationReason['stage'], subject: string, source: string): ClassificationReason => ({ code, stage, subject: subject.slice(0, 1024), source: source.slice(0, 1024) });
 
-type Step = OperationStep | AssumeRoleStep;
+type Step = OperationStep | AssumeRoleStep | LaunchInstanceStep;
 const claimOf = (s: OperationStep): OperationClaim | null => {
   const c = OperationClaim.safeParse(s.claim);
   return c.success ? c.data : null;
@@ -99,7 +103,8 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set
  * Whether only credentials of another origin carry a key: those a service or
  * an identity provider gave to a role (IAM-KEYS, the availability of each). In
  * a history the credentials are long-term, or those of an `sts:AssumeRole`,
- * or those that Amazon EC2 gave to the instance the history begins on.
+ * or those that Amazon EC2 gave to an instance: the one the history begins
+ * on, or one that a step launches.
  */
 const OTHER_CREDENTIALS: readonly string[] = ['aws:signinsessionarn', 'identitystore:userid', 'identitystore:identitystorearn'];
 const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
@@ -123,10 +128,15 @@ const OF_AN_INSTANCE: ReadonlyMap<string, { readonly values: readonly string[] |
   ['aws:multifactorauthpresent', { values: ['false'], absent: true }],
 ]);
 
+/** The instance that holds the credentials of a caller. Without an ARN when a step launches it: the id comes only then. */
+interface Instance {
+  readonly arn: string | null;
+}
+
 /** Why a declaration cannot be about credentials that this instance holds, or null. */
-function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], instanceArn: string): string | null {
+function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], instance: Instance): string | null {
   const arn = declared(spec, 'ec2:sourceinstancearn');
-  if (arn !== undefined && arn !== instanceArn) return 'the instance is not the one that holds the credentials';
+  if (arn !== undefined && (arn === null || arn !== instance.arn)) return 'the instance is not the one that holds the credentials';
   for (const d of spec.declaredContext) {
     const can = OF_AN_INSTANCE.get(normalizeKey(d.key));
     if (can === undefined) continue;
@@ -141,22 +151,22 @@ function unlikeInstance(spec: RequestSpec, domains: PositionRequest['domains'], 
   return null;
 }
 
-/** What keeps a request from being the act of a step by this caller, or null. */
-function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instanceArn: string | null, part: StepPart | null): string | null {
+/** What keeps a request from being the act of a step by this caller, or null. `part` is a permission it needs beside its action. */
+function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instance: Instance | null, part: Part | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
-  const target = step.kind === 'assume-role' ? step.target.identityId : (claimOf(step)?.target.identityId ?? '');
-  if (spec.resourceArn !== arnOf(target)) return 'the resource is not the target of the step';
-  if (spec.action !== (part !== null ? STEP_PARTS[part] : step.kind === 'assume-role' ? 'sts:AssumeRole' : claimOf(step)?.operation)) return 'the action is not that of the step';
+  const target = step.kind === 'operation' ? (claimOf(step)?.target.identityId ?? '') : step.target.identityId;
+  if (spec.resourceArn !== (part?.resource ?? arnOf(target))) return 'the resource is not the target of the step';
+  if (spec.action !== (part?.action ?? (step.kind === 'operation' ? claimOf(step)?.operation : step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole'))) return 'the action is not that of the step';
   if (caller.session !== null) {
     if (caller.sessionPolicy ? spec.sessionPolicy.state === 'none' : spec.sessionPolicy.state === 'declared') return 'the session policy is not that of the session';
     const source = declared(spec, 'aws:sourceidentity');
     if (source !== undefined && source !== caller.sourceIdentity) return 'the source identity is not that of the session';
     // AWS STS puts nothing about a second factor in the credentials of a role assumption, also when the call had one.
-    if (instanceArn === null && (![undefined, null, 'false'].includes(declared(spec, SECOND_FACTOR[0]) as string | null | undefined) || (declared(spec, SECOND_FACTOR[1]) ?? null) !== null)) return 'a second factor is declared for the credentials of a role assumption';
+    if (instance === null && (![undefined, null, 'false'].includes(declared(spec, SECOND_FACTOR[0]) as string | null | undefined) || (declared(spec, SECOND_FACTOR[1]) ?? null) !== null)) return 'a second factor is declared for the credentials of a role assumption';
   }
   // The history says what these keys hold: they do not vary, and a domain could only leave the true value out.
   // Only temporary credentials carry a second factor, except for a role assumption, which can pass a code of its own.
-  const without = caller.session !== null ? [] : ['aws:tokenissuetime', ...(step.kind === 'operation' ? SECOND_FACTOR : [])];
+  const without = caller.session !== null ? [] : ['aws:tokenissuetime', ...(step.kind === 'assume-role' ? [] : SECOND_FACTOR)];
   if (without.some((key) => (declared(spec, key) ?? null) !== null)) return 'an issue time or a second factor is declared for long-term credentials';
   if (caller.session === null && USER_ARN.test(callerArn)) {
     // A second factor can be used in the call itself; that none was used is not in a request with these credentials.
@@ -165,24 +175,25 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     if (spec.declaredContext.some((d) => d.justification.kind === 'environment' && normalizeKey(d.key) === SECOND_FACTOR[0])) return `${SECOND_FACTOR[0]} is said to vary, and long-term credentials leave it only some values`;
   }
   const present = spec.declaredContext.filter((d) => d.value.state === 'present').map((d) => normalizeKey(d.key));
-  const unlike = instanceArn === null ? null : unlikeInstance(spec, domains, instanceArn);
+  const unlike = instance === null ? null : unlikeInstance(spec, domains, instance);
   if (unlike !== null) return unlike;
-  const ofOthers = (key: string): boolean => ofOtherCredentials(key) && (instanceArn === null || (key !== 'ec2:sourceinstancearn' && !OF_AN_INSTANCE.has(key)));
+  const ofOthers = (key: string): boolean => ofOtherCredentials(key) && (instance === null || (key !== 'ec2:sourceinstancearn' && !OF_AN_INSTANCE.has(key)));
   const other = present.find(ofOthers);
-  if (instanceArn !== null && present.includes(SECOND_FACTOR[1])) return 'the age of a second factor is declared for the credentials of an instance';
+  if (instance !== null && present.includes(SECOND_FACTOR[1])) return 'the age of a second factor is declared for the credentials of an instance';
   if (other !== undefined) return `${other} is declared, which the credentials of the history do not carry`;
   const calledFor = present.find((k) => FOR_A_RESOURCE.includes(k));
   if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(instanceArn === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instanceArn === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : [])];
   // Malformed domains are refused where the request is classified.
-  const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/'));
+  const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind !== 'operation' && normalizeKey(d.key).startsWith('aws:requesttag/'));
   const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find(fixed);
   if (given !== undefined) return `a domain is declared for ${given.key}, which the history determines`;
   const varying = spec.declaredContext.find((d) => d.justification.kind === 'environment' && fixed(d));
   if (varying !== undefined) return `${varying.key} is said to vary, and the history determines it`;
   if (step.kind === 'operation') return null;
+  if (step.kind === 'launch-instance') return unlikeLaunch(spec, step);
   const passed = declared(spec, 'sts:sourceidentity');
   // A session hands its source identity on, whether or not the step names it again.
   if (passed !== undefined && passed !== (step.sourceIdentity ?? caller.sourceIdentity)) return 'the source identity is not the one the call has';
@@ -205,29 +216,52 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   return null;
 }
 
-/** A permission that a role assumption needs beside its action. `certain` is false when AWS does not say whether it does. */
+/** What a launch says of the keys of its requests: the service that gets the role, the instance profile, and that it uses no template and gives no tags. */
+const LAUNCH_KEYS = ['iam:passedtoservice', 'ec2:instanceprofile', 'ec2:launchtemplate', 'aws:tagkeys'];
+function unlikeLaunch(spec: RequestSpec, step: LaunchInstanceStep): string | null {
+  const says = new Map<string, string | null>([['iam:passedtoservice', 'ec2.amazonaws.com'], ['ec2:instanceprofile', step.instanceProfile.arn], ['ec2:launchtemplate', null]]);
+  for (const [key, value] of says) {
+    const given = declared(spec, key);
+    if (given !== undefined && given !== value) return `${key} is not declared as the launch has it`;
+  }
+  const tag = spec.declaredContext.find((d) => (normalizeKey(d.key) === 'aws:tagkeys' || normalizeKey(d.key).startsWith('aws:requesttag/')) && d.value.state === 'present' && d.value.value.length > 0);
+  return tag === undefined ? null : `${tag.key} is declared, and the launch gives no tags`;
+}
+
+/** A permission that a step needs beside its action, with the name of its place. `certain` is false when AWS does not say whether it does. */
 interface Part {
-  readonly part: StepPart;
+  readonly id: string;
+  readonly action: string;
+  /** The resource it is about; null: that of the step. */
+  readonly resource: string | null;
   readonly certain: boolean;
 }
 
 /**
- * The permissions the act of a step needs beside `sts:AssumeRole`, for what
- * the step passes or the acting session hands on. Whether transitive tags
- * that are only handed on need `sts:TagSession` is not documented.
+ * The permissions the act of a step needs beside its action. For a role
+ * assumption they come from what the step passes or the acting session hands
+ * on; whether transitive tags that are only handed on need `sts:TagSession`
+ * is not documented. A launch needs one for each of its resources.
  */
 function partsOf(step: Step, caller: HistoryPrincipalRecord): Part[] {
-  if (step.kind !== 'assume-role') return [];
+  if (step.kind === 'operation') return [];
+  if (step.kind === 'launch-instance') return step.resources.map((resource, i) => ({ id: launchPartId(step.stepId, i + 1), action: 'ec2:RunInstances', resource, certain: true }));
   const passes = step.sessionTags.length + step.transitiveTagKeys.length > 0;
-  return [
-    ...(step.sourceIdentity !== null || caller.sourceIdentity !== null ? [{ part: 'set-source-identity' as const, certain: true }] : []),
-    ...(passes || caller.transitiveTagKeys.length > 0 ? [{ part: 'tag-session' as const, certain: passes }] : []),
-  ];
+  const part = (name: StepPart, certain: boolean): Part => ({ id: partId(step.stepId, name), action: STEP_PARTS[name], resource: null, certain });
+  return [...(step.sourceIdentity !== null || caller.sourceIdentity !== null ? [part('set-source-identity', true)] : []), ...(passes || caller.transitiveTagKeys.length > 0 ? [part('tag-session', passes)] : [])];
 }
 
-/** Everything a request declares of a key that every request of one call has alike: those of the caller, of the network and of the call, and not those of a resource. */
+/** The names a step can have for its places, whatever its caller. */
+const namesOf = (s: Step): string[] => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : s.kind === 'launch-instance' ? s.resources.map((_r, i) => launchPartId(s.stepId, i + 1)) : [])];
+
+/**
+ * Everything a request declares of a key that every request of one call has
+ * alike: those of the caller, of the network and of the call, and not those
+ * of a resource. Of the keys of Amazon EC2, tags, owners, names and ids are
+ * of a resource.
+ */
 function sharedDeclarations(spec: RequestSpec, domains: PositionRequest['domains']): Map<string, string> {
-  const shared = (key: string): boolean => /^(?:aws|sts):/u.test(key) && !key.startsWith('aws:resource');
+  const shared = (key: string): boolean => /^(?:aws|sts|ec2):/u.test(key) && !/^(?:aws:resource|ec2:(?:resourcetag\/|owner$|.*(?:id|name)$))/u.test(key);
   const said = new Map<string, unknown[]>();
   const add = (key: string, what: unknown): void => {
     if (shared(normalizeKey(key))) said.set(normalizeKey(key), [...(said.get(normalizeKey(key)) ?? []), what]);
@@ -270,6 +304,13 @@ class TimeSoFar {
   /** When they can have been issued, in whole seconds, and how long they last. Long-term ones never end. */
   private issued: readonly [number, number] = [-Infinity, Infinity];
   private life = Infinity;
+  /** An instance is given new credentials while it runs: its requests need not have those of one issue. */
+  private renewed = false;
+
+  constructor(begins: 'user' | 'session' | 'instance') {
+    if (begins !== 'user') this.life = 1000 * LIFE.role;
+    this.renewed = begins === 'instance';
+  }
 
   /** Why a request cannot come after those of the steps before it, or null. */
   apart(spec: RequestSpec, domains: PositionRequest['domains']): string | null {
@@ -283,11 +324,11 @@ class TimeSoFar {
     // The requests of one step have one time, which is compared with that of the step before.
     this.ofStep.push(...times, ...issues);
     const [from, to] = this.issued;
-    // All the requests of a session have the credentials of one issue.
-    if (issues.length > 0) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
+    // All the requests of a session that a call opened have the credentials of one issue.
+    if (issues.length > 0 && !this.renewed) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
     if (early !== undefined) return `${early.key} is before the time of an earlier request`;
     if (issues.some((at) => at < second(this.given))) return 'aws:tokenissuetime is before the step that gives the credentials';
-    if (issues.some((at) => at > this.used[0])) return 'aws:tokenissuetime is after a request that the credentials make';
+    if (issues.some((at) => at > (this.renewed ? Math.min(...times) : this.used[0]))) return 'aws:tokenissuetime is after a request that the credentials make';
     if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
     return second(this.used[1]) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }
@@ -306,7 +347,13 @@ class TimeSoFar {
     });
     this.issued = said.length > 0 ? [Math.max(...said), Math.min(...said)] : [second(this.latest), this.issued[1] + this.life];
     this.life = 1000 * (chained ? LIFE.chained : LIFE.role);
-    [this.given, this.used] = [this.latest, [Infinity, -Infinity]];
+    [this.given, this.used, this.renewed] = [this.latest, [Infinity, -Infinity], false];
+  }
+
+  /** The step that ends starts an instance, which has its first credentials from then on. */
+  launches(): void {
+    this.gives([], false);
+    [this.issued, this.renewed] = [[second(this.latest), Infinity], true];
   }
 }
 
@@ -327,15 +374,10 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   const documents = WrittenDocument.array().max(L.maxDocuments).safeParse(input.documents);
   if (!requests.success) return { ok: false, issues: requests.error.issues.slice(0, 16).map((i) => `requests/${i.path.join('/')}: ${i.message}`) };
   if (!documents.success) return { ok: false, issues: documents.error.issues.slice(0, 16).map((i) => `documents/${i.path.join('/')}: ${i.message}`) };
-  const steps = input.history.steps.flatMap((raw): Step[] => {
-    const s = OperationStep.safeParse(raw);
-    if (s.success) return [s.data];
-    const a = AssumeRoleStep.safeParse(raw);
-    return a.success ? [a.data] : [];
-  });
+  const steps = input.history.steps.flatMap((raw): Step | readonly Step[] => OperationStep.safeParse(raw).data ?? AssumeRoleStep.safeParse(raw).data ?? LaunchInstanceStep.safeParse(raw).data ?? []);
   const byStep = new Map(requests.data.map((r) => [r.stepId, r]));
   if (byStep.size !== requests.data.length) return { ok: false, issues: ['requests: two requests for one step'] };
-  const names = steps.flatMap((s) => [s.stepId, ...(s.kind === 'assume-role' ? (Object.keys(STEP_PARTS) as StepPart[]).map((p) => partId(s.stepId, p)) : [])]);
+  const names = steps.flatMap(namesOf);
   const known = new Set(names);
   if (known.size !== names.length) return { ok: false, issues: ['history: a step has the name of a part of another'] };
   const stray = requests.data.find((r) => !known.has(r.stepId));
@@ -379,39 +421,45 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   const { identityId, session: held } = input.history.initial;
   let caller = beginning(identityId, held);
   let sessionName = held?.sessionName ?? '';
-  const time = new TimeSoFar();
+  let instance: Instance | null = held?.origin.kind === 'ec2-instance' ? { arn: held.origin.instanceArn } : null;
+  const time = new TimeSoFar(held === undefined ? 'user' : held.origin.kind === 'ec2-instance' ? 'instance' : 'session');
   let overlayDigest = input.history.pre.overlayDigest;
   for (const [i, step] of steps.entries()) {
     const overlay = overlays.get(overlayDigest);
     const state = overlay === undefined ? ({ ok: false, reason: 'the overlay of the position is not in the environment' } as const) : projectPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys, documents: documents.data, caller: { identityId: caller.identityId, session: caller.session === null ? null : { stepId: caller.session, sessionName } } });
     const parts = partsOf(step, caller);
-    const whole = byStep.get(step.stepId);
-    const wholeSpec = RequestSpec.safeParse(whole?.spec);
+    // The requests of this step so far: all of them are about one call.
+    const together: { readonly spec: RequestSpec; readonly domains: PositionRequest['domains'] }[] = [];
     for (const p of [null, ...parts]) {
-      const id = p === null ? step.stepId : partId(step.stepId, p.part);
+      const id = p?.id ?? step.stepId;
       const none = (...reasons: ClassificationReason[]): void => {
         positions.push({ stepId: id, kind: p === null ? step.kind : 'part', classification: null, reasons });
       };
       const request = byStep.get(id);
       const spec = RequestSpec.safeParse(request?.spec);
-      if (request === undefined) none(reason('no-request', 'input', id, p === null ? 'supplied requests' : `the step needs ${STEP_PARTS[p.part]} too`));
+      if (request === undefined) none(reason('no-request', 'input', id, p === null ? 'supplied requests' : `the step needs ${p.action} too`));
       else if (!spec.success) none(reason('request-malformed', 'input', id, spec.error.issues[0]?.message ?? ''));
       else if (!state.ok) none(reason('state-not-projected', 'sources', id, state.reason));
       else {
-        const apart = time.apart(spec.data, request.domains);
-        const wrong =
-          mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf, caller.session === INITIAL_SESSION && held?.origin.kind === 'ec2-instance' ? held.origin.instanceArn : null, p?.part ?? null) ??
-          (p === null || whole === undefined || !wholeSpec.success ? null : apartFrom(spec.data, request.domains, wholeSpec.data, whole.domains)) ??
-          apart;
+        const { data } = spec;
+        const apart = time.apart(data, request.domains);
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains)).find((w) => w !== null) ?? apart;
+        together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));
         else if (left < 1) none(reason('history-cell-budget', 'budget', `${String(cells)} cells`, `limit ${String(maxCells)}`));
         else {
-          const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left }, ...(p === null ? { apart: parts.map((x) => STEP_PARTS[x.part]) } : {}) });
+          const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left }, ...(p === null ? { apart: parts.map((x) => x.action) } : {}) });
           if (!c.ok) none(reason('request-not-classified', 'input', id, c.issues[0] ?? ''));
-          else if (p?.certain === false && c.value.engineStatus !== 'allowed-in-every-region' && c.value.engineStatus !== 'unknown') none(reason('permission-not-documented', 'evaluation', id, `whether tags that are handed on need ${STEP_PARTS[p.part]} is not documented`));
-          else if (p !== null && !inBoth(c.value)) none(reason('permission-in-one-policy', 'evaluation', id, `AWS asks for ${STEP_PARTS[p.part]} in a policy of the caller and in the trust policy`));
+          else if (p?.certain === false && c.value.engineStatus !== 'allowed-in-every-region' && c.value.engineStatus !== 'unknown') none(reason('permission-not-documented', 'evaluation', id, `whether tags that are handed on need ${p.action} is not documented`));
+          else if (p !== null && step.kind === 'assume-role' && !inBoth(c.value)) none(reason('permission-in-one-policy', 'evaluation', id, `AWS asks for ${p.action} in a policy of the caller and in the trust policy`));
           else {
+            // A role that the service cannot assume gives the instance no credentials. The denial of a permission does not need this.
+            const open = p === null && step.kind === 'launch-instance' && c.value.engineStatus !== 'denied-in-every-region' ? await serviceTrustOpen({ snapshot: state.snapshot, passes: spec.data, store: input.store }) : null;
+            if (open !== null) {
+              none(reason('service-trust-not-established', 'sources', id, open));
+              continue;
+            }
             cells += c.value.cells.length;
             positions.push({ stepId: id, kind: p === null ? step.kind : 'part', classification: c.value, reasons: [] });
           }
@@ -422,9 +470,16 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     const done = conclusion.steps[i];
     if (done?.kind === 'operation') overlayDigest = done.postOverlay;
     if (done?.kind === 'assume-role' && step.kind === 'assume-role') {
-      time.gives([step.stepId, ...parts.map((p) => partId(step.stepId, p.part))].flatMap((id) => byStep.get(id) ?? []), caller.session !== null);
+      time.gives([step.stepId, ...parts.map((p) => p.id)].flatMap((id) => byStep.get(id) ?? []), caller.session !== null);
       caller = done.principal;
       sessionName = step.sessionName;
+      instance = null;
+    }
+    if (done?.kind === 'launch-instance') {
+      time.launches();
+      caller = done.principal;
+      sessionName = LAUNCHED_SESSION_NAME;
+      instance = { arn: null };
     }
   }
 

@@ -148,7 +148,7 @@ describe('an edited record FAILS', () => {
     expect(status(reseal(honest, (r) => { set(r, ['m1StateDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['historyDigest'], 'e'.repeat(64)); }), straight())).toBe('FAILED');
     expect(status(reseal(honest, (r) => { set(r, ['versions', 'catalog'], '0.2.0'); }), straight())).toBe('FAILED');
-    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.5.0'); }), straight())).toBe('FAILED');
+    expect(status(reseal(honest, (r) => { set(r, ['versions', 'checker'], '0.6.0'); }), straight())).toBe('FAILED');
   });
 
   it('when uncertainty is omitted: an unknown or violated history recorded as consistent', () => {
@@ -311,7 +311,7 @@ describe('the evidence state and the starting overlay of a history are those of 
 
   it('a record of the earlier checker is INCONCLUSIVE, an unknown checker FAILS', () => {
     const honest = recordTransitionHistory(straight(), CTX);
-    expect(honest.versions.checker).toBe('0.4.0');
+    expect(honest.versions.checker).toBe('0.5.0');
     expect(honest.versions.interpreter).toBe('0.2.0');
     // The interpreter of those checkers read a prior state from evidence that had expired.
     for (const checker of ['0.1.0', '0.2.0', '0.3.0']) {

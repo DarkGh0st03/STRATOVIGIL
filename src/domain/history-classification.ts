@@ -37,6 +37,12 @@ const L = HISTORY_CLASSIFICATION_LIMITS;
 export const STEP_PARTS = Object.freeze({ 'set-source-identity': 'sts:SetSourceIdentity', 'tag-session': 'sts:TagSession' } as const);
 export type StepPart = keyof typeof STEP_PARTS;
 export const partId = (stepId: string, part: StepPart): string => `${stepId}.${part}`;
+/**
+ * The place of `ec2:RunInstances` on one resource of a launch, by the number
+ * of the resource in its step, from 1. The place of the step itself is that
+ * of `iam:PassRole`.
+ */
+export const launchPartId = (stepId: string, n: number): string => `${stepId}.resource-${String(n)}`;
 
 /** The request supplied for one step, or for a part of it by the name of that part; it is never derived from the step. */
 export const PositionRequest = z.strictObject({ stepId: LocalId, spec: z.unknown(), domains: z.array(z.unknown()).max(REQUEST_CLASSIFICATION_LIMITS.maxDomains) });
@@ -47,7 +53,7 @@ export const WrittenDocument = z.strictObject({ state: z.literal('document'), do
 export const HistoryPosition = z
   .strictObject({
     stepId: LocalId,
-    kind: z.enum(['operation', 'assume-role', 'part']),
+    kind: z.enum(['operation', 'assume-role', 'launch-instance', 'part']),
     /** The classification on the projected state; null when there was nothing to classify. */
     classification: z.union([RequestClassification, z.null()]),
     /** Why there is no classification. */
