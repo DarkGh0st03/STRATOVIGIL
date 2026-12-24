@@ -38,7 +38,7 @@
  * The resolver performs no evaluation, no partitioning and no
  * environmental-domain exploration (M4). It is not shared with the verifier.
  */
-import { canonicalDigest } from '../foundation/index.js';
+import { canonicalDigest, sha256Hex } from '../foundation/index.js';
 import type {
   AliasResolution,
   DocumentDisposition,
@@ -57,12 +57,12 @@ import type {
   SourceCoverage,
 } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
-import { currentListingCompleteness, currentSlotStatus } from '../evidence/index.js';
+import { classifyDocument, currentListingCompleteness, currentSlotStatus } from '../evidence/index.js';
 import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, launchedResource, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.9.0';
+export const RESOLVER_VERSION = '0.10.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -90,6 +90,8 @@ export interface PolicyResolution {
   readonly facts: RequestFacts | null;
   readonly registryEntry: RegistryEntry | null;
   readonly policies: readonly PolicyEntry[];
+  /** The documents that the request itself holds, by entry id: no store has them. */
+  readonly given: ReadonlyMap<string, unknown>;
   readonly coverage: readonly SourceCoverage[];
   readonly blockers: readonly EvaluationBlocker[];
   readonly inputErrors: readonly EvaluationBlocker[];
@@ -110,6 +112,9 @@ export interface OrgLevel {
   readonly index: number;
   readonly target: string;
 }
+
+/** What the policy of the endpoint is called: a request goes through one. */
+const ENDPOINT_ENTRY = 'vpc-endpoint';
 
 const clip = (text: string): string => (text.length <= EVALUATION_LIMITS.maxMessageLength ? text : `${text.slice(0, EVALUATION_LIMITS.maxMessageLength - 3)}...`);
 const blocker = (code: string, message: string, evidence: readonly string[] = []): EvaluationBlocker => ({
@@ -352,6 +357,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     facts: null,
     registryEntry: null,
     policies: [],
+    given: new Map(),
     coverage: [],
     blockers,
     inputErrors,
@@ -488,7 +494,8 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   const coverage: SourceCoverage[] = [];
   const awsManagedRcps: { level: string; policyId: string }[] = [];
   const orgLevels: { scp: OrgLevel[]; rcp: OrgLevel[] } = { scp: [], rcp: [] };
-  const ctx: ClassContext = { ix, groups, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels };
+  const given = new Map<string, unknown>();
+  const ctx: ClassContext = { ix, groups, spec, facts, principalIdentity, principalAccount, resourceAccount, resourceOwner: resourceOwner.id, resourceOwnerReason: resourceOwner.reason, ownerArn, inputErrors, awsManagedRcps, orgLevels, given, entry };
   for (const rule of entry.classes) {
     const result = resolveClass(ctx, rule);
     policies.push(...result.policies);
@@ -506,7 +513,7 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     const limit = policyClass === 'scp' || policyClass === 'rcp' ? EVALUATION_LIMITS.maxPoliciesPerLevel * EVALUATION_LIMITS.maxOrgLevels : EVALUATION_LIMITS.maxPoliciesPerClass;
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
-  return { facts, registryEntry: entry, policies, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, awsManagedRcps, orgLevels };
+  return { facts, registryEntry: entry, policies, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, awsManagedRcps, orgLevels };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -544,6 +551,8 @@ interface ClassContext {
   readonly inputErrors: EvaluationBlocker[];
   readonly awsManagedRcps: { level: string; policyId: string }[];
   readonly orgLevels: { scp: OrgLevel[]; rcp: OrgLevel[] };
+  readonly given: Map<string, unknown>;
+  readonly entry: RegistryEntry;
 }
 
 function resolveClass(ctx: ClassContext, rule: ClassRule): ClassResult {
@@ -564,9 +573,7 @@ function resolveClass(ctx: ClassContext, rule: ClassRule): ClassResult {
     case 'rcp':
       return orgPolicies(ctx, 'rcp');
     case 'vpc-endpoint':
-      return ctx.spec.network.state === 'not-via-vpc-endpoint'
-        ? notApplicable(`request declared not to traverse a VPC endpoint (assumption ${ctx.spec.network.assumptionId})`, [`assumption:${ctx.spec.network.assumptionId}`])
-        : unknownApplicability('network path unknown: a VPC endpoint policy may apply (FR41); no endpoint evidence model in M1');
+      return endpointPolicy(ctx);
   }
 }
 
@@ -809,6 +816,49 @@ function sessionPolicy(ctx: ClassContext): ClassResult {
     evidence: [`assumption:${s.assumptionId}`],
   });
   return c.result(`session policy declared with the request (assumption ${s.assumptionId})`);
+}
+
+/** Whether a statement is about every caller, in the one form the evaluator reads. */
+const aboutEveryone = (statement: unknown): boolean => (statement as { readonly Principal?: unknown } | null | undefined)?.Principal === '*';
+
+/**
+ * The policy of the VPC endpoint that the request declares. It only filters:
+ * it does not replace the other policies (VPCE). A statement about some
+ * callers is not modelled: the policy of a gateway endpoint names them by
+ * condition keys, and an account named there is its root user only.
+ */
+function endpointPolicy(ctx: ClassContext): ClassResult {
+  const n = ctx.spec.network;
+  if (n.state === 'unknown') return unknownApplicability('network path unknown: a VPC endpoint policy may apply (FR41); no endpoint evidence model in M1');
+  const assumption = `assumption:${n.assumptionId}`;
+  if (n.state === 'not-via-vpc-endpoint') return notApplicable(`request declared not to traverse a VPC endpoint (assumption ${n.assumptionId})`, [assumption]);
+  if (ctx.entry.throughEndpoint !== true) return unknownApplicability(`how the policy of a VPC endpoint takes part in ${ctx.spec.action} is not modelled`);
+  const c = new Collector();
+  c.evidence.push(assumption);
+  const reason = `the request goes through ${n.endpointId}, whose policy it declares (assumption ${n.assumptionId})`;
+  const bytes = new TextEncoder().encode(n.policy);
+  const read = classifyDocument(bytes);
+  if (read.state === 'rejected') {
+    if (read.error.category === 'duplicate-key' || read.error.category === 'invalid') ctx.inputErrors.push(blocker(`policy-document-${read.error.category}`, `policy of ${n.endpointId}: ${read.error.code}: ${read.error.message}`));
+    c.incomplete(`the policy of ${n.endpointId} is not usable (${read.error.code})`);
+    return c.result(reason);
+  }
+  if (![(read.value as { readonly Statement?: unknown } | null)?.Statement].flat().every(aboutEveryone)) {
+    c.incomplete(`a statement of the policy of ${n.endpointId} does not have the Principal "*"`);
+    return c.result(reason);
+  }
+  const raw = { kind: 'raw', sha256: sha256Hex(bytes), size: bytes.length } as const;
+  ctx.given.set(ENDPOINT_ENTRY, read.value);
+  c.policies.push({
+    entryId: ENDPOINT_ENTRY,
+    policyClass: 'vpc-endpoint',
+    level: null,
+    source: { kind: 'declared', assumptionId: n.assumptionId },
+    document: { raw, canonical: { kind: 'canonical', sha256: sha256Hex(read.canonical), size: read.canonical.length } },
+    documentSources: [{ observationId: null, raw }],
+    evidence: [assumption],
+  });
+  return c.result(reason);
 }
 
 /** Organisation path of an account, root first: [root, OUs from the root down, account]. */

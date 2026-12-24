@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.6.0';
+export const REGISTRY_VERSION = '0.7.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -94,6 +94,8 @@ export interface RegistryEntry {
   readonly sameAccountOnly?: true;
   /** The resource is an object of Amazon S3. The policies of the account of its bucket grant access to it only when that account owns it, which the request has to declare. */
   readonly ownerDeclared?: true;
+  /** A request can be made through a VPC endpoint whose policy is declared. Of the others it is not modelled how one takes part. */
+  readonly throughEndpoint?: true;
   /** The resource is an IAM identity that has to be current in the evidence. */
   readonly targetInEvidence?: true;
   /** The call changes the resource, which an AWS service may keep for itself. */
@@ -330,6 +332,7 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
     actions: ['GetObject'],
     resourceTypes: ['object'],
     ownerDeclared: true,
+    throughEndpoint: true,
     resourceGrantRequired: 'cross-account',
     classes: [IDENTITY, IDENTITY_GROUP, resourceRule('resource', [C('IAM-EL', 'Resource-based policies')]), BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
     unmodelled: [
@@ -351,6 +354,7 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
     limitations: [
       AUTHORIZATION_ONLY,
       { text: 'an object encrypted with a KMS key also needs kms:Decrypt on the key; not evaluated here', citations: [C('S3-SSEKMS', 'Permissions: to download an object encrypted with an AWS KMS key')] },
+      { text: 'whether a declared VPC endpoint exists, has that policy and reaches the bucket is not evaluated', citations: [C('VPCE', 'Control access to VPC endpoints using endpoint policies')] },
       { text: 'object existence and versions are not evaluated, and who owns the object is what the request declares', citations: [C('S3-OBJECT-AUTH', 'Object context: the requester must have permissions from the object owner')] },
     ],
     citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon S3 (s3) supports RCPs')],

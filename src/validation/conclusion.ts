@@ -87,7 +87,7 @@ import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.7.0';
+export const CONCLUSION_RULES_VERSION = '0.8.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -401,8 +401,8 @@ export function concludeRequest(input: Input): RequestConclusion {
       evidence: inconsistent.map((x) => x.split(' ')[0] ?? x).slice(0, 64),
     });
   }
-  // M2b-R1: a complete, applicable SCP or RCP class without an Allow denies whatever identity, group or resource policies grant.
-  const completeFilters = resolved.coverage.filter((c) => (c.policyClass === 'scp' || c.policyClass === 'rcp') && reporting.includes(c.policyClass) && c.applicability === 'applicable' && c.completeness === 'complete');
+  // A complete, applicable SCP or RCP class, or the policy of the endpoint, without an Allow denies whatever identity, group or resource policies grant.
+  const completeFilters = resolved.coverage.filter((c) => (c.policyClass === 'scp' || c.policyClass === 'rcp' || c.policyClass === 'vpc-endpoint') && reporting.includes(c.policyClass) && c.applicability === 'applicable' && c.completeness === 'complete');
   if (completeFilters.length > 0 && blockers.length === 0) {
     return finish({ kind: 'conclusion', conclusion: 'DENY', denyBasis: 'implicit-deny-complete-filter', decisive: [] }, []);
   }

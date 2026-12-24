@@ -51,6 +51,8 @@ export const EVALUATION_LIMITS = Object.freeze({
   maxOrgLevels: 8,
   maxPoliciesPerLevel: 16,
   maxStatementsPerPolicy: 512,
+  /** The size of the policy of a VPC endpoint that AWS allows. */
+  maxEndpointPolicyLength: 20_480,
   maxPatternLength: 2048,
   maxWildcardsPerPattern: 64,
   maxConditionValues: 256,
@@ -201,6 +203,8 @@ export const RequestSpec = z.strictObject({
   network: z.discriminatedUnion('state', [
     z.strictObject({ state: z.literal('unknown') }),
     z.strictObject({ state: z.literal('not-via-vpc-endpoint'), assumptionId: LocalId }),
+    /** Through one VPC endpoint, with the text of its policy: no evidence holds either. */
+    z.strictObject({ state: z.literal('via-vpc-endpoint'), assumptionId: LocalId, endpointId: z.string().regex(/^vpce-[0-9a-z]{1,64}$/u), policy: z.string().min(1).max(EVALUATION_LIMITS.maxEndpointPolicyLength) }),
   ]),
   declaredContext: z.array(DeclaredContextEntry).max(EVALUATION_LIMITS.maxContextEntries),
   /**

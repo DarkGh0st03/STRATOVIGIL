@@ -33,7 +33,7 @@ import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource,
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.8.0';
+export const CONTEXT_BUILDER_VERSION = '0.9.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -104,7 +104,7 @@ function orgKey(key: string, account: AccountFacts | null): Derived {
 const absentFor = (key: string, refs: string[], rule: string): Derived => ({ key, value: { state: 'known-absent' }, classification: 'D', justification: { kind: 'known-absent', refs, rule } });
 
 /** Keys the evidence determines for this request. */
-function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
+function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network']): Map<string, Derived> {
   const out = new Map<string, Derived>();
   const facts = resolution.facts;
   if (facts === null) return out;
@@ -135,6 +135,11 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   if (uniqueId !== null && p.kind !== 'iam-role' && sessionName !== LAUNCHED_SESSION_NAME) {
     put({ key: 'aws:userid', value: { state: 'present', value: sessionName === null ? uniqueId : `${uniqueId}:${sessionName}` }, classification: 'D', justification: { kind: 'evidence', refs: principalRefs, rule: 'unique id of the evidenced principal' } });
   }
+  if (network.state === 'via-vpc-endpoint' && resolution.registryEntry?.throughEndpoint === true) {
+    const refs = [`assumption:${network.assumptionId}`];
+    put({ key: 'aws:SourceVpce', value: { state: 'present', value: network.endpointId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the endpoint that the request is declared to go through' } });
+    put(absentFor('aws:SourceIp', refs, 'a request through a VPC endpoint has no public source address (IAM-KEYS)'));
+  }
   for (const key of ['aws:PrincipalServiceName', 'aws:PrincipalServiceNamesList']) put(absentFor(key, principalRefs, 'only an AWS service principal has a service name (IAM-KEYS)'));
   put(absentFor('aws:AssumedRoot', principalRefs, 'only credentials of sts:AssumeRoot carry it (IAM-KEYS)'));
   put(orgKey('aws:PrincipalOrgID', resolution.principalAccount));
@@ -155,12 +160,13 @@ const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:so
 
 /** The keys that say one thing of a request with this one, itself included. */
 function aboutOneThing(key: string, spec: RequestSpec): readonly string[] {
-  for (const names of [TIME, VIA]) if (names.includes(key)) return names;
+  for (const names of [TIME, VIA, VPC]) if (names.includes(key)) return names;
   const [, tag] = /^(?:aws|iam):resourcetag\/(.+)$/su.exec(key) ?? [];
   // Two names for one tag of a role or a user.
   return tag !== undefined && spec.resourceArn.split(':')[2] === 'iam' ? [`aws:resourcetag/${tag}`, `iam:resourcetag/${tag}`] : [key];
 }
 const TIME: readonly string[] = ['aws:currenttime', 'aws:epochtime'];
+const VPC: readonly string[] = ['aws:sourcevpc', 'aws:sourcevpcarn'];
 const VIA: readonly string[] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
 
 /** Keys that a request has only when another one is `true`: a service makes it, or a second factor was used. */
@@ -181,9 +187,20 @@ function boundsWithFlag(key: string, spec: RequestSpec): Bounds | null {
   return there === undefined ? null : { absent: false, fits: (v) => v.toLowerCase() === 'true', rule: `${there[0]} is declared, and is not there unless this key is true` };
 }
 
+/** What the VPC of an endpoint and its ARN say of each other. AWS gives the ARN for some services only: without it nothing is said of the VPC. */
+function boundsOfVpc(key: string, spec: RequestSpec): Bounds | null {
+  const arn = key === 'aws:sourcevpcarn';
+  const said = certain(spec, VPC.filter((name) => name !== key)).get(arn ? 'aws:sourcevpc' : 'aws:sourcevpcarn');
+  if (said === undefined || said.length === 0) return arn ? null : { absent: false, fits: () => true, values: 'any', rule: 'a request through a VPC endpoint comes from a VPC' };
+  const [its, ...more] = said;
+  const isOf = (a: string, vpc: string): boolean => /^arn:[^:]+:ec2:[^:]*:[^:]*:vpc\/(.+)$/su.exec(a)?.[1] === vpc;
+  return { absent: arn, fits: (v) => more.length === 0 && its !== undefined && (arn ? isOf(v, its) : isOf(its, v)), rule: `${arn ? 'aws:sourcevpc' : 'aws:sourcevpcarn'} is declared, and names the same VPC` };
+}
+
 /** What the request says for certain of a key by the others that say the same thing. `domain`: the values are those of a domain. */
 function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds | null {
   const names = aboutOneThing(key, spec);
+  if (names === VPC) return null; // compared below, where there is an endpoint
   const said = certain(spec, names.filter((name) => name !== key));
   const [other] = said;
   if (other === undefined) return null;
@@ -203,6 +220,8 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
   return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
 }
 
+const NOT_THROUGH: Bounds = { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' };
+
 /** Every rule about a key in this request: the documented ones, those of the other keys that it declares, and that of the evidence. */
 function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): readonly Bounds[] {
   const p = resolution.facts?.principal;
@@ -218,6 +237,7 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
     return { absent: true, fits: (v) => key === 'aws:multifactorauthpresent' && v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
   }
   const direct = spec.network.state === 'not-via-vpc-endpoint';
+  const through = spec.network.state === 'via-vpc-endpoint';
   const entry = resolution.registryEntry;
   const launched = entry?.launched === undefined ? null : launchedResource(spec.resourceArn);
   if (launched !== null) {
@@ -249,10 +269,17 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
       const root = account.organizationId === null ? 'o-' : `${account.organizationId}/`;
       return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
     }
+    case 'aws:sourcevpc':
+    case 'aws:sourcevpcarn':
+      if (through) return boundsOfVpc(key, spec);
+      return direct ? NOT_THROUGH : null;
+    case 'aws:vpcsourceip':
+      if (through) return { absent: false, fits: () => true, values: 'any', rule: 'a request through a VPC endpoint comes from a VPC' };
+      return direct ? NOT_THROUGH : null;
     case 'aws:sourceip':
       return direct ? { absent: false, fits: () => true, values: 'any', rule: 'a request that uses no VPC endpoint has a source address' } : null;
     default:
-      return direct && VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' } : null;
+      return direct && VPC_ENDPOINT_KEYS.has(key) ? NOT_THROUGH : null;
   }
 }
 
@@ -338,7 +365,7 @@ function fromDeclaration(d: DeclaredContextEntry, scope: DeclarationScope, block
 export function buildRequestContext(input: ContextInput): BuiltContext {
   const blockers: EvaluationBlocker[] = [];
   const referenced = referencedConditionKeys(input.documents.values());
-  const derived = derivedKeys(input.resolution);
+  const derived = derivedKeys(input.resolution, input.spec.network);
   const scope: DeclarationScope = { registryEntry: input.resolution.registryEntry?.entryId ?? null, action: input.spec.action };
   const entries = new Map<string, ContextEntry>();
   const declaredSeen = new Set<string>();

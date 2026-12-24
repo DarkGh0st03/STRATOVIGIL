@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.11.0, context
-builder 0.8.0, verifier 0.19.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.12.0, context
+builder 0.9.0, verifier 0.20.0.
 
 ## What it answers
 
@@ -49,8 +49,8 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:TokenIssueTime` | present for a role; in a supplied history, absent for a user that begins with long-term credentials |
 | `aws:MultiFactorAuthPresent`, `aws:MultiFactorAuthAge` | for a role, absent, or `false` for the first one (from context builder 0.4.3): the credentials of [`sts:AssumeRole`](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) hold nothing about a second factor, and the keys are [not there for a federated identity](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html) |
 | `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
-| `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint |
-| `aws:SourceIp` | present when the request is declared to use no VPC endpoint |
+| `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint. For a request [through one](../m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint) see its own table |
+| `aws:SourceIp` | present when the request is declared to use no VPC endpoint, absent when it is declared to go through one |
 
 Some keys are about one thing, and a request cannot say it in two ways (from
 classifier 0.6.1):
@@ -60,6 +60,10 @@ classifier 0.6.1):
   of `aws:CalledVia`. The three are there together or not at all.
 - `iam:ResourceTag/<key>` and `aws:ResourceTag/<key>` of a role or a user are
   one tag.
+- `aws:SourceVpcArn` ends with the VPC that `aws:SourceVpc` names. AWS gives the
+  ARN for some services only, so it may be absent. The account in the ARN is not
+  compared with `aws:VpceAccount`: an AWS service can create an endpoint in a
+  subnet that another account shares, and AWS does not say whose it is.
 - The three `aws:CalledVia` keys are there only in a request that a service
   makes for the caller, where `aws:ViaAWSService` is
   [`true`](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html).
@@ -302,7 +306,9 @@ itself. The case of a resource policy is in the
 ## Independent verification
 
 The verifier covers `sts:AssumeRole` on a role, asked by a user, a role or a
-role session, without VPC endpoint policy, session policy or service-linked role.
+role session, without VPC endpoint policy, session policy or service-linked
+role, and the calls of the pages about one family. A read of an object can go
+through a VPC endpoint.
 A permissions boundary and managed policies of the caller are read as
 [CALLER_POLICIES_MODEL.md](CALLER_POLICIES_MODEL.md) says.
 From the inputs, and without the resolver, context builder, partition builder

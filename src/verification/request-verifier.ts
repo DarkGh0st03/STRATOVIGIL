@@ -39,6 +39,7 @@
  * evidence consumer functions, and the evaluator with its adapter.
  */
 import {
+  ARTEFACT_JSON_LIMITS,
   EVALUATION_CONTRACT_VERSION,
   EVALUATOR_CALL_SCHEMA,
   EVALUATOR_MANAGED_RCP,
@@ -60,7 +61,7 @@ import {
   type ScopedIdentity,
   type Snapshot,
 } from '../domain/index.js';
-import { canonicalDigest } from '../foundation/index.js';
+import { canonicalDigest, decodeJson } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
 import { NO_SET_OPERATOR, comparesOtherwise, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
@@ -71,9 +72,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.19.0';
+export const REQUEST_VERIFIER_VERSION = '0.20.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.11.0', resolver: '0.9.0', contextBuilder: '0.8.0', conclusionRules: '0.7.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.12.0', resolver: '0.10.0', contextBuilder: '0.9.0', conclusionRules: '0.8.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -238,7 +239,7 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   if (!user && !ROLE_ARN.test(callerArn)) return no('the principal is not a role, a role session or an IAM user');
   if (callerArn.includes(':role/aws-service-role/')) return no('service-linked roles are outside the fragment');
   if (session !== null && spec.sessionPolicy.state !== 'none') return no('the session policy is not declared absent');
-  if (spec.network.state !== 'not-via-vpc-endpoint') return no('a VPC endpoint policy may take part');
+  if (spec.network.state === 'unknown' || (spec.network.state === 'via-vpc-endpoint' && act !== READ_OBJECT)) return no('a VPC endpoint policy may take part');
   const partition = ev.snapshot.scope.partition;
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
   const caller = ev.current('principal', callerArn);
@@ -276,7 +277,7 @@ const single = (classification: PossibleStates['classification'], value: string 
 const observedId = (a: Actors): string | null => (/^[A-Z0-9]+$/u.test(a.caller.uniqueId) ? a.caller.uniqueId : null);
 const sessionNameOf = (spec: RequestSpec): string => spec.principalArn.split('/').at(-1) ?? '';
 
-/** What is present only in a request that goes through a VPC endpoint; every request of the fragment does not. */
+/** What is present only in a request that goes through a VPC endpoint. */
 const THROUGH_ENDPOINT = /^aws:(?:sourcevpc(?:e|arn)?|vpcsourceip|vpce(?:account|orgid|orgpaths))$/u;
 
 const CALLED_VIA = /^aws:calledvia(?:first|last)?$/u;
@@ -326,13 +327,30 @@ function agrees(key: string, values: readonly string[], spec: RequestSpec): bool
   return all === undefined || values.every((v) => v === (key.endsWith('first') ? all[0] : all[all.length - 1]));
 }
 
+const THE_VPC = /^aws:sourcevpc(?:arn)?$/u;
+/** Whether the VPC of an endpoint, or its ARN, can have these values beside the other one; null when that has no value. The ARN alone may be missing. */
+function sameVpc(key: string, values: readonly string[], spec: RequestSpec): boolean | null {
+  if (!THE_VPC.test(key)) return null;
+  const other = saidFor(key === 'aws:sourcevpc' ? 'aws:sourcevpcarn' : 'aws:sourcevpc', spec) ?? [];
+  if (other.length === 0) return null;
+  return values.every((v) => {
+    const [arn, vpc] = key === 'aws:sourcevpc' ? [other, [v]] : [[v], other];
+    const parts = arn.length === 1 && vpc.length === 1 ? (arn[0] ?? '').split(':') : [];
+    return parts.length === 6 && parts[0] === 'arn' && parts[2] === 'ec2' && parts[5] === `vpc/${vpc[0] ?? ''}`;
+  });
+}
+
 /** The keys that are about one thing with this one, under one text; a key of its own has its name. */
 function subjectOf(key: string, spec: RequestSpec): string {
   if (TIMES.includes(key)) return 'the time';
   if (CALLED_VIA.test(key)) return 'the services that call';
+  if (THE_VPC.test(key)) return 'the VPC of the endpoint';
   const tag = /^(?:aws|iam):resourcetag\/(.*)$/su.exec(key)?.[1];
   return tag !== undefined && spec.resourceArn.split(':')[2] === 'iam' ? `the tag ${tag}` : key;
 }
+
+/** What AWS says every such request has; of the others, only that some services give them. The endpoint itself is declared. */
+const ALWAYS_THROUGH = /^aws:(?:sourcevpc|vpcsourceip)$/u;
 
 /**
  * Whether a key that the evidence leaves open can be as it is said to be:
@@ -341,7 +359,10 @@ function subjectOf(key: string, spec: RequestSpec): string {
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (!canHave(key, none ? [] : values, a.user, spec)) return false;
-  if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  if (spec.network.state === 'via-vpc-endpoint') {
+    if (THE_VPC.test(key) && sameVpc(key, values, spec) === false) return false;
+    if (ALWAYS_THROUGH.test(key)) return !none;
+  } else if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
   if (unsaid(a.act, key)) return false;
   const launched = launchedOf(spec);
   if (launched !== null) {
@@ -376,8 +397,8 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || unsaid(a.act, key)) return true;
-  if (agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (sameVpc(key, [], spec) !== null || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   const launched = launchedOf(spec);
   if (launched !== null && (key === 'ec2:region' || (key === NAMED.get(launched.type) && launched.id !== '*'))) return true;
   if (launched?.owned === false && key === 'aws:resourceorgpaths') return false;
@@ -396,6 +417,10 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
   if (launched !== null && key === 'aws:requestedregion') return single('D', launched.region);
   // The ARN of an image or a snapshot names no owner.
   if (launched?.owned === false && /^aws:resource(?:account|orgid|orgpaths)$/u.test(key)) return null;
+  if (spec.network.state === 'via-vpc-endpoint') {
+    if (key === 'aws:sourcevpce') return single('D', spec.network.endpointId);
+    if (key === 'aws:sourceip') return single('D', null);
+  }
   switch (key) {
     case 'aws:principalaccount':
       return single('D', accountOf(a.callerArn));
@@ -554,6 +579,20 @@ function calls(entryId: string, p: VPolicy, groupPolicies: number, numbers: Set<
   return true;
 }
 
+/**
+ * The policy of the endpoint that the request goes through, from the text the
+ * request gives; null when it goes through none. Only statements about
+ * everyone are read: whom another one is about depends on the kind of endpoint.
+ */
+function endpointPolicy(spec: RequestSpec): Get<VPolicy | null> {
+  if (spec.network.state !== 'via-vpc-endpoint') return { ok: true, value: null };
+  const read = decodeJson(new TextEncoder().encode(spec.network.policy), ARTEFACT_JSON_LIMITS);
+  const digest = read.ok ? canonicalDigest(read.value) : null;
+  if (!read.ok || digest?.ok !== true) return no('the policy of the endpoint does not parse');
+  if (!statementsOf(read.value).every((s) => rec(s)?.['Principal'] === '*')) return no('a statement of the policy of the endpoint is not about every caller');
+  return { ok: true, value: { policyClass: 'vpc-endpoint', level: null, name: 'v:vpc-endpoint', entry: 'vpc-endpoint', document: read.value, sha256: digest.value } };
+}
+
 /** Stands for the `*` of an ARN in a call: the evaluator would ask about a set of resources. No policy may name it. */
 const STAND_IN = '!';
 
@@ -574,7 +613,7 @@ function callOf(spec: RequestSpec, set: PolicySet, order: readonly VPolicy[], he
       session: null,
       scp: set.scpLevels.map((l) => ({ level: l.target, policies: of('scp', l.index) })),
       rcp: set.rcpLevels.map((l) => ({ level: l.target, policies: of('rcp', l.index) })).filter((l) => l.policies.length > 0),
-      vpcEndpoint: [],
+      vpcEndpoint: of('vpc-endpoint'),
     },
   };
 }
@@ -593,11 +632,12 @@ type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: Classifica
 
 /**
  * The sources of the fragment, all of which are established here. Only a user
- * has groups, a boundary takes part when one is set, and no session policy or
- * endpoint policy does, or the verification stopped before.
+ * has groups, a boundary takes part when one is set, the policy of an endpoint
+ * when the request goes through one, and no session policy does, or the
+ * verification stopped before.
  */
-function sourcesOf(set: PolicySet, user: boolean, act: Act): RequestClassification['coverage'] {
-  const applies = new Set<string>(['identity', ...(act.side === null ? [] : [act.side]), ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : [])]);
+function sourcesOf(set: PolicySet, user: boolean, act: Act, through: boolean): RequestClassification['coverage'] {
+  const applies = new Set<string>(['identity', ...(act.side === null ? [] : [act.side]), ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : []), ...(through ? ['vpc-endpoint'] : [])]);
   return (['identity', 'identity-group', 'trust', 'resource', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).filter((policyClass) => (policyClass !== 'trust' && policyClass !== 'resource') || act.side === policyClass).map((policyClass) =>
     applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
   );
@@ -605,14 +645,14 @@ function sourcesOf(set: PolicySet, user: boolean, act: Act): RequestClassificati
 
 /** Why no Allow is left: a filter without one, then the trust policy without one, else all sources together. */
 function missingGrant(denials: readonly string[], scene: Scene): ClassificationCell['basis'] {
-  const complete = new Set<string>(sourcesOf(scene.set, scene.user, scene.act).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
+  const complete = new Set<string>(sourcesOf(scene.set, scene.user, scene.act, scene.spec.network.state === 'via-vpc-endpoint').flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
   const by = new Set<string>();
   for (const d of denials) {
     const [policyClass = '', qualifier] = d.split(':');
     if (qualifier !== undefined && (qualifier !== 'no-policy' || scene.order.some((p) => (p.policyClass === 'identity-group' ? 'identity' : p.policyClass) === policyClass))) return null;
     if (complete.has(policyClass)) by.add(policyClass);
   }
-  if (by.has('scp') || by.has('rcp')) return 'complete-filter';
+  if (by.has('scp') || by.has('rcp') || by.has('vpc-endpoint')) return 'complete-filter';
   if (by.has('trust')) return 'required-resource-grant';
   // An ACL can grant what no policy does, unless the bucket has none.
   return scene.act === READ_OBJECT && scene.spec.objectOwner?.state !== 'bucket-owner-enforced' ? null : 'complete-grant-sources';
@@ -750,16 +790,23 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     }
     for (const [i, p] of inherited.policies.entries()) own.push({ policyClass: 'identity-group', level: null, name: `v:identity-group:${String(i)}`, entry: p.entry, document: p.document, sha256: p.sha256 });
   }
+  const endpoint = endpointPolicy(spec.data);
+  if (!endpoint.ok) {
+    checks.add('policies', 'inconclusive', endpoint.reason);
+    return verdict();
+  }
+  if (endpoint.value !== null) own.push(endpoint.value);
   // The same policies under their own names, in the order of the claim.
+  const inherited = own.filter((p) => p.policyClass === 'identity-group').length;
   const numbers = new Set<string>();
   const left = [...set.value.policies, ...own];
   const order: VPolicy[] = [];
   for (const p of claim.policies) {
-    const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256 && calls(p.entryId, q, own.length, numbers));
+    const i = left.findIndex((q) => q.policyClass === p.policyClass && (q.level?.index ?? null) === p.level && q.sha256 === p.sha256 && calls(p.entryId, q, inherited, numbers));
     if (i >= 0) order.push(...left.splice(i, 1));
   }
   checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies, and their names, are those the evidence establishes');
-  checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user, actors.value.act)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
+  checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user, actors.value.act, endpoint.value !== null)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
   if (!checks.clean()) return verdict();
 
   const documents = order.map((p) => p.document);
@@ -901,7 +948,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   if (launchedOf(spec.data)?.id === '*') required.add(listing('model-created-resource-name', 'a resource that the call creates is authorized under the ARN of its type that ends in /*'));
   const { objectOwner } = spec.data;
   if (objectOwner !== undefined) required.add(listing(objectOwner.assumptionId, `the account of the bucket owns the object${objectOwner.state === 'bucket-owner-enforced' ? ', and the bucket has ACLs disabled' : ''}`));
-  if (spec.data.network.state === 'not-via-vpc-endpoint') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
+  if (spec.data.network.state !== 'unknown') required.add(listing(spec.data.network.assumptionId, 'policy class vpc-endpoint'));
   for (const k of keys) if (k.states.values === 'any' && k.tests.some((t) => t.type !== 'text' && t.type !== 'presence')) required.add(listing('model-typed-values', `values of context key ${k.key} are of the type of its operators`));
   if (whole && decisions.some((d) => d.decision === 'allow')) required.add(NOTHING_UNDECLARED_LISTED);
   // Whether a cell that could not be rebuilt is allowed is open, and so is what an Allow there would rest on.

@@ -267,3 +267,125 @@ describe('what stays open', () => {
     expect((await borrowed({ own: doc(on('Allow', undefined, { Resource: OBJECT })) }, { own: doc(on('Allow', undefined, { Resource: OBJECT })), owner: ENFORCED, spec: { resourceArn: `${BUCKET}/other` } }))[0]).toBe('UNKNOWN');
   });
 });
+
+const ENDPOINT = 'vpce-0a1b';
+const EVERYTHING = { Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' };
+/** A request through an endpoint with this policy; a text is given as it is. */
+const through = (policy: object | string = doc(EVERYTHING), endpointId = ENDPOINT): NonNullable<Case['spec']> => ({ network: { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId, policy: typeof policy === 'string' ? policy : JSON.stringify(policy) } });
+const UNLESS = (id: string): object => doc(says('Deny', '*', { StringNotEquals: { 'aws:SourceVpce': id } }));
+
+describe('an object read through a VPC endpoint', () => {
+  it('needs the policy of the endpoint too, which grants nothing itself', async () => {
+    for (const session of [false, true]) {
+      expect(await short({ session, spec: through() })).toEqual(VALIDATED);
+      expect(await short({ session, spec: through(doc({ ...EVERYTHING, Action: GET, Resource: `${BUCKET}/*` })) })).toEqual(VALIDATED);
+      expect(await short({ session, own: NOTHING, owner: ENFORCED, spec: through() })).toEqual(REJECTED);
+      // A grant of the bucket policy to the caller itself passes a boundary, and not the endpoint.
+      expect(await short({ session, bucket: doc(says('Allow', '*')), spec: through(doc({ ...EVERYTHING, Resource: 'arn:aws:s3:::other/*' })) })).toEqual(REJECTED);
+    }
+    for (const policy of [doc(EVERYTHING, { ...EVERYTHING, Effect: 'Deny', Action: 's3:Get*' }), doc({ ...EVERYTHING, Action: 's3:PutObject' }), doc({ ...EVERYTHING, Condition: { StringEquals: { 'aws:PrincipalArn': `${CALLER}-2` } } })]) expect(await short({ spec: through(policy) }), JSON.stringify(policy)).toEqual(REJECTED);
+    expect(await short({ spec: through(doc({ ...EVERYTHING, Condition: { StringEquals: { 'aws:PrincipalArn': CALLER } } })) })).toEqual(VALIDATED);
+    // Both the endpoint and the caller lack an Allow: the endpoint alone is enough, whoever owns the object.
+    expect(await short({ own: NOTHING, spec: through(doc({ ...EVERYTHING, Action: 's3:PutObject' })) })).toEqual(REJECTED);
+  });
+
+  it('lists the endpoint and its policy as one assumption', async () => {
+    const { claim } = await outcome({ spec: through() });
+    expect(claim.assumptions).toContainEqual({ assumptionId: 'our-endpoint', subject: 'policy class vpc-endpoint' });
+    expect(claim.policies.filter((p) => p.policyClass === 'vpc-endpoint')).toMatchObject([{ entryId: 'vpc-endpoint', level: null }]);
+    expect(claim.coverage).toContainEqual({ policyClass: 'vpc-endpoint', applicability: 'applicable', completeness: 'complete' });
+  });
+
+  it('has the keys of such a request', async () => {
+    expect(await short({ bucket: UNLESS(ENDPOINT), spec: through() })).toEqual(VALIDATED);
+    expect(await short({ bucket: UNLESS('vpce-0c'), spec: through() })).toEqual(REJECTED);
+    // No public source address: a condition that requires one does not hold, and one that excludes some does.
+    const address = (operator: string): object => doc(says('Deny', '*', { [operator]: { 'aws:SourceIp': '198.51.100.0/24' } }));
+    expect(await short({ bucket: address('IpAddress'), spec: through() })).toEqual(VALIDATED);
+    for (const operator of ['NotIpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists']) expect(await short({ bucket: address(operator), spec: through() }), operator).toEqual(REJECTED);
+    // The VPC and the address in it are there, and nobody says which.
+    for (const key of ['aws:SourceVpc', 'aws:VpcSourceIp', 'aws:SourceVpcArn']) {
+      const set = await outcome({ bucket: doc(says('Deny', '*', { Null: { [key]: 'true' } })), spec: { ...through(), declaredContext: [environment(key)] } });
+      expect([set.outcome, set.verification, set.dependsOn], key).toEqual(key === 'aws:SourceVpcArn' ? ['CONDITIONAL', 'VERIFIED', 'aws:sourcevpcarn'] : ['VALIDATED', 'VERIFIED', null]);
+    }
+    const inVpc = doc(on('Allow', { StringEquals: { 'aws:SourceVpc': 'vpc-1' } }));
+    expect((await outcome({ own: inVpc, spec: through() })).outcome).toBe('UNKNOWN');
+    expect(await short({ own: inVpc, spec: { ...through(), declaredContext: [assumed('aws:SourceVpc', 'vpc-1')] } })).toEqual(VALIDATED);
+    expect((await outcome({ own: inVpc, owner: ENFORCED, spec: { ...through(), declaredContext: [environment('aws:SourceVpc')] } })).dependsOn).toBe('aws:sourcevpc');
+  });
+
+  it('comes from one VPC, which its id and its ARN name', async () => {
+    const arn = (vpc: string): string => `arn:aws:ec2:eu-west-1:${MEMBER}:vpc/${vpc}`;
+    const [ID, ARN] = ['aws:SourceVpc', 'aws:SourceVpcArn'];
+    const own = doc(on('Allow', { StringEquals: { [ID]: 'vpc-1' }, StringLike: { [ARN]: '*' } }));
+    const said = (...declaredContext: RequestSpec['declaredContext']) => outcome({ own, owner: ENFORCED, spec: { ...through(), declaredContext } });
+    const good = await said(assumed(ID, 'vpc-1'), assumed(ARN, arn('vpc-1')));
+    expect([good.outcome, good.verification]).toEqual(['VALIDATED', 'VERIFIED']);
+    // Some services do not give the ARN.
+    expect((await said(assumed(ID, 'vpc-1'), assumed(ARN, null))).outcome).toBe('REJECTED');
+    /** The engine refuses the request by itself, and the verifier the claim about the one that agrees. */
+    const refused = async (domains: Case['domains'], declaredContext: RequestSpec['declaredContext'], from: Setting, reason: string): Promise<void> => {
+      const asked = supplied(setting({ own, owner: ENFORCED, spec: { ...through(), declaredContext }, domains }), evaluator);
+      const why = JSON.stringify([domains, declaredContext]);
+      const mine = await classified(asked);
+      expect([mine.outcome, mine.reasons], why).toEqual(['UNKNOWN', expect.arrayContaining([reason])]);
+      const { claim } = await outcome({ own, owner: ENFORCED, ...from });
+      const e = await exposeClassification({ ...claim, binding: mine.claim.binding }, asked);
+      expect(e.ok && [e.value.outcome, JSON.stringify(e.value.verification.checks)], why).toEqual(['UNKNOWN', expect.stringMatching(/contradicts the request/u)]);
+    };
+    const among = (key: string, ...values: string[]) => ({ key, valued: 'single' as const, values, absent: false, empty: false, assumptionId: 'one-of-these' });
+    const plain = { spec: { ...through(), declaredContext: [assumed(ID, 'vpc-1'), assumed(ARN, arn('vpc-1'))] } };
+    for (const other of [arn('vpc-2'), arn('vpc-10'), 'vpc-1', `arn:aws:ec2:eu-west-1:${MEMBER}:subnet/vpc-1`, `arn:aws:s3:eu-west-1:${MEMBER}:vpc/vpc-1`, [arn('vpc-1'), arn('vpc-1')]]) await refused([], [assumed(ID, 'vpc-1'), assumed(ARN, other)], plain, 'context-inconsistent-with-evidence');
+    const [byId, byArn] = [[among(ID, 'vpc-1', 'vpc-2')], [among(ARN, arn('vpc-1'), arn('vpc-2'))]];
+    await refused(byId, [assumed(ARN, arn('vpc-1'))], plain, 'domain-against-evidence');
+    await refused(byArn, [assumed(ID, 'vpc-1')], plain, 'domain-against-evidence');
+    await refused([among(ID, 'vpc-1'), among(ARN, arn('vpc-1'))], [], plain, 'domain-against-evidence');
+    // Fixed by the other one, neither decides, also in the claim about a request that says only that it varies.
+    for (const [fixed, free, value] of [[assumed(ID, 'vpc-1'), ARN, arn('vpc-1')], [assumed(ARN, arn('vpc-1')), ID, 'vpc-1']] as const) {
+      const about = (...declaredContext: RequestSpec['declaredContext']): SuppliedRequestInput => supplied(setting({ own: doc(on('Allow', { StringEquals: { [free]: value } })), owner: ENFORCED, spec: { ...through(), declaredContext } }), evaluator);
+      const open = await classified(about(environment(free)));
+      expect([open.outcome, open.dependsOn]).toEqual(['CONDITIONAL', free.toLowerCase()]);
+      const both = about(environment(free), fixed);
+      const mine = await classified(both);
+      expect([mine.outcome, mine.verification]).toEqual(['UNKNOWN', 'VERIFIED']);
+      const e = await exposeClassification({ ...open.claim, binding: mine.claim.binding }, both);
+      expect(e.ok && e.value.outcome).toBe('UNKNOWN');
+    }
+    expect((await outcome({ own, owner: ENFORCED, spec: { ...through(), declaredContext: [assumed(ARN, arn('vpc-1'))] }, domains: [among(ID, 'vpc-1')] })).outcome).toBe('VALIDATED');
+  });
+
+  it('is not declared with keys that contradict it', async () => {
+    const all = doc(on('Allow'), on('Deny', { StringEquals: { 'aws:SourceVpce': 'x', 'aws:SourceVpc': 'x', 'aws:SourceIp': 'x' } }));
+    for (const [key, value] of [['aws:SourceVpce', 'vpce-0c'], ['aws:SourceVpce', null], ['aws:SourceVpc', null], ['aws:VpcSourceIp', null], ['aws:SourceIp', '198.51.100.7']] as const) expect(await short({ own: all, spec: { ...through(), declaredContext: [assumed(key, value)] } }), key).toEqual(open('context-inconsistent-with-evidence'));
+    for (const key of ['aws:SourceVpce', 'aws:SourceVpc', 'aws:VpcSourceIp']) expect(await short({ own: all, spec: { declaredContext: [assumed(key, 'x')] } }), key).toEqual(open('context-inconsistent-with-evidence'));
+    expect(await short({ spec: { ...through(), declaredContext: [assumed('aws:SourceVpce', ENDPOINT), assumed('aws:SourceIp', null)] } })).toEqual(VALIDATED);
+  });
+
+  it('is unknown with a policy that is not one, or that names somebody', async () => {
+    const duplicate = '{"Statement":[],"Statement":[]}';
+    expect((await outcome({ spec: through(duplicate) })).outcome).toBe('UNKNOWN');
+    expect((await outcome({ spec: through('{') })).outcome).toBe('UNKNOWN');
+    for (const Principal of [{ AWS: CALLER }, { AWS: MEMBER }, { AWS: '*' }, { Service: '*' }]) for (const effect of ['Allow', 'Deny']) expect(await short({ spec: through(doc(EVERYTHING, { ...EVERYTHING, Effect: effect, Principal })) }), JSON.stringify(Principal)).toEqual(open('source-not-complete', 'deny-sources-incomplete'));
+    expect((await outcome({ spec: through(doc(EVERYTHING, { Effect: 'Deny', NotPrincipal: { AWS: CALLER }, Action: '*', Resource: '*' })) })).outcome).toBe('UNKNOWN');
+  });
+
+  it('is modelled for objects of Amazon S3 only', async () => {
+    const input = supplied({ spec: through() }, evaluator);
+    const r = await classified(input);
+    expect([r.outcome, r.reasons]).toEqual(['UNKNOWN', ['source-not-complete', 'deny-sources-incomplete']]);
+    // The verifier has a rule of its own for it, also for a claim that decides.
+    const direct = await classified(supplied({}, evaluator));
+    const e = await exposeClassification({ ...direct.claim, binding: r.claim.binding }, input);
+    if (!e.ok) throw new Error(e.issues.join('; '));
+    expect([direct.outcome, e.value.outcome, e.value.verification.checks.filter((c) => c.status !== 'pass').map((c) => c.detail)]).toEqual(['VALIDATED', 'UNKNOWN', ['a VPC endpoint policy may take part']]);
+  });
+
+  it('is rebuilt by the verifier from the request', async () => {
+    const none = doc({ ...EVERYTHING, Action: 's3:PutObject' });
+    expect(await borrowed({ spec: through() }, { spec: through(none) })).toEqual(['UNKNOWN', ['the participating policies, and their names, are those the evidence establishes']]);
+    expect((await borrowed({}, { spec: through() }))[0]).toBe('UNKNOWN');
+    expect((await borrowed({ spec: through() }, {}))[0]).toBe('UNKNOWN');
+    for (const bucket of [UNLESS(ENDPOINT)]) expect((await borrowed({ bucket, spec: through() }, { bucket, spec: through(undefined, 'vpce-0c') }))[1]).not.toEqual([]);
+    for (const own of [{ AWS: CALLER }, { AWS: MEMBER }]) expect(await borrowed({ spec: through() }, { spec: through(doc({ ...EVERYTHING, Principal: own })) })).toEqual(['UNKNOWN', ['a statement of the policy of the endpoint is not about every caller']]);
+  });
+});

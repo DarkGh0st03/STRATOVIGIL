@@ -49,6 +49,11 @@ type Loaded = { readonly ok: true; readonly documents: Map<string, unknown> } | 
 export async function loadDocuments(store: ArtifactStore, resolution: PolicyResolution): Promise<Loaded> {
   const documents = new Map<string, unknown>();
   for (const policy of resolution.policies) {
+    const given = resolution.given.get(policy.entryId);
+    if (given !== undefined) {
+      documents.set(policy.entryId, given);
+      continue;
+    }
     const ref = policy.document;
     if (policy.source.kind === 'declared' || policy.source.kind === 'group-inline' || policy.source.kind === 'group-managed') {
       // A declared document is checked from its raw bytes (P6), and so is one of a group: only its raw bytes are retained.

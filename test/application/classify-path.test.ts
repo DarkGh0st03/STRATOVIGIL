@@ -370,6 +370,24 @@ describe('a path that ends with the reading of an object', () => {
     expect(JSON.stringify(view)).toContain('the account of the bucket owns the object, and the bucket has ACLs disabled');
   });
 
+  it('may go through a VPC endpoint, whose policy the request gives', async () => {
+    const through = (Resource: string, said: Json[]): Json => {
+      const spec = reads('open/a.txt');
+      const requests = spec['requests'] as { spec: Json }[];
+      const network = { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId: 'vpce-0a1b', policy: JSON.stringify(doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource })) };
+      const candidate = spec['candidate'] as Json;
+      return { ...spec, candidate: { ...candidate, assumptions: [...(candidate['assumptions'] as Json[]), ...said] }, requests: requests.map((x, i) => (i < requests.length - 1 ? x : { ...x, spec: { ...x.spec, network } })) };
+    };
+    const said = [{ assumptionId: 'our-endpoint', statement: 'the endpoint of the subnet and its policy' }];
+    for (const [resource, expected] of [['*', 'VALIDATED'], ['arn:aws:s3:::other/*', 'REJECTED']] as const) {
+      const r = printed(await classified(at, through(resource, said)));
+      expect([r['bound'], r['outcome']]).toEqual([true, expected]);
+      const v = await verified(at, r['runId']);
+      expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', expected]);
+    }
+    expect(printed(await classified(at, through('*', [])))['bound']).toBe(false);
+  });
+
   it('takes no object with a key of KMS', async () => {
     const spec = reads('open/a.txt');
     const [first, last] = spec['steps'] as [Json, Json];

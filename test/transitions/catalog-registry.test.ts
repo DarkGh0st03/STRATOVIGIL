@@ -28,7 +28,7 @@ const facts = (service: string, action: string, type: string): Parameters<typeof
 
 describe('AC/DC registry seed (MC1)', () => {
   it('is versioned and every entry and class cites documentation that exists in the source list', () => {
-    expect(REGISTRY_VERSION).toBe('0.6.0');
+    expect(REGISTRY_VERSION).toBe('0.7.0');
     for (const entry of REGISTRY) {
       expect(entry.citations.length, entry.entryId).toBeGreaterThan(0);
       for (const c of [...entry.citations, ...entry.classes.flatMap((k) => k.citations), ...entry.unmodelled.flatMap((u) => u.citations), ...entry.limitations.flatMap((l) => l.citations)]) {
