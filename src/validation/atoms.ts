@@ -148,6 +148,37 @@ const DECIMAL = /^-?(0|[1-9][0-9]{0,30})(\.[0-9]{1,30})?$/u;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/u;
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(\/(\d{1,2}))?$/u;
 
+/**
+ * Keys whose values have a documented form, and the families of operators
+ * that read it (IAM-KEYS, `Data type`; the types of the Service
+ * Authorization Reference). Not exhaustive: a key that is not here can hold
+ * whatever the operators of the policy compare it with.
+ */
+const FORMS: readonly (readonly [readonly AtomFamily[], readonly string[]])[] = [
+  [['ip'], ['aws:sourceip', 'aws:vpcsourceip', 'aws:ec2instancesourceprivateipv4']],
+  [['date'], ['aws:currenttime', 'aws:tokenissuetime', 'aws:originidentity/initialawssessionissuetime']],
+  [['date', 'numeric'], ['aws:epochtime']],
+  [['bool'], ['aws:multifactorauthpresent', 'aws:securetransport', 'aws:viaawsservice', 'aws:principalisawsservice', 'aws:assumedroot', 'sts:roleauthorizedbyidp', 'ec2:ebsoptimized', 'ec2:encrypted', 'ec2:islaunchtemplateresource', 'ec2:public', 'ec2:associatepublicipaddress']],
+  [['numeric'], ['aws:multifactorauthage', 'aws:originidentity/initialawssessionage', 'sts:durationseconds', 'ec2:roledelivery', 'ec2:volumesize', 'ec2:volumeiops', 'ec2:volumethroughput', 'ec2:metadatahttpputresponsehoplimit']],
+];
+const FORM_OF: ReadonlyMap<string, readonly AtomFamily[]> = new Map(FORMS.flatMap(([families, keys]) => keys.map((k) => [k, families] as const)));
+
+/**
+ * Whether the operators on a key read its values otherwise than their form.
+ * Its states are then split by values that no request may have: no address is
+ * written `10.0.0.0/8`. The exception is a boolean compared as text with one
+ * of its two values: the other one is what differs from it. (A key that is
+ * read in two ways is never split.)
+ */
+export function readsAnotherForm(key: string, atoms: readonly Atom[]): boolean {
+  const families = FORM_OF.get(key);
+  const compared = atoms.filter((a) => a.keyNormalized === key && a.family !== 'null');
+  if (families === undefined || compared.every((a) => families.includes(a.family))) return false;
+  const values = new Set(compared.flatMap((a) => a.values));
+  const oneBoolean = families.includes('bool') && values.size === 1 && (values.has('true') || values.has('false'));
+  return !oneBoolean;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1');
 

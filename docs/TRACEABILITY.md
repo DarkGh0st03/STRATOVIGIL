@@ -109,6 +109,8 @@ separate commit after it.
 | `evidence/7d8a815fc19bc77ccbc1f7a37bdd872a289f70a6/` | final source commit of the refusal of impossible context declarations, the demonstration with its guide, and the records of operations | evidence of that change |
 | `evidence/8f8c5874c34aa6242479f0ff004ef6940f8a5f33/` | final source commit of the baseline that asks each step of a path on its own, and of the metrics apart from labels | evidence of that change |
 | `evidence/be34e98e592b76ea3590ad97e2acccbdd572949b/` | final source commit of the confined profile over a read-only base | evidence of that change |
+| `evidence/fc3353d6e50a70b54c46686f63fda162096ef4a7/` | final source commit of the refusal of states that cannot occur, and of tests of runs and their view | evidence of that change |
+| `evidence/dab820c2cac2115e18feb8e1354c1802d4e90714/` | final source commit of the benchmark run from a fixed protocol, its gate without labels and its score kept apart | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this

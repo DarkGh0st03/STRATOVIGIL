@@ -247,6 +247,71 @@ describe('a key that is said to vary', () => {
   });
 });
 
+describe('a key that varies and is compared with what it never holds', () => {
+  const outcome = async (condition: object, inline?: object, declared: Pick<Situation, 'declaredContext' | 'domains'> = {}): Promise<unknown[]> => {
+    const keys = [...new Set(Object.values(condition).flatMap((c) => Object.keys(c as object)))];
+    const r = await classifySuppliedRequest(request({ who: 'role', known: true, trust: doc(trusts(condition)), declaredContext: keys.map((k) => environment(k)), ...(inline === undefined ? {} : { inline: { a: inline } }), ...declared }));
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    return [r.value.verification.verificationStatus, r.value.outcome, r.value.dependsOn];
+  };
+  const OPEN = ['VERIFIED', 'UNKNOWN', null];
+
+  // The value of the policy is one that no request has: the grant is never given, and the key does not decide it.
+  it.each<[string, string, string]>([
+    ['StringEquals', 'aws:SourceIp', '10.0.0.0/8'],
+    ['StringLike', 'aws:SourceIp', '10.*'],
+    ['NumericEquals', 'aws:SourceIp', '7'],
+    ['StringEquals', 'aws:SourceIp', 'true'],
+    ['StringEquals', 'aws:TokenIssueTime', 'soon'],
+    ['StringLike', 'aws:CurrentTime', '2026-*'],
+    ['NumericLessThan', 'aws:CurrentTime', '7'],
+    ['StringEquals', 'aws:EpochTime', 'soon'],
+    ['StringEquals', 'aws:MultiFactorAuthAge', 'short'],
+    ['Bool', 'aws:MultiFactorAuthAge', 'true'],
+    ['StringEquals', 'sts:DurationSeconds', 'short'],
+    ['StringEquals', 'aws:MultiFactorAuthPresent', 'yes'],
+    ['StringEquals', 'aws:MultiFactorAuthPresent', 'True'],
+    ['StringLike', 'aws:MultiFactorAuthPresent', 't*'],
+    ['NumericEquals', 'AWS:MultiFactorAuthPresent', '1'],
+    ['StringEquals', 'aws:SecureTransport', 'yes'],
+    ['StringNotEquals', 'aws:SourceIp', '10.0.0.0/8'],
+  ])('%s on %s with %s', async (operator, key, value) => {
+    expect(await outcome({ [operator]: { [key]: value } })).toEqual(OPEN);
+  });
+
+  it.each<[string, string, string]>([
+    ['IpAddress', 'aws:SourceIp', '10.0.0.0/8'],
+    ['DateLessThan', 'aws:TokenIssueTime', '2026-11-30T00:00:00Z'],
+    ['DateLessThan', 'aws:EpochTime', '2026-11-30T00:00:00Z'],
+    ['NumericLessThan', 'aws:EpochTime', '1790000000'],
+    ['NumericLessThan', 'aws:MultiFactorAuthAge', '300'],
+    ['Bool', 'aws:MultiFactorAuthPresent', 'true'],
+    ['StringEquals', 'aws:MultiFactorAuthPresent', 'true'],
+    ['StringLike', 'aws:MultiFactorAuthPresent', 'true'],
+    ['StringEqualsIfExists', 'aws:SecureTransport', 'false'],
+    ['StringNotEquals', 'aws:MultiFactorAuthPresent', 'false'],
+    ['StringEquals', 'aws:SourceVpc', 'vpc-1'],
+  ])('%s on %s with %s is a condition it can meet', async (operator, key, value) => {
+    const r = await outcome({ [operator]: { [key]: value } });
+    expect(r).toEqual(key === 'aws:SourceVpc' ? OPEN : ['VERIFIED', 'CONDITIONAL', key.toLowerCase()]);
+  });
+
+  it('also when two conditions together name both booleans, or read the key in two ways', async () => {
+    const mfa = 'aws:MultiFactorAuthPresent';
+    expect(await outcome({ StringEquals: { [mfa]: ['true', 'false'] } })).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [mfa]: 'true' } }, doc(allow(), deny({ StringEquals: { [mfa]: 'false' } })))).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [mfa]: 'true' } }, doc(allow(), deny({ StringNotEquals: { [mfa]: 'true' } })))).toEqual(['VERIFIED', 'CONDITIONAL', mfa.toLowerCase()]);
+    expect(await outcome({ StringEquals: { [mfa]: 'true' }, Bool: { [mfa]: 'true' } })).toEqual(OPEN);
+  });
+
+  it('but a declared value and a declared domain are read as they are, and a sure outcome stands', async () => {
+    const block = { StringEquals: { 'aws:SourceIp': '10.0.0.0/8' } };
+    expect(await outcome(block, undefined, { declaredContext: [assumed('aws:SourceIp', '10.0.0.1')] })).toEqual(['VERIFIED', 'REJECTED', null]);
+    expect(await outcome(block, undefined, { declaredContext: [], domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['10.0.0.1', '10.0.0.2'], assumptionId: 'd' }] })).toEqual(['VERIFIED', 'REJECTED', null]);
+    expect(await outcome(block, doc(deny()))).toEqual(['VERIFIED', 'REJECTED', null]);
+  });
+});
+
 describe('what the evidence gives needs no declaration', () => {
   it('a condition on the unique id is decided for a session, and open for a role', async () => {
     const at = async (who: Who, userid: string): Promise<string> => {

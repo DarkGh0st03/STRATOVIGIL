@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.5.0, context
-builder 0.4.0, verifier 0.11.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.6.0, context
+builder 0.4.0, verifier 0.12.0.
 
 ## What it answers
 
@@ -135,6 +135,30 @@ none. A Deny without such a condition still stands.
 The opposite case is not read either, from classifier 0.3.0: a set operator on
 a key with one value, also when the value is known (`key-not-split`,
 `valuedness`). AWS advises against it and does not say what it gives.
+
+## Keys compared with what they never hold
+
+AWS documents the form of some values: an address, a date, a number, `true` or
+`false`. A policy can compare such a key as something else, for example
+`StringEquals` on `aws:SourceIp` with `10.0.0.0/8`. No request has an address
+written so. If the request only says that the key varies, its states would be
+split by a value that cannot occur, and the key would seem to decide. From
+classifier 0.6.0 such a key counts as unknown. The outcome is `UNKNOWN`, unless
+it is the same in every state.
+
+- The one exception is a boolean compared as text with one of its two values,
+  and only with that one.
+- A declared value and a declared domain are used as they are written.
+- Whether a value of the right form can occur is not asked. A date that has
+  passed, or a key that is always `true` where the request goes, still
+  appears as a condition.
+- The list of forms was copied from the
+  [global keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html)
+  and the
+  [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sts.html)
+  by hand, once in the engine and once in the verifier. A key that is not in it,
+  or one with an ARN or another identifier, is taken to hold whatever the policy
+  compares it with.
 
 ## Principals named by a unique id
 

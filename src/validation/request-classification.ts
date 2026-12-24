@@ -60,7 +60,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
 import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
-import { extractAtoms, normalizeKey } from './atoms.js';
+import { extractAtoms, normalizeKey, readsAnotherForm } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
 import { CONTEXT_BUILDER_VERSION, contradiction, varying } from './context.js';
@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.5.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.6.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -270,7 +270,8 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     // Read as a set only when every operator that compares it is a set operator; a set may then also be empty.
     const compared = extractions.flatMap((e) => e.atoms.filter((a) => a.keyNormalized === key && a.family !== 'null'));
     const multi = compared.length > 0 && compared.every((a) => a.quantifier !== null);
-    const varies = entry?.classification === 'V' ? varying(key, prepared.resolution, prepared.spec) : null;
+    // Where a condition reads the key as something else, some of the states it would be split over cannot occur.
+    const varies = entry?.classification !== 'V' ? null : readsAnotherForm(key, compared) ? 'limited' : varying(key, prepared.resolution, prepared.spec);
     states.set(key, { valued: multi ? 'multi' : 'single', classification: varies === null || varies === 'limited' ? 'U' : 'V', absent: varies === 'open' || (varies !== 'present' && entry?.value.state !== 'present-unknown-value'), empty: multi && varies !== 'present', values: 'any' });
   }
   for (const [key, d] of declared) if (referenced.has(key)) reasons.add('domain-for-determined-key', 'context', d.key, `assumption ${d.assumptionId}`);

@@ -57,16 +57,16 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
-import { NO_SET_OPERATOR, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
+import { NO_SET_OPERATOR, comparesOtherwise, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
 import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.11.0';
+export const REQUEST_VERIFIER_VERSION = '0.12.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.5.0', resolver: '0.6.0', contextBuilder: '0.4.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.6.0', resolver: '0.6.0', contextBuilder: '0.4.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -277,8 +277,8 @@ interface States {
   readonly assumptions: ReadonlySet<string>;
 }
 
-/** The possible states of every named key; `quantified` holds the keys only set operators compare. */
-function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: Actors, spec: RequestSpec, domains: readonly DeclaredKeyDomain[], ev: EvidenceView): Get<States> {
+/** The possible states of every named key; `quantified` holds the keys only set operators compare, `strange` those compared with values they never have. */
+function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, strange: ReadonlySet<string>, a: Actors, spec: RequestSpec, domains: readonly DeclaredKeyDomain[], ev: EvidenceView): Get<States> {
   const declarations = new Map<string, RequestSpec['declaredContext'][number]>();
   for (const d of spec.declaredContext) {
     if (declarations.has(foldKey(d.key))) return no(`${d.key} is declared twice`);
@@ -330,7 +330,7 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, a: A
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {
       const multi = quantified.has(key);
-      const varies = d !== undefined && !partlyFixed(key, a, spec, ev);
+      const varies = d !== undefined && !strange.has(key) && !partlyFixed(key, a, spec, ev);
       const always = varies && !possible(key, true, [], a, spec, ev);
       all.set(key, { ...UNKNOWN_KEY, classification: varies ? 'V' : 'U', valued: multi ? 'multi' : 'single', absent: !always, empty: multi && !always });
     }
@@ -581,7 +581,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const named = new Set([...reading.tests.map((t) => t.key), ...reading.unread.flatMap((u) => (u.key === null ? [] : [foldKey(u.key)]))]);
   const compared = (key: string) => reading.tests.filter((t) => t.key === key && t.type !== 'presence');
   const quantified = new Set([...named].filter((k) => compared(k).length > 0 && compared(k).every((t) => t.quantifier !== null)));
-  const states = statesOf([...named].sort(), quantified, actors.value, spec.data, domains.data, ev);
+  const strange = new Set([...named].filter((k) => comparesOtherwise(k, reading.tests)));
+  const states = statesOf([...named].sort(), quantified, strange, actors.value, spec.data, domains.data, ev);
   if (!states.ok) {
     checks.add('states', 'inconclusive', states.reason);
     return verdict();

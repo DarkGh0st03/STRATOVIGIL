@@ -99,6 +99,52 @@ export function holdsList(key: string): boolean {
 /** Why a test of a list without a set operator is not read. The meaning is missing in every state of the key. */
 export const NO_SET_OPERATOR = 'a key with a list of values and no set operator';
 
+/** The type of value AWS documents for a key; written here and not taken from the engine, like the lists. */
+const DOCUMENTED: Readonly<Record<string, Exclude<TestType, 'text' | 'presence'>>> = {
+  'aws:SourceIp': 'address',
+  'aws:VpcSourceIp': 'address',
+  'aws:Ec2InstanceSourcePrivateIPv4': 'address',
+  'aws:CurrentTime': 'instant',
+  'aws:TokenIssueTime': 'instant',
+  'aws:OriginIdentity/InitialAWSSessionIssueTime': 'instant',
+  'aws:EpochTime': 'instant',
+  'aws:MultiFactorAuthAge': 'number',
+  'aws:OriginIdentity/InitialAWSSessionAge': 'number',
+  'sts:DurationSeconds': 'number',
+  'ec2:RoleDelivery': 'number',
+  'ec2:VolumeSize': 'number',
+  'ec2:VolumeIops': 'number',
+  'ec2:VolumeThroughput': 'number',
+  'ec2:MetadataHttpPutResponseHopLimit': 'number',
+  'aws:MultiFactorAuthPresent': 'truth',
+  'aws:SecureTransport': 'truth',
+  'aws:ViaAWSService': 'truth',
+  'aws:PrincipalIsAWSService': 'truth',
+  'aws:AssumedRoot': 'truth',
+  'sts:RoleAuthorizedByIdp': 'truth',
+  'ec2:EbsOptimized': 'truth',
+  'ec2:Encrypted': 'truth',
+  'ec2:IsLaunchTemplateResource': 'truth',
+  'ec2:Public': 'truth',
+  'ec2:AssociatePublicIpAddress': 'truth',
+};
+
+/** A pattern as the text it is, when it matches that text only. */
+const literal = (p: readonly PatternUnit[]): string | null => (p.some((u) => u.unit !== 'char') ? null : p.map((u) => (u.unit === 'char' ? u.char : '')).join(''));
+
+/**
+ * Whether a test of these compares a key with values it never has, by their
+ * type. The time in seconds can be read as a number too. The two values of a
+ * boolean are also texts: a single one of them still parts what can occur.
+ */
+export function comparesOtherwise(key: string, tests: readonly ConditionTest[]): boolean {
+  const type = Object.entries(DOCUMENTED).find(([name]) => foldKey(name) === key)?.[1];
+  const strange = tests.filter((t) => t.key === key && t.type !== 'presence' && t.type !== type && !(t.type === 'number' && key === 'aws:epochtime'));
+  if (type === undefined || strange.length === 0) return false;
+  const texts = new Set(strange.flatMap((t) => t.patterns.map(literal)));
+  return type !== 'truth' || texts.size > 1 || !(texts.has('true') || texts.has('false'));
+}
+
 /** ASCII letters without case, by code: no Unicode mapping can join two keys. */
 export function foldKey(key: string): string {
   let out = '';
