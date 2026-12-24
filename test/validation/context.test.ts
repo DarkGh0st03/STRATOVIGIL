@@ -2,6 +2,7 @@
 /** M2b.2: the request context builder (MC2, MC3, FR13, FR41) and the resolved-request assembly. */
 import { describe, expect, it } from 'vitest';
 import { ResolvedRequest, type ContextEntry, type DeclaredContextEntry } from '../../src/domain/index.js';
+import { REGISTRY_VERSION } from '../../src/transitions/index.js';
 import { assembleResolvedRequest, buildRequestContext, referencedConditionKeys, resolvePolicies } from '../../src/validation/index.js';
 import { documentsFor, spec } from './support.js';
 import { MEMBER, MGMT, OUTSIDE, buildWorld, standardAttachments, standardOrg, standardOrgPolicies, type WorldSpec } from './world.js';
@@ -131,7 +132,7 @@ describe('context entries (D/A/V/U with justifications)', () => {
     const resolved = assembleResolvedRequest(w.snapshot, s, resolution, built);
     expect(ResolvedRequest.safeParse(resolved).success).toBe(true);
     expect(resolved.specDigest).toMatch(/^[0-9a-f]{64}$/);
-    expect(resolved.registry).toEqual({ version: '0.2.0', entryId: 'sqs-queue' });
+    expect(resolved.registry).toEqual({ version: REGISTRY_VERSION, entryId: 'sqs-queue' });
     const again = assembleResolvedRequest(w.snapshot, s, resolution, built);
     expect(again).toEqual(resolved);
     const other = assembleResolvedRequest(w.snapshot, { ...s, requestId: 'req-2' }, resolution, built);

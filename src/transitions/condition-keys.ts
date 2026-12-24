@@ -31,7 +31,7 @@
  */
 import type { Citation } from './sources.js';
 
-export const KEY_APPLICABILITY_VERSION = '0.1.0';
+export const KEY_APPLICABILITY_VERSION = '0.2.0';
 
 export type KeyApplicability =
   | { readonly kind: 'global' }
@@ -74,6 +74,17 @@ interface ServiceKeyRule {
   readonly citations: readonly Citation[];
 }
 
+/** The keys of the service that the documentation lists for a change of a role or a user. A role may also come from a template. */
+const iamKeys = (kind: 'role' | 'user', action: string): ServiceKeyRule => ({
+  registryEntry: `iam-${kind}-write`,
+  action,
+  kind: 'listed',
+  prefix: 'iam',
+  keys: ['iam:permissionsboundary', 'iam:resourcetag/', ...(/^(?:at|de)tach/u.test(action) ? ['iam:policyarn'] : []), ...(kind === 'role' && /^(?:attach|put)/u.test(action) ? ['iam:roletemplatearn'] : [])],
+  citations: [C('SAR-IAM', 'ActionConditionKeys of the action, and ConditionKeys of its resource type')],
+});
+const IAM_CHANGES = ['put#policy', 'delete#policy', 'attach#policy', 'detach#policy', 'put#permissionsboundary', 'delete#permissionsboundary'];
+
 export const SERVICE_KEY_RULES: readonly ServiceKeyRule[] = Object.freeze([
   {
     registryEntry: 'sqs-queue',
@@ -94,6 +105,7 @@ export const SERVICE_KEY_RULES: readonly ServiceKeyRule[] = Object.freeze([
     keys: ['sts:ExternalId', 'sts:RequestContextProviders', 'sts:RoleSessionName', 'sts:SourceIdentity', 'sts:TransitiveTagKeys'].map((k) => k.toLowerCase()),
     citations: [C('SAR-STS', 'Actions defined by AWS STS: AssumeRole condition keys')],
   },
+  ...(['role', 'user'] as const).flatMap((kind) => IAM_CHANGES.map((c) => iamKeys(kind, c.replace('#', kind)))),
 ] satisfies readonly ServiceKeyRule[]);
 
 /** Applicability of a condition key in the context of a supported request (registry entry and action). */

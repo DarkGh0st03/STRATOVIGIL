@@ -2,7 +2,7 @@
 
 Contracts: `stratovigil.request-classification/v0.2` and
 `stratovigil.classification-verification/v0.2`. Classifier 0.7.0, context
-builder 0.5.0, verifier 0.13.0.
+builder 0.5.0, verifier 0.14.0.
 
 ## What it answers
 
@@ -365,6 +365,9 @@ reasons explain the engine and are no verified finding.
 - A declared value that passes the checks is still an assumption: they exclude
   what AWS documents as impossible, and do not show that the rest is true. The
   list is written by hand from the pages named above.
+- Requests: `sts:AssumeRole`, and the calls of
+  [IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md). The verifier
+  rebuilds no other request, and its outcome is `UNKNOWN`.
 - IAM users: without complete
   [evidence about their groups](GROUP_POLICIES_MODEL.md) only an explicit Deny
   gives a conclusion in the engine, and the outcome is `UNKNOWN`.

@@ -89,9 +89,9 @@ them under what is missing. They name a part of the path, such as
 
 ## Limits
 
-- The requests of IAM operations have no entry in the policy-source registry
-  yet. A path with such a step can be bound and verified, and stays `UNKNOWN`
-  with the reason `no-registry-entry`.
+- The request of an IAM operation is decided by the policies of the caller
+  ([IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md)). Whether the
+  call would succeed is not asked.
 - A path that begins with a user needs the group evidence for that user. Without
   it the first step is `UNKNOWN`.
 - The states of the history use one maximum age: the shortest one that the

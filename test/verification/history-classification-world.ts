@@ -23,6 +23,9 @@ export const BOB_ARN = `arn:aws:iam::${MEMBER}:user/bob`;
 /** The session of `app` that the step `s1` opens. */
 export const APP_SESSION = `arn:aws:sts::${MEMBER}:assumed-role/app/session-s1`;
 
+/** What lets `app` change its own policies and boundary. */
+export const CHANGES_ITSELF = { Effect: 'Allow', Action: 'iam:*', Resource: CALLER };
+
 /** One change of `app` by its own session: an inline policy, a managed policy (`attach`, `detach`) or its boundary (`limit`, `unlimit`). */
 export type Change =
   | { readonly op: 'attach' | 'detach' | 'limit'; readonly policyArn: string }
@@ -72,7 +75,7 @@ export function historyCase(c: HistoryCase, evaluator: Evaluator): HistoryInput 
     accounts: [{ id: MEMBER, membership: 'not-member' }],
     principals: [
       { arn: BOB_ARN, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: { go: doc(allow(undefined, { Resource: CALLER })) }, boundary: null },
-      { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: roleTrust, inline: c.inline ?? { ask: doc(allow()) }, boundary: null },
+      { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: roleTrust, inline: { ...(c.inline ?? { ask: doc(allow()) }), itself: doc(CHANGES_ITSELF) }, boundary: null },
       { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: c.trust ?? doc(trusts()), inline: { back: doc(allow(c.back, { Resource: CALLER })) }, boundary: null },
     ],
     ...c.world,

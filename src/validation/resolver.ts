@@ -62,7 +62,7 @@ import { askedAs } from './call.js';
 import type { GroupSources } from './group-sources.js';
 import { REGISTRY_VERSION, rcpSupportsService, registryContextFor, type ClassRule, type RegistryEntry } from '../transitions/index.js';
 
-export const RESOLVER_VERSION = '0.6.0';
+export const RESOLVER_VERSION = '0.7.0';
 
 /**
  * RCPFullAWSAccess content as published on ORG-RCPSYN (read 2026-12-08). Used
@@ -466,6 +466,13 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
   if (entry === null) {
     blockers.push(blocker('no-registry-entry', `no policy-source registry entry for ${spec.action} on a ${resourceType || 'untyped'} resource (registry ${REGISTRY_VERSION})`));
     return { ...empty(), facts, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence };
+  }
+
+  // The target of a change of an IAM identity is one that exists, that its account can change, in the account of the caller.
+  if (entry.sameAccountOnly === true) {
+    if (!facts.sameAccount) blockers.push(blocker('target-in-another-account', `${spec.action} acts on the account of the caller only`, [spec.resourceArn]));
+    if (resourceOwner.id === null) blockers.push(blocker('target-not-current', resourceOwner.reason, [spec.resourceArn]));
+    if (/:role\/aws-(?:service-role|reserved)\//u.test(spec.resourceArn)) blockers.push(blocker('target-not-modifiable', 'the role belongs to an AWS service, which alone defines its permissions', [spec.resourceArn]));
   }
 
   // Policy classes ---------------------------------------------------------

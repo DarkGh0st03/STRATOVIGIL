@@ -35,7 +35,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import { operationEntry } from '../transitions/index.js';
 
-export const PATH_BINDING_VERIFIER_VERSION = '0.2.1';
+export const PATH_BINDING_VERIFIER_VERSION = '0.3.0';
 
 export interface PathBindingVerificationInput {
   readonly binding: unknown;
@@ -125,6 +125,14 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     // Said more than once it is not one text, whatever each says.
     return [values.length === 1 && only?.state === 'present' && typeof only.value === 'string' ? only.value : null];
   };
+  /** Whether all that the request of an operation says of keys of IAM is the policy its step names. */
+  const fits = (d: Described): boolean => {
+    const own = specs.get(d.stepId);
+    const keys = [...(own?.spec.declaredContext ?? []), ...(own?.domains ?? [])].map((k) => k.key.toLowerCase()).filter((k) => k.startsWith('iam:'));
+    if (d.action === 'sts:AssumeRole' || keys.length === 0) return true;
+    const [policy, ...more] = stated(d.stepId, 'iam:policyarn');
+    return keys.length === 1 && more.length === 0 && typeof policy === 'string' && d.parameters.some(([name, value]) => name === 'PolicyArn' && value === policy);
+  };
   const path = describe(p.history, arn, (stepId) => stated(stepId, 'sts:externalid'));
 
   check(p.startOverlay.overlayDigest === p.seedOverlayDigest && c.initialState.abstractState.length === 0, 'initial-state');
@@ -157,7 +165,7 @@ function differences(p: PathBindingVerificationInput, c: CandidatePath, requests
     check(t.family === d.family, 'family', d.stepId);
     check(t.actor.kind === 'principal' && t.actor.arn === d.actor, 'actor', d.stepId);
     check(t.target.kind === 'principal' && t.target.arn === d.target, 'target', d.stepId);
-    check(d.complete && listed(t.parameters.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
+    check(d.complete && fits(d) && listed(t.parameters.map((x) => [x.name, x.value])) === listed(d.parameters), 'parameter', d.stepId);
   }
   check(
     requests.every((r) => path.some((d) => d.stepId === r.stepId)),

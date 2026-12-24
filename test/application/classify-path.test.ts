@@ -242,15 +242,100 @@ describe('a declared operation in a path', () => {
     ['iam:AttachRolePolicy', change('iam:AttachRolePolicy', 'modify-iam-policy', { PolicyArn: BOUNDARY_ARN })],
     ['iam:DeleteRolePolicy', change('iam:DeleteRolePolicy', 'modify-iam-policy', { PolicyName: 'keep' })],
     ['iam:DeleteRolePermissionsBoundary', change('iam:DeleteRolePermissionsBoundary', 'remove-permissions-boundary')],
-  ])('%s is bound to its history, and its request stays UNKNOWN', async (_, moves) => {
+  ])('%s is bound to its history, and its request stays UNKNOWN where the policies of the caller are not known', async (_, moves) => {
     const r = printed(await classified(operations, pathSpec(A1, inA1('user/bob'), moves)));
     expect([r['bound'], r['differences'], r['outcome']]).toEqual([true, [], 'UNKNOWN']);
     const v = await verified(operations, r['runId']);
     expect([v['verificationStatus'], v['outcome']]).toEqual(['VERIFIED', 'UNKNOWN']);
     const view = await viewed(operations, r['runId'], v['runId']);
-    expect(view.uncertainty.map((u) => [u.code, u.stepId])).toContainEqual(['no-registry-entry', 'o1']);
+    expect(view.uncertainty.map((u) => [u.code, u.stepId])).toContainEqual(['source-not-complete', 'o1']);
     const [step] = view.transitions;
     expect(step?.stateAfter).not.toBe(step?.stateBefore);
+  });
+
+  it('by the user that begins has no second factor, whatever its request says', async () => {
+    const where = await worldRun({
+      principals: [
+        { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: { ask: doc({ Effect: 'Allow', Action: 'iam:DeleteRolePermissionsBoundary', Resource: '*' }) }, boundary: null },
+        { arn: APP, type: 'role', uniqueId: 'AROAAPPAPPAPPAPPAPP1', trust: doc(trusts()), inline: {}, boundary: of('policy/limit') },
+      ],
+      managedPolicies: [{ arn: of('policy/limit'), doc: doc(allow()) }],
+    });
+    const outcome = async (declaredContext: readonly Json[], domains: readonly Json[] = []): Promise<unknown[]> => {
+      const spec = pathSpec(MEMBER, BOB, [{ id: 'o1', from: BOB, to: APP, operation: 'iam:DeleteRolePermissionsBoundary', family: 'remove-permissions-boundary' }]);
+      const only = (spec['requests'] as Json[])[0] as Json;
+      Object.assign(only, { domains, spec: { ...(only['spec'] as Json), declaredContext } });
+      const r = printed(await classified(where, spec, groups));
+      return [r['bound'], r['outcome'], (await verified(where, r['runId']))['verificationStatus']];
+    };
+    const said = (key: string, value: Json): Json => ({ key, value, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } });
+    expect(await outcome([])).toEqual([true, 'VALIDATED', 'VERIFIED']);
+    expect(await outcome([said('aws:MultiFactorAuthPresent', { state: 'known-absent' })])).toEqual([true, 'VALIDATED', 'VERIFIED']);
+    expect((await outcome([said('aws:MultiFactorAuthPresent', { state: 'present', value: 'true' })]))[1]).toBe('UNKNOWN');
+    expect((await outcome([said('aws:MultiFactorAuthAge', { state: 'present', value: '10' })]))[1]).toBe('UNKNOWN');
+    expect((await outcome([], [{ key: 'aws:MultiFactorAuthPresent', valued: 'single', absent: true, empty: false, values: ['true'], assumptionId: 'no-endpoint' }]))[1]).toBe('UNKNOWN');
+  });
+
+  describe('by a role that may change itself', () => {
+    const LIMIT = of('policy/limit');
+    const SELF = `arn:aws:sts::${MEMBER}:assumed-role/target/session-s1`;
+    const START = CHAIN[0] as Move;
+    const LAST = { ...(CHAIN[1] as Move), session: SELF };
+    const itself = (operation: string, family: string, parameters: Readonly<Record<string, string>> = {}): Move => ({ id: 'o1', from: TARGET, to: TARGET, session: SELF, operation, family, parameters });
+    const FREES = itself('iam:DeleteRolePermissionsBoundary', 'remove-permissions-boundary');
+    /** `target` has a boundary that lets it change itself and not go on, and policies of its own as given. */
+    const world = (...own: readonly object[]): Promise<At> => worldRun({
+      principals: [
+        { arn: BOB, type: 'user', uniqueId: BOB_ID, inline: {}, boundary: null },
+        { arn: TARGET, type: 'role', uniqueId: 'AROATARGETTARGETTAR1', trust: doc(trusts()), inline: { ask: doc(...own) }, boundary: LIMIT },
+        { arn: APP, type: 'role', uniqueId: 'AROAAPPAPPAPPAPPAPP1', trust: doc(trusts()), inline: {}, boundary: null },
+      ],
+      managedPolicies: [{ arn: LIMIT, doc: doc({ Effect: 'Allow', Action: 'iam:*', Resource: '*' }) }],
+    });
+    const next = allow(undefined, { Resource: APP });
+    const free = (extra: object = {}): object => ({ Effect: 'Allow', Action: 'iam:*', Resource: TARGET, ...extra });
+    const both = async (where: At, spec: Json): Promise<unknown[]> => {
+      const r = printed(await classified(where, spec, groups));
+      const v = await verified(where, r['runId']);
+      return [r['bound'], r['outcome'], v['verificationStatus'], v['outcome']];
+    };
+
+    it('the next step is allowed after the change and denied without it', async () => {
+      const where = await world(next, free());
+      expect(await both(where, pathSpec(MEMBER, BOB, [START, FREES, LAST]))).toEqual([true, 'VALIDATED', 'VERIFIED', 'VALIDATED']);
+      expect(await both(where, pathSpec(MEMBER, BOB, [START, LAST]))).toEqual([true, 'REJECTED', 'VERIFIED', 'REJECTED']);
+    });
+
+    it('a change that the role may not make refutes the path', async () => {
+      expect(await both(await world(next, free({ Action: 'iam:AttachRolePolicy' })), pathSpec(MEMBER, BOB, [START, FREES, LAST]))).toEqual([true, 'REJECTED', 'VERIFIED', 'REJECTED']);
+    });
+
+    it('the policy that the request declares is the one that the step names, or the path is not bound', async () => {
+      const where = await world(next, free({ Condition: { ArnEquals: { 'iam:PolicyARN': LIMIT } } }));
+      const attach = itself('iam:AttachRolePolicy', 'modify-iam-policy', { PolicyArn: LIMIT });
+      const said = (context: readonly Json[], domains: readonly Json[] = []): Json => {
+        const spec = pathSpec(MEMBER, BOB, [START, attach]);
+        const last = (spec['requests'] as Json[])[1] as Json;
+        Object.assign(last, { domains, spec: { ...(last['spec'] as Json), declaredContext: context } });
+        return spec;
+      };
+      const key = (name: string, value: Json): Json => ({ key: name, value, justification: { kind: 'declared-assumption', assumptionId: 'no-endpoint' } });
+      const policy = (value: unknown): Json => key('iam:PolicyARN', { state: 'present', value });
+      expect(await both(where, said([policy(LIMIT)]))).toEqual([true, 'VALIDATED', 'VERIFIED', 'VALIDATED']);
+      expect(await both(where, said([]))).toEqual([true, 'UNKNOWN', 'VERIFIED', 'UNKNOWN']);
+      const choice = { key: 'iam:PolicyARN', valued: 'single', absent: false, empty: false, values: [LIMIT], assumptionId: 'no-endpoint' };
+      for (const [context, domains, subject] of [
+        [[policy(`${LIMIT}-other`)], [], 'iam:PolicyARN'],
+        [[policy([LIMIT])], [], 'iam:PolicyARN'],
+        [[key('iam:PolicyARN', { state: 'known-absent' })], [], 'iam:PolicyARN'],
+        [[], [choice], 'iam:PolicyARN'],
+        [[policy(LIMIT), key('iam:PermissionsBoundary', { state: 'present', value: LIMIT })], [], 'iam:PermissionsBoundary'],
+      ] as const) {
+        const spec = said(context, domains);
+        expect(await both(where, spec), JSON.stringify([context, domains])).toEqual([false, 'UNKNOWN', 'VERIFIED', 'UNKNOWN']);
+        expect(printed(await classified(where, spec, groups))['differences']).toEqual([{ code: 'parameter', stepId: 'o1', subject }]);
+      }
+    });
   });
 
   it('two in a row each start from the state that the one before left', async () => {

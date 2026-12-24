@@ -19,7 +19,7 @@ import type { Evaluator } from '../../src/ports/index.js';
 import { MEMBER, MEMBER2, type ManagedPolicySpec, type PrincipalSpec } from '../validation/world.js';
 import { P, pid, type World as GroupWorld } from '../evidence/group-world.js';
 import { ADMIN, BOB, BOB_ID, LISTED, OPS, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
-import { historyCase, type Change } from './history-classification-world.js';
+import { CHANGES_ITSELF, historyCase, type Change } from './history-classification-world.js';
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import { CALLER, SESSION, TARGET, allow, asSession, deny, doc, environment, inOrganization, supplied, trusts, type Case } from './request-world.js';
@@ -424,19 +424,19 @@ describe('a step that changes the managed policies or the boundary of the caller
   const after = async (caller: Partial<PrincipalSpec>, changes: readonly Change[]): Promise<unknown> => {
     const input = historyCase({ changes, groups: groupsOf({}, 'AIDAEXAMPLEEXAMPLE01'), world: { principals: [
       { arn: BOB, type: 'user', uniqueId: 'AIDAEXAMPLEEXAMPLE01', inline: {}, boundary: null },
-      { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: names(BOB), inline: {}, boundary: null, ...caller },
+      { arn: CALLER, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE01', trust: names(BOB), boundary: null, ...caller, inline: { ...caller.inline, itself: doc(CHANGES_ITSELF) } },
       { arn: TARGET, type: 'role', uniqueId: 'AROAEXAMPLEEXAMPLE02', trust: doc(trusts()), boundary: null },
-    ], managedPolicies: [limit(allow()), { arn: EXTRA, doc: doc(OTHER) }] } }, evaluator);
+    ], managedPolicies: [limit(allow(), CHANGES_ITSELF), { arn: EXTRA, doc: doc(OTHER, CHANGES_ITSELF) }] } }, evaluator);
     const r = await classifyHistory(input);
     if (!r.ok) throw new Error(r.issues.join('; '));
     const v = await verifyHistoryClassification({ ...input, classification: r.value, profileDigest: fragmentProfileDigest(fragmentProfile()), read: async (ref) => { const x = await input.store.read(ref); return x.ok ? x.value : null; } });
     return [r.value.positions.map((p) => [p.stepId, p.classification?.engineStatus]), v.status, v.outcome];
   };
-  // The requests of these steps have no entry in the registry: the whole is REJECTED or UNKNOWN.
+  // The role may change itself, and so may each of its boundaries.
   const at = (n: number, last: 'allowed-in-every-region' | 'denied-in-every-region'): unknown => [
-    [['s1', 'allowed-in-every-region'], ...Array.from({ length: n }, (_, i) => [`o${String(i + 1)}`, 'unknown']), ['s2', last]],
+    [['s1', 'allowed-in-every-region'], ...Array.from({ length: n }, (_, i) => [`o${String(i + 1)}`, 'allowed-in-every-region']), ['s2', last]],
     'VERIFIED',
-    last === 'denied-in-every-region' ? 'REJECTED' : 'UNKNOWN',
+    last === 'denied-in-every-region' ? 'REJECTED' : 'VALIDATED',
   ];
   it.each([
     ['sets a boundary that allows', { inline: ASK }, [{ op: 'limit', policyArn: LIMIT }], 'allowed-in-every-region'],

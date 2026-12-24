@@ -172,6 +172,9 @@ these. `validate`, for one candidate of one step, does not use them.
 - [PATH_BINDING_MODEL.md](phase-08/m4d/PATH_BINDING_MODEL.md):
   when a declared path of several steps is the path of a supplied history and
   of its requests, and what outcome it then has.
+- [IDENTITY_CHANGE_MODEL.md](phase-08/m4d/IDENTITY_CHANGE_MODEL.md):
+  who decides the request of a call that changes the policies or the boundary
+  of a role or a user.
 
 ## Reports (M5)
 

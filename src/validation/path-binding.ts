@@ -96,6 +96,18 @@ function externalIdOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]):
   return declared.length === 1 && value.state === 'present' && typeof value.value === 'string' ? value.value : null;
 }
 
+/**
+ * The keys of IAM that the request of an operation speaks of and that are not
+ * the parameter of its step as one text. A policy ARN is compared. What such
+ * a call has as its boundary, its tags or its template is not a parameter that
+ * a candidate can state, so it cannot be bound.
+ */
+function unlikeOperation(act: Act, spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
+  if (act.action === 'sts:AssumeRole') return [];
+  const same = (c: RequestSpec['declaredContext'][number]): boolean => c.key.toLowerCase() === 'iam:policyarn' && c.value.state === 'present' && typeof c.value.value === 'string' && c.value.value === act.parameters.get('PolicyArn');
+  return [...spec.declaredContext.filter((c) => !same(c)), ...domains].map((c) => c.key).filter((k) => /^iam:/iu.test(k));
+}
+
 /** The regions a request says its call may name. */
 function regionsOf(spec: RequestSpec, domains: readonly DeclaredKeyDomain[]): string[] {
   const about = (c: { readonly key: string }): boolean => c.key.toLowerCase() === 'aws:requestedregion';
@@ -162,6 +174,7 @@ export function bindPath(input: BindPathInput): BindPathResult {
     const said = new Map<string, string | null>(act.parameters);
     const external = act.action === 'sts:AssumeRole' && spec.success && domains.success ? externalIdOf(spec.data, domains.data) : undefined;
     if (external !== undefined) said.set('ExternalId', external);
+    if (spec.success && domains.success) for (const key of unlikeOperation(act, spec.data, domains.data)) open('parameter', key, stepId);
     compareParameters(t.parameters, said, (name) => {
       open('parameter', name, stepId);
     });

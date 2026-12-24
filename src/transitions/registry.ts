@@ -31,7 +31,7 @@
 import type { PolicyClass, RequestFacts } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const REGISTRY_VERSION = '0.2.0';
+export const REGISTRY_VERSION = '0.3.0';
 
 /** Documented applicability rule of one policy class. Evidence-dependent parts are resolved by the resolver. */
 export type ApplicabilityRule =
@@ -83,6 +83,13 @@ export interface RegistryEntry {
   readonly actions: readonly string[];
   /** Resource types (from the ARN) this entry covers. */
   readonly resourceTypes: readonly string[];
+  /**
+   * The entry is about its actions only. Another action on the same type of
+   * resource has no entry: nothing is said about its policy sources.
+   */
+  readonly exact?: true;
+  /** The call names a resource of the account of the caller and cannot name another: a request that does has no decision. */
+  readonly sameAccountOnly?: true;
   /** Whether the resource-based (or trust) policy must grant: always, or only cross-account. */
   readonly resourceGrantRequired: 'always' | 'cross-account';
   readonly classes: readonly ClassRule[];
@@ -154,6 +161,29 @@ const resourceRule = (policyClass: 'resource' | 'trust', citations: readonly Cit
   capability: { grant: true, deny: true, filter: false },
   applicability: policyClass === 'trust' ? 'trust-policy' : 'resource-policy',
   citations,
+});
+
+/**
+ * A change of the policies or of the boundary of one role or user. The trust
+ * policy of the role says who may assume it, and nothing about who may change
+ * it. IAM is not among the services that support RCPs.
+ */
+const iamWrite = (kind: 'role' | 'user', actions: readonly string[]): RegistryEntry => ({
+  entryId: `iam-${kind}-write`,
+  description: `a change of the policies or of the permissions boundary of an IAM ${kind}`,
+  service: 'iam',
+  actions,
+  resourceTypes: [kind],
+  exact: true,
+  sameAccountOnly: true,
+  resourceGrantRequired: 'cross-account',
+  classes: [IDENTITY, IDENTITY_GROUP, BOUNDARY, SESSION, SCP, RCP, ENDPOINT],
+  unmodelled: [],
+  limitations: [
+    AUTHORIZATION_ONLY,
+    { text: `whether the ${kind} can be modified, the quotas, and whether the policy exists and can be attached are not evaluated`, citations: [C('IAM-SLR', 'Service-linked roles: the service defines the permissions')] },
+  ],
+  citations: [C('SAR-IAM', `Actions on the ${kind} resource type`), C('IAM-EL', 'Policy evaluation logic'), C('IAM-BND', 'Permissions boundaries for IAM entities')],
 });
 
 export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
@@ -251,6 +281,8 @@ export const REGISTRY: readonly RegistryEntry[] = Object.freeze([
     ],
     citations: [C('IAM-EL', 'Policy evaluation logic'), C('ORG-RCP', 'Amazon S3 (s3) supports RCPs')],
   },
+  iamWrite('role', ['PutRolePolicy', 'DeleteRolePolicy', 'AttachRolePolicy', 'DetachRolePolicy', 'PutRolePermissionsBoundary', 'DeleteRolePermissionsBoundary']),
+  iamWrite('user', ['PutUserPolicy', 'DeleteUserPolicy', 'AttachUserPolicy', 'DetachUserPolicy', 'PutUserPermissionsBoundary', 'DeleteUserPermissionsBoundary']),
 ] satisfies readonly RegistryEntry[]);
 
 /**
@@ -280,7 +312,9 @@ export function registryContextFor(facts: Pick<RequestFacts, 'service' | 'action
   for (const entry of REGISTRY) {
     if (entry.service !== facts.service) continue;
     if (!entry.resourceTypes.includes(facts.resource.type)) continue;
-    return { entry, actionSupported: entry.actions.some((a) => a.toLowerCase() === action) };
+    const actionSupported = entry.actions.some((a) => a.toLowerCase() === action);
+    if (entry.exact === true && !actionSupported) continue;
+    return { entry, actionSupported };
   }
   return null;
 }

@@ -27,7 +27,7 @@ const facts = (service: string, action: string, type: string): Parameters<typeof
 
 describe('AC/DC registry seed (MC1)', () => {
   it('is versioned and every entry and class cites documentation that exists in the source list', () => {
-    expect(REGISTRY_VERSION).toBe('0.2.0');
+    expect(REGISTRY_VERSION).toBe('0.3.0');
     for (const entry of REGISTRY) {
       expect(entry.citations.length, entry.entryId).toBeGreaterThan(0);
       for (const c of [...entry.citations, ...entry.classes.flatMap((k) => k.citations), ...entry.unmodelled.flatMap((u) => u.citations), ...entry.limitations.flatMap((l) => l.citations)]) {
@@ -44,7 +44,7 @@ describe('AC/DC registry seed (MC1)', () => {
         }
       }
       expect(entry.classes.filter((k) => k.capability.grant).map((k) => k.policyClass).sort()).toEqual(
-        entry.entryId === 'sts-assume-role' ? ['identity', 'identity-group', 'trust'] : ['identity', 'identity-group', 'resource'],
+        entry.entryId === 'sts-assume-role' ? ['identity', 'identity-group', 'trust'] : entry.entryId.startsWith('iam-') ? ['identity', 'identity-group'] : ['identity', 'identity-group', 'resource'],
       );
     }
   });
@@ -58,6 +58,13 @@ describe('AC/DC registry seed (MC1)', () => {
     expect(registryEntryFor(facts('s3', 'GetObject', 'object'))?.entryId).toBe('s3');
     expect(registryEntryFor(facts('ec2', 'RunInstances', 'instance'))).toBeNull();
     expect(registryEntryFor(facts('iam', 'PassRole', 'role'))).toBeNull();
+    for (const kind of ['Role', 'User']) {
+      for (const action of [`Put${kind}Policy`, `Delete${kind}Policy`, `Attach${kind}Policy`, `Detach${kind}Policy`, `Put${kind}PermissionsBoundary`, `Delete${kind}PermissionsBoundary`]) {
+        expect(registryEntryFor(facts('iam', action, kind.toLowerCase()))?.entryId, action).toBe(`iam-${kind.toLowerCase()}-write`);
+        expect(registryEntryFor(facts('iam', action, kind === 'Role' ? 'user' : 'role')), action).toBeNull();
+      }
+      expect(registryContextFor(facts('iam', `Get${kind}`, kind.toLowerCase()))).toBeNull();
+    }
   });
 
   it('M2b-R4: supports exact actions only; another action of the service is recognised but not supported', () => {
@@ -94,7 +101,7 @@ describe('AC/DC registry seed (MC1)', () => {
 
 describe('transition catalog seed (FR37)', () => {
   it('declares the six FR37 families, AssumeRole first, with no implemented effect', () => {
-    expect(CATALOG_VERSION).toBe('0.2.0');
+    expect(CATALOG_VERSION).toBe('0.3.0');
     expect(CATALOG.map((f) => f.familyId)).toEqual([
       'assume-role',
       'pass-role-run-instances',
@@ -128,7 +135,7 @@ describe('transition catalog seed (FR37)', () => {
 
 describe('M2b-R2: condition-key applicability rules', () => {
   it('is versioned and cited', () => {
-    expect(KEY_APPLICABILITY_VERSION).toBe('0.1.0');
+    expect(KEY_APPLICABILITY_VERSION).toBe('0.2.0');
     for (const r of SERVICE_KEY_RULES) for (const c of r.citations) expect(Object.keys(DOC_SOURCES)).toContain(c.source);
   });
 
@@ -150,6 +157,10 @@ describe('M2b-R2: condition-key applicability rules', () => {
     expect(keyApplicability('sts:DurationSeconds', 'sts-assume-role', 'sts:AssumeRole').kind).toBe('not-established');
     expect(keyApplicability('kms:EncryptionContextKeys', 'kms-key', 'kms:Decrypt').kind).toBe('not-established');
     expect(keyApplicability('aws:SourceIp', 'sqs-queue', 'sqs:SendMessage').kind).toBe('global');
+    const iam = (key: string, action: string, kind = 'role'): string => keyApplicability(key, `iam-${kind}-write`, `iam:${action}`).kind;
+    expect([iam('iam:PolicyARN', 'AttachRolePolicy'), iam('iam:PolicyARN', 'DetachUserPolicy', 'user'), iam('iam:PolicyARN', 'PutRolePolicy')]).toEqual(['may-be-present', 'may-be-present', 'not-established']);
+    expect([iam('iam:PermissionsBoundary', 'DeleteRolePermissionsBoundary'), iam('iam:ResourceTag/team', 'DeleteRolePolicy'), iam('iam:PassedToService', 'PutRolePolicy')]).toEqual(['may-be-present', 'may-be-present', 'not-established']);
+    expect([iam('iam:RoleTemplateARN', 'PutRolePolicy'), iam('iam:RoleTemplateARN', 'DetachRolePolicy'), iam('iam:RoleTemplateARN', 'PutUserPolicy', 'user')]).toEqual(['may-be-present', 'not-established', 'not-established']);
   });
 });
 

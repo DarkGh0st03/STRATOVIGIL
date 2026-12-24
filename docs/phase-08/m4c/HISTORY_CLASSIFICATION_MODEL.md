@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.7.0,
-verifier 0.7.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.8.0,
+verifier 0.8.0.
 
 ## What it answers
 
@@ -56,10 +56,11 @@ The request must be the act of the step: the caller of that position, the
 action of the step, and its target. What it declares about the session policy,
 the source identity, the session name and the tag keys must agree with the
 history. The user that begins has long-term credentials, so no issue time of a
-token (`aws:TokenIssueTime`) can be declared for its request. If it does not,
-the position is unknown and names the difference. So does a declared value of a
-tag against the tags of the step, and a domain or an environmental variable for
-a key that the history already fixes.
+token (`aws:TokenIssueTime`) can be declared for its request, and no second
+factor for a change of policies. A role assumption can pass a code of its own.
+If the request does not agree, the position is unknown and names the
+difference. So does a declared value of a tag against the tags of the step, and
+a domain or an environmental variable for a key that the history already fixes.
 
 The credentials of a history are those of that user, or come from one of its
 own `sts:AssumeRole` steps. No request of it can therefore have a key that is
@@ -172,9 +173,10 @@ views and the content digest of the adapter.
   [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user its first
   position is unknown unless it is denied, and so the history is neither
   `VALIDATED` nor `CONDITIONAL`.
-- The policy-source registry has no entry for the IAM operations that change
-  policies, so those positions are unknown. They still change the state of the
-  later ones.
+- A step that changes a policy or a boundary is asked in the state before it
+  ([IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md)). That it is
+  allowed does not say that it would succeed: quotas, and whether a policy can
+  be attached, are not evaluated.
 - The longest durations are used, not those of the role: what the evidence says of
   `MaxSessionDuration`, and a shorter duration asked for in the call, are not
   compared with the times.

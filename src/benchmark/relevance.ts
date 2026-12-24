@@ -37,8 +37,8 @@ export interface RelevanceSources {
   readonly registry: readonly RegistryEntry[];
 }
 
-/** The name the catalog has for the family of a transition. */
-const catalogName = (family: string): string => Object.entries(STEP_FAMILY).find(([, name]) => name === family)?.[0] ?? family;
+/** The name the catalog has for the family of a transition, and none for a family that a candidate cannot name. */
+const catalogName = (family: string): string => ((FR37_FAMILIES as readonly string[]).includes(family) ? (Object.entries(STEP_FAMILY).find(([, name]) => name === family)?.[0] ?? family) : '');
 
 /** The registry entries of a family, or null when something about it is not covered. */
 function contextsOf(family: TransitionFamily | undefined, registry: readonly RegistryEntry[]): readonly RegistryEntry[] | null {

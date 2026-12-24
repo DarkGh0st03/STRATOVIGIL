@@ -118,10 +118,9 @@ describe('a history', () => {
   it('says which step each reason is about, and which steps stay open', async () => {
     const r = await history({ changes: [{ op: 'delete', name: 'ask' }] });
     expect(find(r, 'position-unknown')).toBeUndefined();
-    expect([r.scope, r.outcome, r.openSteps, r.cells.reached]).toEqual(['history', 'REJECTED', ['s1', 'o1'], false]);
+    expect([r.scope, r.outcome, r.openSteps, r.cells.reached]).toEqual(['history', 'REJECTED', ['s1'], false]);
     expect(r.entries.every((e) => e.bearing === 'recorded')).toBe(true);
     expect(r.entries.find((e) => e.stepId === 's1' && e.code === 'source-not-complete')?.class).toBe('incomplete-evidence');
-    expect(r.entries.find((e) => e.stepId === 'o1' && e.code === 'no-registry-entry')?.class).toBe('unsupported-semantics');
   });
 
   const cases: Readonly<Record<string, readonly [HistoryCase, UncertaintyClass, string, string | null]>> = {

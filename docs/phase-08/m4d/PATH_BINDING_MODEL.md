@@ -62,6 +62,11 @@ For a role assumption: `RoleSessionName`, `SourceIdentity` when the history
 passes one, and `ExternalId` when the request states `sts:ExternalId`. For an
 operation: the parameters of its claim, such as `PolicyName` or `PolicyArn`.
 
+The request of an operation may state `iam:PolicyARN` once, as the text of
+`PolicyArn` of its step. Whatever else it states of a key of IAM, such as the
+tags or the boundary of the target, is a `parameter` issue: a candidate has no
+word for it.
+
 `ExternalId` is compared only when the request declares it once, as one text,
 in any letters of the key. A request that gives it as a list or through a
 domain of values speaks of an identifier without saying which: that is a

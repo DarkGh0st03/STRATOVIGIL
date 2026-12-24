@@ -219,6 +219,8 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'inherited-grant-possible',
   'action-not-supported',
   'no-registry-entry',
+  'target-in-another-account',
+  'target-not-modifiable',
   'additional-permission-not-modelled',
   'notprincipal-not-established',
   'set-operator-missing',

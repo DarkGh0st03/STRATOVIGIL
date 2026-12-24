@@ -67,10 +67,9 @@ outcomes with the rules above, written out without the evaluator.
   the trust policy names the caller. The combinations above are tested.
 - In a history a step can attach or detach a policy, and set, replace or remove
   a boundary. The positions after it are asked with what it left. The document
-  of the policy must be in the evidence. No step changes a document. The
-  request of such a step has no entry in the registry of policy sources, so a
-  history with one can be `REJECTED` at another position and is never
-  `VALIDATED`.
+  of the policy must be in the evidence. No step changes the document
+  of a managed policy. Whether such a step is allowed is asked like every other
+  request ([IDENTITY_CHANGE_MODEL.md](../m4d/IDENTITY_CHANGE_MODEL.md)).
 - Group evidence that has a version of the policy with its document, and does
   not know which version is the default, keeps no document of it. A document
   that differs from the one the snapshot has for the same version is then not

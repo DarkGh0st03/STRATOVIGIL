@@ -49,8 +49,9 @@ describe('the evidence a path may need', () => {
   });
 
   it('is everything for a family that is not covered as a whole', () => {
-    expect(boundedFamilies()).toEqual(['assume-role']);
-    for (const family of [...FR37_FAMILIES.filter((f) => f !== 'assume-role'), 'something-else', 'iam-policy-modification', 'toString']) expect([family, relevantEvidence({ transitions: [step(family)] })]).toEqual([family, sorted(EVIDENCE_KINDS)]);
+    const bounded = ['assume-role', 'modify-iam-policy', 'remove-permissions-boundary'];
+    expect(boundedFamilies()).toEqual(bounded);
+    for (const family of [...FR37_FAMILIES.filter((f) => !bounded.includes(f)), 'something-else', 'iam-policy-modification', 'toString']) expect([family, relevantEvidence({ transitions: [step(family)] })]).toEqual([family, sorted(EVIDENCE_KINDS)]);
   });
 
   it('is everything when the registry has no entry, or one with a source it does not model', () => {

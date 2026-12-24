@@ -45,7 +45,7 @@ import { classifyRequest } from './request-classification.js';
 import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.7.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.8.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -118,7 +118,9 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
     if (![undefined, null, 'false'].includes(declared(spec, SECOND_FACTOR[0]) as string | null | undefined) || (declared(spec, SECOND_FACTOR[1]) ?? null) !== null) return 'a second factor is declared for the credentials of a role assumption';
   }
   // The history says what these keys hold: they do not vary, and a domain could only leave the true value out.
-  if (caller.session === null && (declared(spec, 'aws:tokenissuetime') ?? null) !== null) return 'an issue time is declared for long-term credentials';
+  // Only temporary credentials carry a second factor, except for a role assumption, which can pass a code of its own.
+  const without = caller.session !== null ? [] : ['aws:tokenissuetime', ...(step.kind === 'operation' ? SECOND_FACTOR : [])];
+  if (without.some((key) => (declared(spec, key) ?? null) !== null)) return 'an issue time or a second factor is declared for long-term credentials';
   if (caller.session === null && USER_ARN.test(callerArn)) {
     // A second factor can be used in the call itself; that none was used is not in a request with these credentials.
     const inDomains = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).filter((d) => normalizeKey(d.key) === SECOND_FACTOR[0]);
@@ -128,11 +130,11 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   const present = spec.declaredContext.filter((d) => d.value.state === 'present').map((d) => normalizeKey(d.key));
   const other = present.find(ofOtherCredentials);
   if (other !== undefined) return `${other} is declared, which the credentials of the history do not carry`;
-  const resource = present.find((k) => FOR_A_RESOURCE.includes(k));
-  if (resource !== undefined) return `${resource} is declared, which only the request of a service has`;
+  const calledFor = present.find((k) => FOR_A_RESOURCE.includes(k));
+  if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(caller.session === null ? ['aws:tokenissuetime'] : ['aws:sourceidentity', ...SECOND_FACTOR]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
+  const determined = [...FOR_A_RESOURCE, ...(caller.session === null ? without : ['aws:sourceidentity', ...SECOND_FACTOR]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : [])];
   // Malformed domains are refused where the request is classified.
   const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOtherCredentials(normalizeKey(d.key)) || (step.kind === 'assume-role' && normalizeKey(d.key).startsWith('aws:requesttag/'));
   const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find(fixed);

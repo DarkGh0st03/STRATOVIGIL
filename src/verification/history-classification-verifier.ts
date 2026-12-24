@@ -41,8 +41,8 @@ import { HOURS } from './possible-values.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.7.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.7.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.8.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.8.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -116,8 +116,8 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
     const fixes = new Map<string, string | null | ReadonlySet<string>>([...GIVEN_OTHERWISE, ...OF_A_SERVICE_PRINCIPAL].map((k) => [k, null]));
-    // Long-term credentials were issued at no time.
-    if (opened === null) fixes.set('aws:tokenissuetime', null);
+    // Long-term credentials were issued at no time, and have no second factor but the code a role assumption passes.
+    if (opened === null) for (const key of done.kind === 'operation' ? ['aws:tokenissuetime', 'aws:multifactorauthpresent', 'aws:multifactorauthage'] : ['aws:tokenissuetime']) fixes.set(key, null);
     else fixes.set('aws:sourceidentity', opened.sourceIdentity).set('aws:multifactorauthage', null).set('aws:multifactorauthpresent', null);
     const common = { stepId: done.stepId, caller, handedOn: new Set((opened?.transitiveTagKeys ?? []).map(foldKey)), overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
     if (done.kind === 'operation') {

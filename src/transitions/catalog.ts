@@ -16,7 +16,7 @@
 import type { EvidenceClass } from '../domain/index.js';
 import type { Citation } from './sources.js';
 
-export const CATALOG_VERSION = '0.2.0';
+export const CATALOG_VERSION = '0.3.0';
 
 export type FamilyStatus =
   /** The family's request contexts can be resolved and evaluated; effects are not implemented. */
@@ -132,28 +132,34 @@ export const CATALOG: readonly TransitionFamily[] = Object.freeze([
   },
   {
     familyId: 'iam-policy-modification',
-    version: '0.1.0',
+    version: '0.2.0',
     title: 'Modification of a relevant IAM policy',
-    status: 'unsupported',
-    inputs: [],
-    preconditions: [],
+    status: 'request-context',
+    inputs: [
+      { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity' },
+      { name: 'changed role or user ARN', classification: 'D', note: 'must resolve to a current identity of the account of the caller' },
+    ],
+    preconditions: ['caller and target exist at the analysis time', 'the call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
     requiredEvidence: PRINCIPAL_EVIDENCE,
-    requestContexts: [],
+    requestContexts: [{ registryEntry: 'iam-role-write', action: 'iam:PutRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:DeleteRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:AttachRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:DetachRolePolicy', resource: 'changed role ARN' }, { registryEntry: 'iam-role-write', action: 'iam:PutRolePermissionsBoundary', resource: 'changed role ARN' }, { registryEntry: 'iam-user-write', action: 'iam:PutUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DeleteUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:AttachUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DetachUserPolicy', resource: 'changed user ARN' }, { registryEntry: 'iam-user-write', action: 'iam:PutUserPermissionsBoundary', resource: 'changed user ARN' }],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['no registry entry for IAM write actions in v0.1; slot effects (MC6) are M4'],
+    unsupported: ['managed policies and their versions, group policies and memberships', 'service-linked and reserved roles, which their service defines'],
     citations: [{ source: 'IAM-EL', section: 'Policy evaluation logic' }],
   },
   {
     familyId: 'boundary-removal',
-    version: '0.1.0',
+    version: '0.2.0',
     title: 'Removal of a permissions boundary',
-    status: 'unsupported',
-    inputs: [],
-    preconditions: [],
+    status: 'request-context',
+    inputs: [
+      { name: 'caller principal ARN', classification: 'D', note: 'must resolve to a current identity' },
+      { name: 'changed role or user ARN', classification: 'D', note: 'must resolve to a current identity of the account of the caller' },
+    ],
+    preconditions: ['caller and target exist at the analysis time', 'the call is authorised by the policies of the caller, its boundary, session policy, SCPs and endpoint policy'],
     requiredEvidence: PRINCIPAL_EVIDENCE,
-    requestContexts: [],
+    requestContexts: [{ registryEntry: 'iam-role-write', action: 'iam:DeleteRolePermissionsBoundary', resource: 'changed role ARN' }, { registryEntry: 'iam-user-write', action: 'iam:DeleteUserPermissionsBoundary', resource: 'changed user ARN' }],
     effects: { state: 'not-implemented', plannedIn: 'M4' },
-    unsupported: ['no registry entry for iam:DeleteRolePermissionsBoundary or iam:DeleteUserPermissionsBoundary in v0.1'],
+    unsupported: ['service-linked and reserved roles, which their service defines'],
     citations: [{ source: 'IAM-BND', section: 'Permissions boundaries' }],
   },
 ] satisfies readonly TransitionFamily[]);
