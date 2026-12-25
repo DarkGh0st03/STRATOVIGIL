@@ -40,8 +40,8 @@ import { foldKey } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.6.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.6.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.6.1';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.6.1']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -94,7 +94,7 @@ interface Place {
 }
 
 /** What role credentials carry when Amazon EC2, AWS Lambda, Systems Manager, CodeBuild or an OIDC provider gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
-const GIVEN_OTHERWISE = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+const GIVEN_OTHERWISE = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
 
 /** The positions of a consistent history; null when its steps and its conclusion do not fit. */
 function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, { outcome: 'consistent' }>): { readonly places: readonly Place[]; readonly keys: readonly SlotKey[] } | null {
@@ -131,6 +131,14 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     }
   }
   return { places, keys };
+}
+
+/** The instants that a request can have by what it says, as milliseconds: the certain ones and those of a domain. */
+function instantsOf(request: PositionRequest): number[] {
+  const time = (key: string): boolean => ['aws:currenttime', 'aws:epochtime'].includes(foldKey(key));
+  const said = (RequestSpec.safeParse(request.spec).data?.declaredContext ?? []).flatMap((d) => (time(d.key) && d.justification.kind !== 'environment' && d.value.state === 'present' && typeof d.value.value === 'string' ? d.value.value : []));
+  const open = request.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).flatMap((d) => (time(d.key) ? d.values : []));
+  return [...said, ...open].map((text) => (/^\d+$/u.test(text) ? 1000 * Number(text) : new Date(text).getTime())).filter(Number.isFinite);
 }
 
 /** Whether the request is the act of the position. */
@@ -237,6 +245,12 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     }
     if (!isAct(spec.data, own[0]?.domains ?? [], place, state.value.callerArn, input.snapshot.identities.find((x) => x.identityId === place.target)?.arn ?? null)) {
       at('FAILED', 'UNKNOWN', 'the request is not the act of the step');
+      continue;
+    }
+    const earlier = new Set(walked.places.slice(0, i).map((p) => p.stepId));
+    const before = requests.data.filter((r) => earlier.has(r.stepId)).flatMap(instantsOf);
+    if (Math.min(...own.flatMap(instantsOf)) < Math.max(...before)) {
+      at('FAILED', 'UNKNOWN', 'the request cannot come after one of an earlier step');
       continue;
     }
     if (place.more && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {

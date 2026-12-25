@@ -44,7 +44,7 @@ import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.6.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.6.1';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -94,7 +94,7 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set
  * a history the credentials are those it begins with, long-term, or those of
  * an `sts:AssumeRole` that it contains.
  */
-const OTHER_CREDENTIALS = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+const OTHER_CREDENTIALS = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
 
 /** What keeps a request from being the act of a step by this caller, or null. */
 function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null): string | null {
@@ -151,6 +151,24 @@ function carried(step: Step, caller: HistoryPrincipalRecord): string | null {
   if (step.kind !== 'assume-role') return null;
   if (step.sourceIdentity !== null || caller.sourceIdentity !== null) return 'a source identity (sts:SetSourceIdentity)';
   return step.sessionTags.length + step.transitiveTagKeys.length + caller.transitiveTagKeys.length > 0 ? 'session tags (sts:TagSession)' : null;
+}
+
+/** The instant that a value of a key of the time names, or null. */
+function instantOf(key: string, value: string): number | null {
+  if (key !== 'aws:currenttime' && key !== 'aws:epochtime') return null;
+  const at = /^[0-9]+$/u.test(value) ? Number(value) * 1000 : Date.parse(value);
+  return Number.isNaN(at) ? null : at;
+}
+
+/** Every time that a request may have by what it declares, with the key that says it: those that are certain and those of a domain. */
+function timesOf(spec: RequestSpec, domains: PositionRequest['domains']): readonly { readonly key: string; readonly at: number }[] {
+  return [
+    ...spec.declaredContext.flatMap((d) => (d.justification.kind === 'environment' || d.value.state !== 'present' || typeof d.value.value !== 'string' ? [] : [[d.key, d.value.value] as const])),
+    ...domains.flatMap((raw) => DeclaredKeyDomain.safeParse(raw).data ?? []).flatMap((d) => d.values.map((v) => [d.key, v] as const)),
+  ].flatMap(([key, value]) => {
+    const at = instantOf(normalizeKey(key), value);
+    return at === null ? [] : [{ key, at }];
+  });
 }
 
 /** Classifies every position and says what they give together. */
@@ -210,6 +228,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
 
   let caller: HistoryPrincipalRecord = { identityId: input.history.initial.identityId, session: null, sourceIdentity: null, transitiveTagKeys: [], sessionPolicy: false };
   let sessionName = '';
+  let latest = -Infinity;
   let overlayDigest = input.history.pre.overlayDigest;
   for (const [i, step] of steps.entries()) {
     const none = (...reasons: ClassificationReason[]): void => {
@@ -223,7 +242,10 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     else if (!spec.success) none(reason('request-malformed', 'input', step.stepId, spec.error.issues[0]?.message ?? ''));
     else if (!state.ok) none(reason('state-not-projected', 'sources', step.stepId, state.reason));
     else {
-      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf);
+      const times = timesOf(spec.data, request.domains);
+      const early = times.find((t) => t.at < latest);
+      const wrong = mismatch(spec.data, request.domains, step, caller, state.callerArn, arnOf) ?? (early === undefined ? null : `${early.key} is before the time of an earlier request`);
+      latest = Math.max(latest, ...times.map((t) => t.at));
       const extra = carried(step, caller);
       const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
       if (wrong !== null) none(reason('request-mismatch', 'input', step.stepId, wrong));

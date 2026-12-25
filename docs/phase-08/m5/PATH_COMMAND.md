@@ -34,7 +34,8 @@ session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`.
 
 What the requests declare of their context is compared with the evidence and
 with the step, not between steps: a second factor declared absent at one step
-and present at the next is accepted. Each declaration is listed as an
+and present at the next is accepted. The time is the exception: a request whose
+declared time is before that of an earlier step leaves the path `UNKNOWN`. Each declaration is listed as an
 assumption of its own step.
 
 A principal is named by ARN and has to be one current identity of the

@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.6.0,
-verifier 0.6.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.6.1,
+verifier 0.6.1.
 
 ## What it answers
 
@@ -66,8 +66,13 @@ own `sts:AssumeRole` steps. No request of it can therefore have a key that is
 there only for role credentials given by a service or an identity provider:
 `aws:FederatedProvider`, `aws:Ec2InstanceSourceVpc`,
 `aws:Ec2InstanceSourcePrivateIPv4`, `ec2:SourceInstanceArn`,
-`lambda:SourceFunctionArn`, `ssm:SourceInstanceArn`, `codebuild:BuildArn` and
+`ec2:RoleDelivery`, `lambda:SourceFunctionArn`, `ssm:SourceInstanceArn`, `codebuild:BuildArn` and
 `codebuild:ProjectArn`.
+
+Time does not go back. The time that a request declares, as `aws:CurrentTime` or
+`aws:EpochTime`, and every value of a domain for it, is not before the times of
+the earlier steps. Otherwise the position is unknown. A time that is said to
+vary is not compared.
 
 A session hands its source identity on. A request to assume another role from
 it has `sts:SourceIdentity` with that value, also when the step does not repeat
