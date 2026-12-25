@@ -219,7 +219,7 @@ describe('a second factor in the request of a role', () => {
     expect(await outcome(needed, { said: [assumed(MFA, 'false')] })).toBe('REJECTED');
     expect(await outcome(needed, { said: [assumed(MFA, null)] })).toBe('REJECTED');
     expect(await outcome({ BoolIfExists: { [MFA]: 'false' } }, { domains: [among(MFA, ['false'], { absent: true })] })).toBe('VALIDATED');
-    for (const said of [[assumed(MFA, 'true')], [assumed(MFA, 'True')], [assumed(MFA, 'true'), assumed(AGE, '10')], [assumed(AGE, '10')]]) await refused(lenient, { said }, without);
+    for (const said of [[assumed(MFA, 'true')], [assumed(MFA, 'True')], [assumed(MFA, 'true'), assumed(AGE, '10')], [assumed(AGE, '10')], [assumed(AGE, 'false')], [assumed(MFA, ['false', 'true'])]]) await refused(lenient, { said }, without);
     await refused(needed, { said: [assumed(MFA, 'true')] }, { said: [assumed(MFA, 'false')] });
     for (const d of [among(MFA, ['true']), among(MFA, ['true', 'false']), among(MFA, ['true'], { absent: true }), among(AGE, ['10']), among(AGE, ['10'], { absent: true })]) await refused(lenient, { domains: [d] }, without);
     // Said to vary, it would take states that no role has.
