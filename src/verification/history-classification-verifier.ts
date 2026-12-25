@@ -93,7 +93,7 @@ interface Place {
   readonly sessionPolicy: boolean | null;
 }
 
-/** The keys of SAML, of a web identity, named after the host of its provider, and of Amazon CloudFront. No credentials of a history have them. */
+/** The keys of SAML, of a web identity, named after the host of its provider, and of an identity that a federation propagates. No credentials of a history have them. */
 const FROM_A_PROVIDER = /^(?:saml|[^:]*\.[^:]*):|^aws:originidentity\//u;
 /** What credentials carry when a service or an identity store gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
 const GIVEN_OTHERWISE = ['aws:chatbotsourcearn', 'aws:signinsessionarn', 'aws:crosspartitionsourceregion', 'glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn', 'aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];

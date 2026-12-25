@@ -99,7 +99,7 @@ const OTHER_CREDENTIALS: readonly string[] = [
   ...['ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'],
   ...['glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn'],
 ];
-/** The same for whole families: SAML, a web identity, whose prefix is the host of its provider, and Amazon CloudFront. */
+/** The same for whole families: SAML, a web identity, whose prefix is the host of its provider, and the identity that a federation propagates. */
 const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || key.startsWith('saml:') || key.startsWith('aws:originidentity/') || /^[^:]*\./u.test(key);
 /** What only a service that calls for one of its resources says of that resource. The caller of a step is a user or a session. */
 const FOR_A_RESOURCE: readonly string[] = ['aws:sourcearn', 'aws:sourceaccount', 'aws:sourceorgid', 'aws:sourceorgpaths'];
