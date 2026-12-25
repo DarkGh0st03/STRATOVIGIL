@@ -11,8 +11,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
 import { classifySuppliedRequest } from '../../src/application/request-classification.js';
 import { exposeClassification } from '../../src/application/request-exposure.js';
+import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { DeclaredKeyDomain, RequestSpec } from '../../src/domain/index.js';
-import { allow, assumed, doc, environment, supplied } from './request-world.js';
+import { suppliedByUser } from './group-request-world.js';
+import { allow, asSession, assumed, doc, environment, supplied } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 const DIST_WORKER = new URL('../../dist/adapters/iam-evaluator/worker.js', import.meta.url);
@@ -28,33 +30,40 @@ interface Said {
   readonly said?: Context;
   readonly domains?: DeclaredKeyDomain[];
 }
-const asked = (Condition: object, s: Said) => supplied({ inline: { ask: doc(allow(Condition)) }, spec: { declaredContext: s.said ?? [] }, domains: s.domains ?? [] }, evaluator);
-const classified = async (Condition: object, s: Said) => {
-  const input = asked(Condition, s);
-  const r = await classifySuppliedRequest(input);
-  if (!r.ok) throw new Error(r.issues.join('; '));
-  return { input, ...r.value };
+type Asked = (Condition: object, s: Said) => SuppliedRequestInput;
+const byRole: Asked = (Condition, s) => supplied({ inline: { ask: doc(allow(Condition)) }, spec: { declaredContext: s.said ?? [] }, domains: s.domains ?? [] }, evaluator);
+/** Only a user can say that a second factor was used. */
+const byUser: Asked = (Condition, s) => suppliedByUser({ inline: { ask: doc(allow(Condition)) }, spec: { declaredContext: s.said ?? [] }, domains: s.domains ?? [] }, evaluator);
+const asking = (asked: Asked) => {
+  const classified = async (Condition: object, s: Said) => {
+    const input = asked(Condition, s);
+    const r = await classifySuppliedRequest(input);
+    if (!r.ok) throw new Error(r.issues.join('; '));
+    return { input, ...r.value };
+  };
+  const outcome = async (Condition: object, s: Said): Promise<string> => (await classified(Condition, s)).outcome;
+  /** Neither the engine nor the verifier concludes, also from a claim about a request that says one thing. */
+  const refused = async (Condition: object, s: Said, one: Said): Promise<void> => {
+    const { input, outcome: own, verification, classification } = await classified(Condition, s);
+    const why = JSON.stringify(s);
+    expect([own, verification.verificationStatus, classification.reasons.map((r) => r.code)], why).toEqual(['UNKNOWN', 'VERIFIED', expect.arrayContaining([expect.stringMatching(/^(?:domain-against-evidence|context-inconsistent-with-evidence)$/u)])]);
+    const good = await classified(Condition, one);
+    expect(good.outcome, why).not.toBe('UNKNOWN');
+    const e = await exposeClassification({ ...good.classification, binding: classification.binding }, input);
+    expect(e.ok ? [e.value.outcome, JSON.stringify(e.value.verification.checks)] : [], why).toEqual(['UNKNOWN', expect.stringMatching(/contradicts the request/u)]);
+  };
+  /** A key that the request fixes under another name decides nothing, also in the claim about a request that leaves it open. */
+  const decidesNothing = async (Condition: object, key: string, other: Context[number]): Promise<void> => {
+    const free = await classified(Condition, { said: [environment(key)] });
+    expect([free.outcome, free.dependsOn]).toEqual(['CONDITIONAL', key.toLowerCase()]);
+    const { input, outcome: own, verification, classification } = await classified(Condition, { said: [environment(key), other] });
+    expect([own, verification.verificationStatus]).toEqual(['UNKNOWN', 'VERIFIED']);
+    const e = await exposeClassification({ ...free.classification, binding: classification.binding }, input);
+    expect(e.ok && e.value.outcome).toBe('UNKNOWN');
+  };
+  return { classified, outcome, refused, decidesNothing };
 };
-const outcome = async (Condition: object, s: Said): Promise<string> => (await classified(Condition, s)).outcome;
-/** Neither the engine nor the verifier concludes, also from a claim about a request that says one thing. */
-const refused = async (Condition: object, s: Said, one: Said): Promise<void> => {
-  const { input, outcome: own, verification, classification } = await classified(Condition, s);
-  const why = JSON.stringify(s);
-  expect([own, verification.verificationStatus, classification.reasons.map((r) => r.code)], why).toEqual(['UNKNOWN', 'VERIFIED', expect.arrayContaining([expect.stringMatching(/^(?:domain-against-evidence|context-inconsistent-with-evidence)$/u)])]);
-  const good = await classified(Condition, one);
-  expect(good.outcome, why).not.toBe('UNKNOWN');
-  const e = await exposeClassification({ ...good.classification, binding: classification.binding }, input);
-  expect(e.ok ? [e.value.outcome, JSON.stringify(e.value.verification.checks)] : [], why).toEqual(['UNKNOWN', expect.stringMatching(/contradicts the request/u)]);
-};
-/** A key that the request fixes under another name decides nothing, also in the claim about a request that leaves it open. */
-const decidesNothing = async (Condition: object, key: string, other: Context[number]): Promise<void> => {
-  const free = await classified(Condition, { said: [environment(key)] });
-  expect([free.outcome, free.dependsOn]).toEqual(['CONDITIONAL', key.toLowerCase()]);
-  const { input, outcome: own, verification, classification } = await classified(Condition, { said: [environment(key), other] });
-  expect([own, verification.verificationStatus]).toEqual(['UNKNOWN', 'VERIFIED']);
-  const e = await exposeClassification({ ...free.classification, binding: classification.binding }, input);
-  expect(e.ok && e.value.outcome).toBe('UNKNOWN');
-};
+const { outcome, refused, decidesNothing } = asking(byRole);
 const among = (key: string, values: string[], over: Partial<DeclaredKeyDomain> = {}): DeclaredKeyDomain => ({ key, valued: 'single', values, absent: false, empty: false, assumptionId: 'one-of-these', ...over });
 /** A key that varies, with a value that somebody saw. */
 const varying = (key: string, value: string | string[]): Context[number] => ({ ...assumed(key, value), justification: environment(key).justification });
@@ -166,6 +175,7 @@ describe('a key that is there only when another one is true', () => {
     [VIA, ALL, [service], { 'ForAnyValue:StringEquals': { [ALL]: service } }],
     [MFA, AGE, '10', { NumericLessThan: { [AGE]: '3600' } }],
   ])('%s and %s', async (flag, key, value, has) => {
+    const { classified, outcome, refused, decidesNothing } = asking(flag === MFA ? byUser : byRole);
     const one: Said = { said: [assumed(flag, 'true'), assumed(key, value)] };
     const not = { ...has, BoolIfExists: { [flag]: 'true' } };
     const [single] = [value].flat() as [string];
@@ -192,5 +202,32 @@ describe('a key that is there only when another one is true', () => {
     const free = await classified(has, { said: [environment(key), assumed(flag, 'true')] });
     expect([free.outcome, free.dependsOn]).toEqual(['CONDITIONAL', key.toLowerCase()]);
     expect(await outcome({ Bool: { [flag]: 'false' } }, { said: [assumed(flag, 'false'), varying(key, value)] })).toBe('VALIDATED');
+  });
+});
+
+// AWS puts nothing about a second factor in what AWS STS gives for a role (the page about MFA-protected API access, and the two keys in the list of global keys).
+describe('a second factor in the request of a role', () => {
+  const [MFA, AGE] = ['aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
+  const bySession: Asked = (Condition, s) => supplied({ ...asSession({ declaredContext: s.said ?? [] }), inline: { ask: doc(allow(Condition)) }, domains: s.domains ?? [] }, evaluator);
+  it.each([['a role', byRole], ['a session of a role', bySession]] as const)('is not there: %s', async (_name, by) => {
+    const { outcome, refused, classified } = asking(by);
+    const needed = { Bool: { [MFA]: 'true' } };
+    const lenient = { BoolIfExists: { [MFA]: ['true', 'false'] }, NumericLessThanIfExists: { [AGE]: '3600' } };
+    const without: Said = { said: [assumed(MFA, null), assumed(AGE, null)] };
+    // What it can say decides as before.
+    expect(await outcome(lenient, without)).toBe('VALIDATED');
+    expect(await outcome(needed, { said: [assumed(MFA, 'false')] })).toBe('REJECTED');
+    expect(await outcome(needed, { said: [assumed(MFA, null)] })).toBe('REJECTED');
+    expect(await outcome({ BoolIfExists: { [MFA]: 'false' } }, { domains: [among(MFA, ['false'], { absent: true })] })).toBe('VALIDATED');
+    for (const said of [[assumed(MFA, 'true')], [assumed(MFA, 'True')], [assumed(MFA, 'true'), assumed(AGE, '10')], [assumed(AGE, '10')]]) await refused(lenient, { said }, without);
+    await refused(needed, { said: [assumed(MFA, 'true')] }, { said: [assumed(MFA, 'false')] });
+    for (const d of [among(MFA, ['true']), among(MFA, ['true', 'false']), among(MFA, ['true'], { absent: true }), among(AGE, ['10']), among(AGE, ['10'], { absent: true })]) await refused(lenient, { domains: [d] }, without);
+    // Said to vary, it would take states that no role has.
+    for (const [key, Condition] of [[MFA, needed], [AGE, { NumericLessThan: { [AGE]: '3600' } }]] as const) {
+      const r = await classified(Condition, { said: [environment(key)] });
+      expect([r.outcome, r.dependsOn, r.verification.verificationStatus]).toEqual(['UNKNOWN', null, 'VERIFIED']);
+      const free = await asking(byUser).classified(Condition, { said: [environment(key)] });
+      expect([free.outcome, free.dependsOn]).toEqual(['CONDITIONAL', key.toLowerCase()]);
+    }
   });
 });

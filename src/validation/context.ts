@@ -33,7 +33,7 @@ import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicabi
 import { parseIsoDate } from './atoms.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.4.2';
+export const CONTEXT_BUILDER_VERSION = '0.4.3';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -221,6 +221,9 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
 function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): Bounds | null {
   const p = resolution.facts?.principal;
   if (p === undefined) return null;
+  if (p.kind !== 'iam-user' && (key === 'aws:multifactorauthpresent' || key === 'aws:multifactorauthage')) {
+    return { absent: true, fits: (v) => key === 'aws:multifactorauthpresent' && v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
+  }
   const beside = boundsWithFlag(key, spec) ?? boundsBeside(key, spec, domain);
   if (beside !== null) return beside;
   const direct = spec.network.state === 'not-via-vpc-endpoint';

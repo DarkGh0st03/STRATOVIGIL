@@ -284,12 +284,11 @@ describe('a key that varies and is compared with what it never holds', () => {
     ['DateLessThan', 'aws:TokenIssueTime', '2026-11-30T00:00:00Z'],
     ['DateLessThan', 'aws:EpochTime', '2026-11-30T00:00:00Z'],
     ['NumericLessThan', 'aws:EpochTime', '1790000000'],
-    ['NumericLessThan', 'aws:MultiFactorAuthAge', '300'],
-    ['Bool', 'aws:MultiFactorAuthPresent', 'true'],
-    ['StringEquals', 'aws:MultiFactorAuthPresent', 'true'],
-    ['StringLike', 'aws:MultiFactorAuthPresent', 'true'],
+    ['Bool', 'aws:SecureTransport', 'true'],
+    ['StringEquals', 'aws:SecureTransport', 'true'],
+    ['StringLike', 'aws:SecureTransport', 'true'],
     ['StringEqualsIfExists', 'aws:SecureTransport', 'false'],
-    ['StringNotEquals', 'aws:MultiFactorAuthPresent', 'false'],
+    ['StringNotEquals', 'aws:SecureTransport', 'false'],
     ['StringEquals', 'aws:SourceVpc', 'vpc-1'],
   ])('%s on %s with %s is a condition it can meet', async (operator, key, value) => {
     const r = await outcome({ [operator]: { [key]: value } });
@@ -297,11 +296,11 @@ describe('a key that varies and is compared with what it never holds', () => {
   });
 
   it('also when two conditions together name both booleans, or read the key in two ways', async () => {
-    const mfa = 'aws:MultiFactorAuthPresent';
-    expect(await outcome({ StringEquals: { [mfa]: ['true', 'false'] } })).toEqual(OPEN);
-    expect(await outcome({ StringEquals: { [mfa]: 'true' } }, doc(allow(), deny({ StringEquals: { [mfa]: 'false' } })))).toEqual(OPEN);
-    expect(await outcome({ StringEquals: { [mfa]: 'true' } }, doc(allow(), deny({ StringNotEquals: { [mfa]: 'true' } })))).toEqual(['VERIFIED', 'CONDITIONAL', mfa.toLowerCase()]);
-    expect(await outcome({ StringEquals: { [mfa]: 'true' }, Bool: { [mfa]: 'true' } })).toEqual(OPEN);
+    const tls = 'aws:SecureTransport';
+    expect(await outcome({ StringEquals: { [tls]: ['true', 'false'] } })).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [tls]: 'true' } }, doc(allow(), deny({ StringEquals: { [tls]: 'false' } })))).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [tls]: 'true' } }, doc(allow(), deny({ StringNotEquals: { [tls]: 'true' } })))).toEqual(['VERIFIED', 'CONDITIONAL', tls.toLowerCase()]);
+    expect(await outcome({ StringEquals: { [tls]: 'true' }, Bool: { [tls]: 'true' } })).toEqual(OPEN);
   });
 
   it('but a declared value and a declared domain are read as they are, and a sure outcome stands', async () => {

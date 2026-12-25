@@ -122,7 +122,8 @@ describe('the requests of a history', () => {
   it('have no second factor in the credentials of a role assumption', async () => {
     const [factor, age] = ['aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
     const why = 'a second factor is declared for the credentials of a role assumption';
-    await accepted({ s2: [assumed(factor, 'true'), assumed(age, '10')], s3: [assumed(factor, 'false'), assumed(age, null)], s4: [assumed(factor, null)] });
+    // These histories begin with a role. That a user can have one is tested where a history begins with a user (declared-context.test.ts).
+    await accepted({ s2: [assumed(factor, null)], s3: [assumed(factor, 'false'), assumed(age, null)], s4: [assumed(factor, null)] });
     for (const said of [[assumed(factor, 'true')], [assumed(factor, 'True')], [assumed(factor, ['false'])], [assumed(factor, 'true'), assumed(age, '10')], [assumed(age, '10')]]) await refused({ s3: said }, 's3', why, NOT_THE_ACT);
     for (const key of [factor, age]) {
       await refused({ s3: [environment(key)] }, 's3', `${key} is said to vary, and the history determines it`, NOT_THE_ACT);

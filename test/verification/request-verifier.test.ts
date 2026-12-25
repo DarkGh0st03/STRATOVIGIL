@@ -433,12 +433,12 @@ describe('the fragment of the verifier', () => {
 
 describe('concrete requests agree with the outcome', () => {
   // Every state of three small keys, written out; values the conditions name, near misses and absence.
-  const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:MultiFactorAuthPresent': [null, 'true', 'false'] } as const;
+  const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:SecureTransport': [null, 'true', 'false'] } as const;
   type Key = keyof typeof universe;
   const condition = fc.oneof(
     fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:PrincipalTag/address'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals', 'StringLike', 'StringNotLike', 'StringEqualsIfExists'), fc.constant<Key>('aws:PrincipalTag/team'), fc.constantFrom('blue', 'blue*', 'r?d', '*')),
-    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:MultiFactorAuthPresent'), fc.constantFrom('true', 'false')),
+    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:SecureTransport'), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constant('Null'), fc.constantFrom(...(Object.keys(universe) as Key[])), fc.constantFrom('true', 'false')),
   );
   const statement = fc.record({ effect: fc.constantFrom('Allow', 'Deny'), conditions: fc.array(condition, { minLength: 0, maxLength: 2 }), other: fc.boolean() });

@@ -64,9 +64,9 @@ import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.12.2';
+export const REQUEST_VERIFIER_VERSION = '0.12.3';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.6.2', resolver: '0.6.0', contextBuilder: '0.4.2', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.6.3', resolver: '0.6.0', contextBuilder: '0.4.3', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -216,6 +216,9 @@ function secondOf(text: string): number {
   return /^\d{4}-\d\d-\d\d(?:T.*(?:Z|[+-]\d\d:\d\d))?$/u.test(text) ? Math.floor(new Date(text).getTime() / 1000) : Number.NaN;
 }
 
+/** The keys about a second factor, with the one text that the request of a role can have there. */
+const SECOND_FACTOR: ReadonlyMap<string, string | null> = new Map([['aws:multifactorauthpresent', 'false'], ['aws:multifactorauthage', null]]);
+
 /** What has to be `true` for a request to have the key: that a service makes it, or that a second factor was used. */
 const neededBy = (key: string): string | null => (CALLED_VIA.test(key) ? 'aws:viaawsservice' : key === 'aws:multifactorauthage' ? 'aws:multifactorauthpresent' : null);
 
@@ -261,6 +264,8 @@ function subjectOf(key: string, spec: RequestSpec): string {
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
+  // AWS STS puts nothing about a second factor in what it gives for a role.
+  if (!a.user && SECOND_FACTOR.has(key)) return values.every((v) => SECOND_FACTOR.get(key) === v);
   if (supported(key, none ? [] : values, spec) === false) return false;
   const beside = agrees(key, none ? [] : values, spec);
   if (beside !== null) return beside;
@@ -285,7 +290,7 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
-  if (key === 'aws:userid' || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
   return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
 }

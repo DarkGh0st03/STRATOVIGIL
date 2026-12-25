@@ -30,11 +30,11 @@ afterAll(async () => {
 });
 
 const IP = 'aws:SourceIp';
-const MFA = 'aws:MultiFactorAuthPresent';
+const TLS = 'aws:SecureTransport';
 const TEAM = 'aws:PrincipalTag/team';
 const office = { IpAddress: { [IP]: '10.0.0.0/8' } };
-const mfa = { Bool: { [MFA]: 'true' } };
-const both = { declaredContext: [environment(IP, 'network'), environment(MFA, 'mfa')] };
+const tls = { Bool: { [TLS]: 'true' } };
+const both = { declaredContext: [environment(IP, 'network'), environment(TLS, 'tls')] };
 const DEPENDS: Case = { trust: doc(trusts(office)), spec: { declaredContext: [environment(IP, 'network')] } };
 
 async function run(c: Case): Promise<{ input: SuppliedRequestInput; exposed: ExposedClassification }> {
@@ -83,8 +83,8 @@ describe('a conditional statement', () => {
       'denied in every state': ['REJECTED', { inline: { a: doc(allow(), deny()) } }],
       'a key nobody declared': ['UNKNOWN', { trust: doc(trusts(office)) }],
       'a key with one state': ['VALIDATED', { trust: doc(trusts(office)), spec: { declaredContext: [assumed(IP, '10.0.0.1')] } }],
-      'two environmental keys, both needed': ['UNKNOWN', { trust: doc(trusts({ ...office, ...mfa })), spec: both }],
-      'two environmental keys, one is enough': ['UNKNOWN', { inline: { a: doc(allow(office), allow(mfa)) }, spec: both }],
+      'two environmental keys, both needed': ['UNKNOWN', { trust: doc(trusts({ ...office, ...tls })), spec: both }],
+      'two environmental keys, one is enough': ['UNKNOWN', { inline: { a: doc(allow(office), allow(tls)) }, spec: both }],
       'an environmental and an unknown key': ['UNKNOWN', { trust: doc(trusts(office)), inline: { a: doc(allow({ StringEquals: { [TEAM]: 'blue' } })) }, spec: { declaredContext: [environment(IP, 'network')] } }],
     };
     for (const [name, [outcome, c]] of Object.entries(cases)) {
@@ -104,7 +104,7 @@ describe('a conditional statement', () => {
     expect(await change((c) => c.assumptions.pop())).toEqual(['UNKNOWN', null]);
     expect(await change((c) => c.cells.reverse())).toEqual(['UNKNOWN', null]);
     // Parts of two results put together by the caller.
-    const other = (await run({ ...DEPENDS, trust: doc(trusts(mfa)), spec: { declaredContext: [environment(MFA, 'mfa')] } })).exposed;
+    const other = (await run({ ...DEPENDS, trust: doc(trusts(tls)), spec: { declaredContext: [environment(TLS, 'tls')] } })).exposed;
     const allowed = (await run({})).exposed;
     for (const mixed of [
       { ...exposed, classification: other.classification },
@@ -130,12 +130,12 @@ describe('a conditional statement', () => {
 describe('the dependence, against concrete requests', () => {
   // A request without a VPC endpoint always has a source address; this one may be absent.
   const ADDRESS = 'aws:PrincipalTag/address';
-  const universe = { [ADDRESS]: [null, '10.1.2.3', '192.0.2.7'], [MFA]: [null, 'true', 'false'], [TEAM]: [null, 'blue', 'red'] } as const;
+  const universe = { [ADDRESS]: [null, '10.1.2.3', '192.0.2.7'], [TLS]: [null, 'true', 'false'], [TEAM]: [null, 'blue', 'red'] } as const;
   type Key = keyof typeof universe;
   const KEYS = Object.keys(universe) as Key[];
   const condition = fc.oneof(
     fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddress', 'IpAddressIfExists'), fc.constant<Key>(ADDRESS), fc.constant('10.0.0.0/8')),
-    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>(MFA), fc.constantFrom('true', 'false')),
+    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>(TLS), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals'), fc.constant<Key>(TEAM), fc.constantFrom('blue', 'red')),
   );
   const statement = fc.record({ effect: fc.constantFrom('Allow', 'Deny'), condition: fc.option(condition, { nil: null }) });
@@ -150,7 +150,7 @@ describe('the dependence, against concrete requests', () => {
     let unread = 0;
     let all = 0;
     await fc.assert(
-      fc.asyncProperty(policies, fc.constantFrom<readonly Key[]>(KEYS, [ADDRESS], [MFA, TEAM]), async (statements, declared) => {
+      fc.asyncProperty(policies, fc.constantFrom<readonly Key[]>(KEYS, [ADDRESS], [TLS, TEAM]), async (statements, declared) => {
         const { input, exposed } = await run({ inline: { a: doc(...statements.map(written)) }, spec: { declaredContext: declared.map((k) => environment(k)) } });
         const used = KEYS.filter((k) => statements.some((s) => s.condition?.[1] === k));
         let states: Partial<Record<Key, string | null>>[] = [{}];

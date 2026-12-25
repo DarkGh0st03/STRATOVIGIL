@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.6.2, context
-builder 0.4.2, verifier 0.12.2.
+`stratovigil.classification-verification/v0.2`. Classifier 0.6.3, context
+builder 0.4.3, verifier 0.12.3.
 
 ## What it answers
 
@@ -47,6 +47,7 @@ outcome would be `CONDITIONAL` on something that cannot happen. Classifier
 | `aws:PrincipalType` | `User` or `AssumedRole` |
 | `aws:PrincipalServiceName`, `aws:PrincipalServiceNamesList`, `aws:AssumedRoot` | absent: the caller is a user or a role |
 | `aws:TokenIssueTime` | present for a role; in a supplied history, absent for the user that begins with long-term credentials |
+| `aws:MultiFactorAuthPresent`, `aws:MultiFactorAuthAge` | for a role, absent, or `false` for the first one (from context builder 0.4.3): the credentials of [`sts:AssumeRole`](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) hold nothing about a second factor, and the keys are [not there for a federated identity](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html) |
 | `aws:PrincipalOrgPaths`, `aws:ResourceOrgPaths` | absent for an account outside every organisation; for a member, paths that begin with its organisation |
 | `aws:SourceVpc`, `aws:SourceVpce`, `aws:SourceVpcArn`, `aws:VpcSourceIp`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | absent when the request is declared to use no VPC endpoint |
 | `aws:SourceIp` | present when the request is declared to use no VPC endpoint |
@@ -76,15 +77,12 @@ of `aws:CalledVia` beside a declared first or last value.
 
 The source is the AWS page on
 [global condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
-Any other key is taken as declared: `aws:SourceArn` or
-`aws:MultiFactorAuthPresent`, for example, is an assumption that nothing here
-compares with the evidence. So are `aws:SourceArn` and its companions for the
-account and the organization, the time as such, `aws:SecureTransport` and
-`aws:RequestedRegion`. For a request alone the origin of the credentials of a
-role is not known. A declared second factor is therefore accepted for a role,
-though [credentials of `sts:AssumeRole` never hold one](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html).
-In a history the origin is known, and more declarations are refused
-([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
+Any other key is taken as declared: `aws:SourceArn` or the second factor of a
+user, for example, is an assumption that nothing here compares with the
+evidence. So are `aws:SourceArn` and its companions for the account and the
+organization, the time as such, `aws:SecureTransport` and
+`aws:RequestedRegion`. In a history the origin of the credentials is known, and
+more declarations are refused ([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
 
 An environmental variable makes no claim about its value, and takes every
 state of its type. Where the table says that the key is always present, its
