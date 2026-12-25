@@ -13,7 +13,9 @@ import { classifySuppliedRequest } from '../../src/application/request-classific
 import { exposeClassification, type SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { DeclaredKeyDomain, RequestSpec } from '../../src/domain/index.js';
 import { OPERATION_CATALOG } from '../../src/transitions/index.js';
-import { MEMBER, MEMBER2, type PrincipalSpec } from '../validation/world.js';
+import { MemoryStore } from '../validation/memory-store.js';
+import { MEMBER, MEMBER2, buildWorld, type PrincipalSpec } from '../validation/world.js';
+import { snapshotOf } from '../evidence/helpers.js';
 import { BOB_ID, suppliedByUser } from './group-request-world.js';
 import { CALLER, asSession, assumed, doc, environment, inOrganization, supplied, type Case } from './request-world.js';
 
@@ -116,6 +118,42 @@ describe('what stays open', () => {
     expect((await outcome({ action, inline, more: { spec: { declaredContext: [assumed(key, `${LIMIT}-not`)] } } })).outcome).toBe('REJECTED');
     const tls = { some: doc(on('Allow', PUT, ROLE, { Bool: { 'aws:SecureTransport': 'true' } })) };
     expect(await outcome({ inline: tls, more: { spec: { declaredContext: [environment('aws:SecureTransport')] } } })).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:securetransport' });
+  });
+
+  it('the region of a request to IAM, which is one', async () => {
+    const key = 'aws:RequestedRegion';
+    const wants = (region: string): Setting => ({ inline: { some: doc(on('Allow', PUT, ROLE, { StringEquals: { [key]: region } })) } });
+    const said = (region: string, ...declaredContext: RequestSpec['declaredContext']): Setting => ({ ...wants(region), more: { spec: { declaredContext } } });
+    const right = await outcome(said('us-east-1', assumed(key, 'us-east-1')));
+    expect([right.outcome, right.verification, (await outcome(said('eu-west-1', assumed(key, 'us-east-1')))).outcome]).toEqual(['VALIDATED', 'VERIFIED', 'REJECTED']);
+    const among: DeclaredKeyDomain = { key, valued: 'single', values: ['us-east-1', 'eu-west-1'], absent: false, empty: false, assumptionId: 'one-of-these' };
+    for (const s of [said('us-east-1', assumed(key, 'eu-west-1')), said('us-east-1', assumed(key, null)), { ...wants('us-east-1'), more: { domains: [among] } }]) {
+      const input = supplied(setting(s), evaluator);
+      const own = await classified(input);
+      expect([own.outcome, own.verification]).toEqual(['UNKNOWN', 'VERIFIED']);
+      const e = await exposeClassification({ ...right.claim, binding: own.claim.binding }, input);
+      expect(e.ok ? [e.value.outcome, JSON.stringify(e.value.verification.checks)] : []).toEqual(['UNKNOWN', expect.stringMatching(/contradicts the request/u)]);
+    }
+    expect(await outcome(said('us-east-1', environment(key)))).toMatchObject({ outcome: 'UNKNOWN', verification: 'VERIFIED' });
+    // AWS says it of the partition aws alone.
+    const inChina = (...declaredContext: RequestSpec['declaredContext']): SuppliedRequestInput => {
+      const there = (text: string): string => text.replaceAll('arn:aws:', 'arn:aws-cn:').replaceAll('"partition":"aws"', '"partition":"aws-cn"');
+      const w = buildWorld({
+        accounts: [{ id: MEMBER, membership: 'not-member' }],
+        principals: [
+          { arn: CALLER, type: 'role', trust: SERVICE, inline: { change: doc(on('Allow', PUT, there(ROLE))) }, boundary: null },
+          { arn: ROLE, type: 'role', trust: SERVICE, boundary: null },
+        ],
+      });
+      const snapshot = snapshotOf(JSON.parse(there(JSON.stringify(w.observations))) as typeof w.observations, w.files, { ...w.config, scope: { ...w.config.scope, partition: 'aws-cn' } });
+      const input = supplied(setting(said('us-east-1', ...declaredContext)), evaluator);
+      return { ...input, snapshot, store: MemoryStore.of(w.files), spec: { ...(input.spec as RequestSpec), principalArn: there(CALLER), resourceArn: there(ROLE) } };
+    };
+    const free = await classified(inChina());
+    const input = inChina(assumed(key, 'us-east-1'));
+    const own = await classified(input);
+    const e = await exposeClassification({ ...free.claim, binding: own.claim.binding }, input);
+    expect([free.outcome, own.outcome, own.verification, e.ok && e.value.outcome]).toEqual(['VALIDATED', 'UNKNOWN', 'VERIFIED', 'UNKNOWN']);
   });
 
   it('a boundary or a tag of the target that the evidence or the request contradicts', async () => {

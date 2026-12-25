@@ -144,8 +144,20 @@ describe('the keys', () => {
     expect(await short(asked('eu-west-1'))).toEqual(VALIDATED);
     expect(await short(asked('us-east-1'))).toEqual(REJECTED);
     expect((await outcome({ ...asked('us-east-1'), spec: { declaredContext: [assumed('aws:RequestedRegion', 'us-east-1')] } })).outcome).toBe('UNKNOWN');
-    // The region of a request to IAM is not known.
-    expect(await short({ target: ROLE, own: when(PASS, { StringEquals: { 'aws:RequestedRegion': 'us-east-1' } }) })).toEqual(OPEN);
+    // Which region the permission to pass a role has is not known, whatever the request says.
+    const region = 'aws:RequestedRegion';
+    const any = doc({ Effect: 'Allow', Action: PASS, Resource: '*' });
+    for (const value of ['us-east-1', 'eu-west-1']) {
+      const passes = { target: ROLE, own: when(PASS, { StringEquals: { [region]: value } }) };
+      expect(await short(passes)).toEqual(OPEN);
+      for (const said of [assumed(region, value), environment(region)]) expect(await short({ ...passes, spec: { declaredContext: [said] } })).toEqual(OPEN);
+      expect(await short({ ...passes, domains: [among(region, [value])] })).toEqual(OPEN);
+      // Neither for the verifier, which gets the claim of a request that says nothing of it.
+      const input = supplied(setting({ target: ROLE, own: any, spec: { declaredContext: [assumed(region, value)] } }), evaluator);
+      const [own, free] = [await classified(input), await outcome({ target: ROLE, own: any })];
+      const e = await exposeClassification({ ...free.claim, binding: own.claim.binding }, input);
+      expect([own.outcome, own.verification, free.outcome, e.ok && e.value.outcome]).toEqual(['UNKNOWN', 'VERIFIED', 'VALIDATED', 'UNKNOWN']);
+    }
     // The id of a network interface that the launch creates is not known.
     expect(await short({ target: arn('network-interface'), own: when(RUN, { StringEquals: { 'ec2:NetworkInterfaceID': 'eni-1' } }), spec: { declaredContext: [environment('ec2:NetworkInterfaceID')] } })).toEqual(['CONDITIONAL', 'VERIFIED']);
   });

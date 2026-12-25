@@ -27,7 +27,7 @@
  *
  * No environmental domain is explored and no partition is built (M4).
  */
-import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
+import type { ContextEntry, DeclaredContextEntry, DeclaredKeyDomain, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS, LAUNCHED_SESSION_NAME } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource, unreliableKey, type KeyApplicability } from '../transitions/index.js';
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
@@ -235,6 +235,39 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
   return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
 }
 
+/** What a request says of its context: for certain, as one that varies, or over a domain. */
+export interface Said {
+  readonly spec: RequestSpec;
+  readonly domains: readonly DeclaredKeyDomain[];
+}
+
+/**
+ * Why two requests of one call contradict each other on keys that need one
+ * another or say one thing, or null: a service that calls and its names, a
+ * second factor and its age. What both say is put together and held to the
+ * rules of one request.
+ */
+export function apartTogether(a: Said, b: Said, inCommon: (key: string) => boolean): string | null {
+  const linked = (d: { readonly key: string }): boolean => (ONLY_WITH.has(d.key.toLowerCase()) || [...ONLY_WITH.values()].includes(d.key.toLowerCase())) && inCommon(d.key.toLowerCase());
+  const declared = [a, b].flatMap((x) => x.spec.declaredContext).filter(linked);
+  const domains = [a, b].flatMap((x) => x.domains).filter(linked);
+  const both: RequestSpec = { ...a.spec, declaredContext: declared };
+  const bounds = (key: string, domain: boolean): Bounds | null => boundsWithFlag(key, both) ?? boundsBeside(key, both, domain);
+  for (const { key, value, justification } of declared) {
+    const can = bounds(key.toLowerCase(), false);
+    if (can === null) continue;
+    const values = value.state === 'present' ? [value.value].flat() : [];
+    if (justification.kind === 'environment' || (values.length === 0 && !can.absent) || !values.every((v) => can.fits(v))) return `${key} is not as another request of the step has it: ${can.rule}`;
+  }
+  for (const { key, absent, empty, values } of domains) {
+    const can = bounds(key.toLowerCase(), true);
+    if (can !== null && (((absent || empty) && !can.absent) || !values.every((v) => can.fits(v)))) return `the domain of ${key} is not as another request of the step has it: ${can.rule}`;
+  }
+  const open = [...declared.filter((d) => d.justification.kind === 'environment'), ...domains].map((d) => d.key.toLowerCase());
+  const pair = open.find((key) => open.some((k) => sayOneThing(key, k, both, false)));
+  return pair === undefined ? null : `${pair} varies, and so does a key of another request of the step that it is about`;
+}
+
 /** What Amazon S3 names in the encryption context of its calls: the object, or its bucket. */
 const S3_CONTEXT_KEY = 'aws:s3:arn';
 
@@ -274,6 +307,16 @@ function boundsWithKey(key: string, spec: RequestSpec): Bounds | null {
   return VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'a call that a service makes does not use the endpoint of the request before it (IAM-FAS)' } : null;
 }
 
+/**
+ * The region of a request to IAM. AWS says that every one is made to
+ * us-east-1, in the partition `aws`. It does not say so of another partition,
+ * nor which region `iam:PassRole` has when a service checks it.
+ */
+function regionOfIam(spec: RequestSpec): Bounds {
+  const known = spec.action.toLowerCase() !== 'iam:passrole' && spec.resourceArn.split(':')[1] === 'aws';
+  return { absent: false, fits: (v) => known && v === 'us-east-1', rule: known ? 'every request to IAM is made to us-east-1' : 'AWS does not say which region this request to IAM has' };
+}
+
 const NOT_THROUGH: Bounds = { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' };
 
 /** Every rule about a key in this request: the documented ones, those of the other keys that it declares, and that of the evidence. */
@@ -282,6 +325,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
   if (p === undefined) return [];
   const { registryEntry } = resolution;
   if (unreliableKey(registryEntry, key)) return [{ absent: false, fits: () => false, rule: `AWS says that a policy of ${spec.action} cannot rely on this key` }];
+  if (key === 'aws:requestedregion' && /^iam:/iu.test(spec.action)) return [regionOfIam(spec)];
   const documented = documentedBounds(key, spec, p.kind === 'iam-user');
   const withKey = registryEntry?.key === true ? boundsWithKey(key, spec) : null;
   if (withKey !== null) return [...documented, withKey];

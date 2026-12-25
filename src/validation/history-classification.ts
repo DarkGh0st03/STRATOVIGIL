@@ -49,6 +49,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { operationEntry, slotKeyOf } from '../transitions/index.js';
 import { normalizeKey, parseIsoDate } from './atoms.js';
+import { apartTogether } from './context.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
 import { projectPosition } from './position-state.js';
@@ -160,6 +161,11 @@ function actOf(step: Step, arnOf: (identityId: string) => string | null): readon
   return [step.kind === 'assume-role' ? 'sts:AssumeRole' : 'iam:PassRole', arnOf(step.target.identityId)];
 }
 
+/** The region that a reading is sent to, where the step says it: that of the key of the object, which is in the region of the bucket. */
+function regionOf(step: Step): string | null {
+  return step.kind === 'read-object' && step.encryption.state === 'kms' ? (step.encryption.keyArn.split(':')[3] ?? null) : null;
+}
+
 /** What keeps a request from being the act of a step by this caller, or null. `part` is a permission it needs beside its action. */
 function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: Step, caller: HistoryPrincipalRecord, callerArn: string, arnOf: (identityId: string) => string | null, instance: Instance | null, part: Part | null): string | null {
   if (spec.principalArn !== callerArn) return 'the principal is not the caller of the position';
@@ -194,7 +200,9 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : [])];
+  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(regionOf(step) === null ? [] : ['aws:requestedregion'])];
+  const region = regionOf(step);
+  if (region !== null && declared(spec, 'aws:requestedregion') !== undefined && declared(spec, 'aws:requestedregion') !== region) return 'the region of the request is not that of the step';
   // Malformed domains are refused where the request is classified.
   const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind !== 'operation' && normalizeKey(d.key).startsWith('aws:requesttag/'));
   const given = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).find(fixed);
@@ -354,7 +362,8 @@ function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: RequestSpe
   if (unserved !== null) return unserved;
   const other = sharedDeclarations(b, db, oneResource);
   for (const [key, what] of sharedDeclarations(a, da, oneResource)) if (!(byService && OF_THE_CONNECTION.test(key)) && other.has(key) && other.get(key) !== what) return `${key} is not declared as in the other request of the step`;
-  return null;
+  const read = (raw: PositionRequest['domains']): DeclaredKeyDomain[] => raw.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []);
+  return apartTogether({ spec: a, domains: read(da) }, { spec: b, domains: read(db) }, (key) => !(byService && OF_THE_CONNECTION.test(key)));
 }
 
 /** Whether every Allow rests on a policy of the caller and on the trust policy: AWS asks for the permission in both. */
@@ -406,7 +415,8 @@ class TimeSoFar {
     if (issues.length > 0 && !this.renewed) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
     if (early !== undefined) return `${early.key} is before the time of an earlier request`;
     if (issues.some((at) => at < second(this.given))) return 'aws:tokenissuetime is before the step that gives the credentials';
-    if (issues.some((at) => at > (this.renewed ? Math.min(...times) : this.used[0]))) return 'aws:tokenissuetime is after a request that the credentials make';
+    // Also when another request of the step says one of the two.
+    if (this.renewed ? issues.some((at) => at > Math.min(...times)) : this.issued[0] > this.used[0]) return 'aws:tokenissuetime is after a request that the credentials make';
     if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
     return second(this.used[1]) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }

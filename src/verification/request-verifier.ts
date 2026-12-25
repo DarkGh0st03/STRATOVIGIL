@@ -413,6 +413,8 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
     if (key === NAMED.get(launched.type) && launched.id !== '*') return values.every((v) => v === launched.id);
     if (key === 'aws:resourceorgpaths' && !launched.owned) return true;
   }
+  // Requests to IAM go to one region of the partition, and which one a service names for a role that it gets is not documented.
+  if (key === 'aws:requestedregion' && toIam(a.act)) return a.act !== PASS && spec.resourceArn.startsWith('arn:aws:') && !none && values.every((v) => v === 'us-east-1');
   if (a.act === DECRYPT && key === 'aws:requestedregion') return !none && values.every((v) => v === spec.resourceArn.split(':')[3]);
   if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) return contextFits(key, none ? [] : values, spec);
   // AWS says that the later calls name the service that makes them, and nothing certain of their address.
@@ -445,10 +447,14 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
   return true;
 }
 
+/** Whether the request is one to IAM, or the permission that a service checks there. */
+const toIam = (act: Act): boolean => act === PASS || act.changes;
+
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
   if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (key === 'aws:requestedregion' && toIam(a.act)) return true;
   if (a.act === DECRYPT && (key === 'aws:requestedregion' || (spec.network.state === 'by-amazon-s3' && CALLED_VIA.test(key)))) return true;
   if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) {
     // The list is held by any name that is said, and a name by the list alone, which says no value of it.

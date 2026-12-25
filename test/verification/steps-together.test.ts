@@ -13,7 +13,7 @@ import type { DeclaredKeyDomain, HistoryClassification, InitialSession } from '.
 import { classifyHistory, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification } from '../../src/verification/index.js';
 import { MEMBER } from '../validation/world.js';
-import { historyCase, type HistoryCase, type HistoryInput } from './history-classification-world.js';
+import { ENCRYPTED, historyCase, LAUNCHED, type HistoryCase, type HistoryInput } from './history-classification-world.js';
 import { allow, assumed, doc, environment } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -108,6 +108,13 @@ describe('the requests of one session', () => {
     }
   });
 
+  it('say when the credentials were issued for all of them', async () => {
+    // The second change comes before the first one, and before its own credentials: the claim about the third step does not stand either.
+    const twice: HistoryCase = { begins, changes: [put, { ...put, name: 'again' }], requests: { o1: { declaredContext: [assumed('aws:TokenIssueTime', second)] }, o2: { declaredContext: [assumed('aws:CurrentTime', first)] } } };
+    const { input, claim } = await classify(twice);
+    expect([claim.positions.map((p) => [p.stepId, p.reasons.map((r) => r.code)]), (await verify(claim, input)).status]).toEqual([[['o1', []], ['o2', ['request-mismatch']], ['s2', ['request-mismatch']]], 'VERIFIED']);
+  });
+
   it('do not go back in time, whoever makes them', async () => {
     const [date, epoch] = ['aws:CurrentTime', 'aws:EpochTime'];
     const seconds = (iso: string): string => String(Date.parse(iso) / 1000);
@@ -128,5 +135,111 @@ describe('the requests of one session', () => {
     await refused({ ...c, domains: { o1: [among(date, second)], s3: [among(date, first)] } }, 's3', `${date} is before the time of an earlier request`, DETAIL);
     await refused({ ...at({ o1: [assumed(date, second)] }), domains: { s3: [among(epoch, seconds(first), seconds(second))] } }, 's3', `${epoch} is before the time of an earlier request`, DETAIL);
     await refused({ ...at({ s3: [assumed(date, first)] }), domains: { o1: [among(date, first, second)] } }, 's3', `${date} is before the time of an earlier request`, DETAIL);
+  });
+});
+
+describe('the requests of one step', () => {
+  type Declared = ReturnType<typeof assumed>;
+  const ROOT = { AWS: `arn:aws:iam::${MEMBER}:root` };
+  const inline = { ask: FULL };
+  const parts = LAUNCHED.map((_r, i) => `s2.resource-${String(i + 1)}`);
+  const launch: HistoryCase = { begins, launch: {}, inline, trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }) };
+  const passes: HistoryCase = { begins, last: { sourceIdentity: 'carol' }, inline, trust: doc({ Effect: 'Allow', Principal: ROOT, Action: ['sts:AssumeRole', 'sts:SetSourceIdentity'] }) };
+  const reads: HistoryCase = { begins, last: null, inline, reads: { step: { encryption: ENCRYPTED }, key: doc({ Effect: 'Allow', Principal: ROOT, Action: 'kms:*', Resource: '*' }) } };
+  const byUser: HistoryCase = { first: { sourceIdentity: 'carol' }, changes: [{ op: 'put', name: 'more', document: doc(allow()) }], last: null, appTrust: doc({ Effect: 'Allow', Principal: ROOT, Action: ['sts:AssumeRole', 'sts:SetSourceIdentity'] }) };
+  /** Each kind of step, with its first request and the next one. */
+  const STEPS: readonly (readonly [string, HistoryCase, string, string])[] = [
+    ['a launch', launch, 's2', parts[0] ?? ''],
+    ['a role assumption', passes, 's2', 's2.set-source-identity'],
+    ['a reading', reads, 'r1', 'r1.decrypt'],
+  ];
+  type Says = readonly [said: readonly Declared[], domains?: readonly DeclaredKeyDomain[]];
+  const both = (c: HistoryCase, a: string, one: Says, b: string, two: Says): HistoryCase => ({ ...c, requests: { [a]: { declaredContext: [...one[0]] }, [b]: { declaredContext: [...two[0]] } }, domains: { [a]: [...(one[1] ?? [])], [b]: [...(two[1] ?? [])] } });
+  /** The step is unknown from its second request on, for the engine and for the verifier. */
+  const apart = async (c: HistoryCase, stepId: string, why: RegExp, detail: string): Promise<void> => {
+    const { input, claim } = await classify(c);
+    const said = JSON.stringify([c.requests, c.domains]);
+    expect(claim.positions.find((p) => p.stepId === stepId)?.reasons, said).toEqual([expect.objectContaining({ code: 'request-mismatch', source: expect.stringMatching(why) as string })]);
+    expect((await verify(claim, input)).outcome, said).toBe('UNKNOWN');
+    const plain = await classify({ ...c, requests: Object.fromEntries(Object.keys(c.requests ?? {}).map((id) => [id, {}])), domains: {} });
+    const f = await verify({ ...structuredClone(plain.claim), binding: claim.binding }, input);
+    expect([f.status, f.positions.find((p) => p.stepId === stepId)?.detail], said).toEqual(['FAILED', detail]);
+  };
+  const [early, late] = ['2026-12-01T00:00:00Z', '2026-12-01T00:30:00Z'];
+  const NOT_ONE = 'the requests of the step are not about one call';
+  const among = (key: string, values: string[], over: Partial<DeclaredKeyDomain> = {}): DeclaredKeyDomain => ({ key, valued: key === 'aws:CalledVia' ? 'multi' : 'single', values, absent: false, empty: false, assumptionId: `one-of-${key.toLowerCase().replaceAll(':', '-')}`, ...over });
+
+  it.each(STEPS)('of %s use credentials that are issued before each of them', async (_name, c, a, b) => {
+    const [date, issued] = ['aws:CurrentTime', 'aws:TokenIssueTime'];
+    const [why, detail] = [/^aws:tokenissuetime is after a request that the credentials make$/u, 'the credentials of the request cannot be issued at that time'];
+    for (const [one, two] of [[a, b], [b, a]] as const) {
+      await accepted(both(c, one, [[assumed(issued, early)]], two, [[assumed(date, late)]]));
+      await accepted(both(c, one, [[assumed(issued, early)]], two, [[assumed(date, early)]]));
+      await apart(both(c, one, [[assumed(issued, late)]], two, [[assumed(date, early)]]), b, why, detail);
+      await apart(both(c, one, [[], [among(issued, [early, late])]], two, [[assumed(date, early)]]), b, why, detail);
+      await apart(both(c, one, [[assumed(issued, late)]], two, [[], [among(date, [early, late])]]), b, why, detail);
+    }
+  });
+
+  const [VIA, ALL, FIRST, LAST] = ['aws:ViaAWSService', 'aws:CalledVia', 'aws:CalledViaFirst', 'aws:CalledViaLast'];
+  const [A, B] = ['a.amazonaws.com', 'b.amazonaws.com'];
+  it.each<[string, Says, Says, boolean]>([
+    ['a service that calls, and its name', [[assumed(VIA, 'true')]], [[assumed(FIRST, A)]], true],
+    ['no service, and no name', [[assumed(VIA, 'false')]], [[assumed(FIRST, null)]], true],
+    ['no service, and a name that some requests lack', [[assumed(VIA, 'false')]], [[], [among(LAST, [], { absent: true })]], true],
+    ['a service, and a name that varies', [[assumed(VIA, 'true')]], [[environment(FIRST)]], true],
+    ['no name, and a service that may call', [[assumed(FIRST, null)]], [[environment(VIA)]], true],
+    ['a list, and its ends', [[assumed(ALL, [A, B])]], [[assumed(FIRST, A), assumed(LAST, B)]], true],
+    ['two names of one list', [[assumed(FIRST, A)]], [[assumed(LAST, B)]], true],
+    ['no service, and a name', [[assumed(VIA, 'false')]], [[assumed(FIRST, A)]], false],
+    ['no service, and a list', [[assumed(VIA, null)]], [[assumed(ALL, [A])]], false],
+    ['no service, and a name in a domain', [[assumed(VIA, 'false')]], [[], [among(LAST, [A], { absent: true })]], false],
+    ['a domain of services, and a name', [[], [among(VIA, ['true', 'false'])]], [[assumed(LAST, A)]], false],
+    ['no service, and a name that varies', [[assumed(VIA, 'false')]], [[environment(FIRST)]], false],
+    ['a name, and a service that may call', [[assumed(FIRST, A)]], [[environment(VIA)]], false],
+    ['a service that may call, and a name that varies', [[environment(VIA)]], [[environment(LAST)]], false],
+    ['another first service', [[assumed(FIRST, A)]], [[assumed(ALL, [B, A])]], false],
+    ['another last service', [[assumed(LAST, A)]], [[assumed(ALL, [A, B])]], false],
+    ['a list, and no first service', [[assumed(FIRST, null)]], [[assumed(ALL, [A])]], false],
+    ['a first service, and no last one', [[assumed(FIRST, A)]], [[assumed(LAST, null)]], false],
+    ['a list, and a first service that varies', [[assumed(ALL, [A])]], [[environment(FIRST)]], false],
+    ['a list, and a domain of last services', [[assumed(ALL, [A])]], [[], [among(LAST, [A, B])]], false],
+    ['a last service, and a first one that varies', [[assumed(LAST, A)]], [[environment(FIRST)]], false],
+    ['a first service, and a domain of last ones that some requests lack', [[assumed(FIRST, A)]], [[], [among(LAST, [A], { absent: true })]], false],
+    ['a first service, and a domain of lists', [[assumed(FIRST, A)]], [[], [among(ALL, [A])]], false],
+    ['two domains', [[], [among(FIRST, [A])]], [[], [among(LAST, [A])]], false],
+  ])('of a launch name the services that call as one request can: %s', async (_name, one, two, fits) => {
+    for (const [a, b] of [['s2', parts[0]], [parts[0], 's2']] as const) {
+      const c = both(launch, a ?? '', one, b ?? '', two);
+      if (fits) expect((await classify(c)).claim.positions.flatMap((p) => p.reasons.filter((r) => r.code === 'request-mismatch')), JSON.stringify(c.requests)).toEqual([]);
+      else await apart(c, parts[0] ?? '', /another request of the step/u, NOT_ONE);
+    }
+    // What a claim says with it still stands for the verifier.
+    if (!fits) return;
+    const { input, claim } = await classify(both(launch, 's2', one, parts[0] ?? '', two));
+    expect((await verify(claim, input)).status).toBe('VERIFIED');
+  });
+
+  it('of a reading each have their own names of services', async () => {
+    await accepted(both(reads, 'r1', [[assumed(VIA, 'false'), assumed(FIRST, null)]], 'r1.decrypt', [[assumed(VIA, 'true'), assumed(FIRST, 's3.amazonaws.com')]]));
+  });
+
+  it('of a user say the age of a second factor only beside one', async () => {
+    const [MFA, AGE] = ['aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
+    for (const [a, b] of [['s1', 's1.set-source-identity'], ['s1.set-source-identity', 's1']] as const) {
+      const { input, claim } = await classify(both(byUser, a, [[assumed(AGE, '10')]], b, [[assumed(MFA, 'true')]]));
+      expect([claim.positions.flatMap((p) => p.reasons.filter((r) => r.code === 'request-mismatch')), (await verify(claim, input)).status]).toEqual([[], 'VERIFIED']);
+      await apart(both(byUser, a, [[assumed(AGE, '10')]], b, [[assumed(MFA, null)]]), 's1.set-source-identity', /another request of the step/u, NOT_ONE);
+    }
+  });
+
+  it('of a reading are sent to the region of the key of the object', async () => {
+    const [key, region] = ['aws:RequestedRegion', ENCRYPTED.keyArn.split(':')[3] ?? ''];
+    const with_ = (...says: Says): HistoryCase => ({ ...reads, requests: { r1: { declaredContext: [...says[0]] } }, domains: { r1: [...(says[1] ?? [])] } });
+    await accepted(with_([assumed(key, region)]));
+    const detail = 'the request is not the act of the step';
+    for (const other of ['sa-east-1', null]) await refused(with_([assumed(key, other)]), 'r1', 'the region of the request is not that of the step', detail);
+    await refused(with_([varying(key, region)]), 'r1', `${key} is said to vary, and the history determines it`, detail);
+    await refused(with_([], [among(key, [region])]), 'r1', `a domain is declared for ${key}, which the history determines`, detail);
   });
 });

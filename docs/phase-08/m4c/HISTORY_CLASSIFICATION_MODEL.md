@@ -182,6 +182,12 @@ The step is allowed when all its positions are, and denied when one is.
   or domain in both, also a key of the role, such as `aws:ResourceTag/`, which
   `iam:ResourceTag/` names too. Otherwise the part is unknown
   (`request-mismatch`).
+- Keys that need one another, or that say one thing, are compared too when one
+  request declares one of them and another request the other. The rules are
+  those of [one request](REQUEST_CLASSIFICATION_MODEL.md): the names of the
+  services that call only with `aws:ViaAWSService` `true`, the first and the last
+  of them as in the list, and the age of a second factor only with one. The
+  credentials are issued before every request of the step.
 - An Allow needs a statement in a policy of the caller **and** one in the trust
   policy, because AWS says that the call fails when either is missing. When only
   one of them allows it the part is unknown (`permission-in-one-policy`), also
@@ -211,7 +217,10 @@ every resource:
 - The requests are about one call: the same caller, network and session policy,
   and the same value for a key that two of them declare. The keys of one
   resource are the exception: its id, name, owner and tags. The id of an
-  availability zone is not one of them.
+  availability zone is not one of them. What two requests say with different
+  keys has to fit as for a role assumption.
+- `aws:RequestedRegion` is the region of the resources in the requests for them,
+  and leaves the one for `iam:PassRole` unknown when it is declared.
 - `iam:PassedToService` can be declared only as `ec2.amazonaws.com`, and
   `ec2:InstanceProfile` only as the profile of the step. The step has no launch
   template and no tags, so `ec2:LaunchTemplate`, `aws:RequestTag/` and
@@ -252,7 +261,8 @@ history is `UNKNOWN`. A denial of either decides.
 | What the request for the key says | Condition |
 | --- | --- |
 | `network` | `by-amazon-s3`: Amazon S3 makes the call for the caller |
-| session policy, and the keys of the caller and of the time | as in the request for the object |
+| session policy, and the keys of the caller and of the time | as in the request for the object; an issue time in one is not after the time of the other |
+| `aws:RequestedRegion` | in both requests, the region of the key: an object is encrypted with a key of the [region of its bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html) |
 | `aws:SourceIp` | after a request that goes through no VPC endpoint, the same: a value that both declare is one, and it is neither absent nor said to vary. After one through an endpoint, its own |
 | endpoint, `aws:SecureTransport`, `aws:UserAgent`, `aws:Referer`, `aws:CalledVia...` | its own: the call reaches AWS KMS in another way than the first one reached Amazon S3 |
 | `kms:EncryptionContext:aws:s3:arn`, when declared | the ARN of the object, or that of its bucket. A domain can hold both |
@@ -294,11 +304,12 @@ views and the content digest of the adapter.
 
 ## Limits
 
-- What two keys of a launch say of one thing is not compared:
-  `aws:RequestedRegion` for `iam:PassRole` with the region of the instance,
-  because AWS does not say which value it has; `ec2:Subnet` of the network
-  interface with the subnet of the step; and `aws:Ec2InstanceSourceVpc`, in a
-  request of the instance, with the VPC declared for that subnet.
+- AWS does not say which `aws:RequestedRegion` the check of `iam:PassRole` has in
+  a launch, so nothing that depends on it is decided.
+- What two keys of a launch say of one thing is not compared: `ec2:Subnet` of
+  the network interface with the subnet of the step; and
+  `aws:Ec2InstanceSourceVpc`, in a request of the instance, with the VPC
+  declared for that subnet.
 - A history that begins with a user needs complete
   [evidence about the groups](GROUP_POLICIES_MODEL.md) of that user. Without it
   its first position is unknown unless it is denied, and so the history is neither

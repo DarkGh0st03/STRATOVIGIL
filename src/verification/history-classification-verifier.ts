@@ -174,6 +174,8 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     } else if (done.kind === 'read-object') {
       const step = ReadObjectStep.safeParse(h.steps[i]).data;
       if (step?.stepId !== done.stepId) return null;
+      // The key is in the region of the bucket.
+      if (step.encryption.state === 'kms') fixes.set('aws:requestedregion', step.encryption.keyArn.split(':')[3] ?? null);
       places.push({ ...common, kind: 'read-object', action: 's3:GetObject', target: { arn: step.objectArn }, tags: null, apart: new Set(), of: null });
       const { encryption } = step;
       if (encryption.state === 'kms') places.push({ ...common, stepId: `${step.stepId}.decrypt`, kind: 'part', action: 'kms:Decrypt', target: { arn: encryption.keyArn }, tags: null, apart: new Set(), encrypts: step.objectArn, of: { stepId: step.stepId, documented: true, trusted: false } });
@@ -278,7 +280,57 @@ function oneCall(a: PositionRequest, b: PositionRequest, served: boolean, oneRol
   const about = (r: typeof mine, key: string): string | null => saidOf(r.spec?.declaredContext ?? [], r.domains, key);
   const keysOf = (r: typeof mine): Set<string> => new Set([...(r.spec?.declaredContext ?? []), ...r.domains.flatMap((d) => d ?? [])].map((d) => timeless(d.key)).filter((k) => (oneRole ? ['aws', 'sts', 'iam'].includes(k.split(':')[0] ?? '') : ['aws', 'sts', 'ec2'].includes(k.split(':')[0] ?? '') && !ONE_RESOURCE.test(k)) && !(served && HOW_IT_CAME.has(k) && !(k === 'aws:sourceip' && sameAddress))));
   const other = keysOf(its);
-  return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key));
+  return [...keysOf(mine)].every((key) => !other.has(key) || about(mine, key) === about(its, key)) && linkedKeysFit([mine, its].map((r) => ({ context: r.spec?.declaredContext ?? [], domains: r.domains })), served);
+}
+
+/** What requests say of one key: every state that they give it, as its values and none when it is absent, and whether it varies on its own or over a domain. */
+interface SaidOfKey {
+  readonly states: readonly (readonly string[])[];
+  readonly varies: boolean;
+  readonly overDomain: boolean;
+}
+
+/**
+ * Pairs of keys that one request cannot have in any way: whether it can have
+ * the first with some values beside the second with others. The names of the
+ * services that call are there only when a service calls, and the age of a
+ * second factor only when there is one; the first and the last service are
+ * those of the list.
+ */
+const LINKED: readonly (readonly [string, string, (a: readonly string[], b: readonly string[]) => boolean])[] = [
+  ...(['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'] as const).map((key) => [key, 'aws:viaawsservice', onlyWhenTrue] as const),
+  ['aws:multifactorauthage', 'aws:multifactorauthpresent', onlyWhenTrue],
+  ['aws:calledviafirst', 'aws:calledvia', (one, list) => one.length === Math.min(list.length, 1) && one[0] === list[0]],
+  ['aws:calledvialast', 'aws:calledvia', (one, list) => one.length === Math.min(list.length, 1) && one[0] === list[list.length - 1]],
+  ['aws:calledviafirst', 'aws:calledvialast', (first, last) => first.length === last.length],
+];
+function onlyWhenTrue(values: readonly string[], flag: readonly string[]): boolean {
+  return values.length === 0 || (flag.length === 1 && flag[0]?.toLowerCase() === 'true');
+}
+
+/** Whether what requests of one call say of linked keys can be true of it together. A service makes one of two `served` requests, and has names of its own. */
+function linkedKeysFit(requests: readonly { readonly context: RequestSpec['declaredContext']; readonly domains: Domains }[], served: boolean): boolean {
+  const said = (key: string): SaidOfKey | null => {
+    const certain = requests.flatMap((r) => r.context.filter((d) => foldKey(d.key) === key));
+    const listed = requests.flatMap((r) => r.domains.flatMap((d) => (d !== undefined && foldKey(d.key) === key ? [d] : [])));
+    if (certain.length + listed.length === 0) return null;
+    const varies = certain.some((d) => d.justification.kind === 'environment');
+    const states = [...certain.map((d) => (d.value.state === 'present' ? [d.value.value].flat() : [])), ...listed.flatMap((d) => [...(d.absent || d.empty ? [[]] : []), ...d.values.map((v) => [v])])];
+    return { states, varies, overDomain: listed.length > 0 };
+  };
+  return LINKED.every(([a, b, fit]) => {
+    if (served && HOW_IT_CAME.has(a)) return true;
+    const [one, two] = [said(a), said(b)];
+    if (one === null || two === null) return true;
+    const [openOne, openTwo] = [one.varies || one.overDomain, two.varies || two.overDomain];
+    if (openOne && openTwo) return false;
+    // A key that varies takes every state, and only a flag that is true, or a name that is missing, leaves it free.
+    if (one.varies) return fit === onlyWhenTrue && two.states.every((flag) => fit(['any'], flag));
+    if (two.varies) return fit === onlyWhenTrue && one.states.every((values) => values.length === 0);
+    // One value of a domain of the list stands for lists whose ends are not known.
+    if (b === 'aws:calledvia' && two.overDomain) return false;
+    return one.states.every((x) => two.states.every((y) => fit(x, y)));
+  });
 }
 
 /** Whether each Allow of the claim names a statement of a policy of the caller and one of the trust policy. */
@@ -497,7 +549,9 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     // The credentials of the place are issued after every step up to the one that gives them, and before each use.
     const next = walked.places.findLastIndex((p) => stepOf(p) === place.caller.session) + 1;
     const [until, uses] = [during(0, next), during(place.renewed ? i : next, i + 1)];
-    if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...now.issues) > Math.min(...uses.calls)) {
+    // One request of the step can say when they were issued, and another when it is made.
+    const { issues } = during(walked.places.findIndex((p) => stepOf(p) === stepOf(place)), i + 1);
+    if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...issues) > Math.min(...uses.calls)) {
       at('FAILED', 'UNKNOWN', 'the credentials of the request cannot be issued at that time');
       continue;
     }
