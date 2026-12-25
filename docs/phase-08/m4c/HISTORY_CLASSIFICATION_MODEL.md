@@ -70,7 +70,8 @@ Requests of different steps are compared in what cannot differ between them:
 
 - `aws:TokenIssueTime` and `aws:MultiFactorAuthPresent` in the same session:
   its credentials were issued once. Where two requests declare one of them, the
-  value or the domain is the same.
+  value or the domain is the same. For the credentials of an instance this holds
+  for `aws:MultiFactorAuthPresent` alone, because it gets new ones.
 - The times, in the order described below. Two steps with the same domain of
   several times are refused.
 
@@ -143,6 +144,23 @@ a domain for them.
   first step is at noon and the second says nothing, the third is at most 13
   hours after noon.
   Without any earlier time nothing is compared.
+- The credentials of an instance are
+  [renewed while it runs](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html).
+  Two steps can have those of two issues, and what one step declares gives no
+  limit to the next. The requests of one step have those of one issue, and are
+  made at most 12 hours after it. That number is a choice of the project: AWS
+  documents none for them. A role that the applications of an instance ask for
+  is not under the
+  [limit of one hour](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_manage-assume.html),
+  and its credentials are used for 12 hours at most.
+- The session that a history begins in has credentials that were issued before
+  the first step, once, and are used for 12 hours at most.
+- A session that made a request had its credentials then. Its later requests are
+  within 12 hours, or one, of the first one that says a time, also when nothing
+  says when the credentials were issued.
+- Two requests of one step that say one instant, one with `aws:CurrentTime` and
+  the other with `aws:EpochTime`, are not compared as instants: what they say is
+  not the same text, and the position is unknown.
 - A text that is no ISO 8601 date with its zone, no day alone and no whole number
   of seconds is not read as a time.
 
@@ -247,7 +265,10 @@ has one request, `s3:GetObject` on that object, made by the caller that the
 steps before it leave. It is decided as
 [every request of this kind](../m4d/OBJECT_ACCESS_MODEL.md): it declares who
 owns the object, and the policy of the bucket is the one of the evidence, which
-no step can change.
+no step can change. Where a key of AWS KMS encrypts the object, the request is
+made over TLS, as Amazon S3
+[asks for such an object](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html):
+`aws:SecureTransport` is `true`, and is neither said to vary nor given a domain.
 
 The caller asks Amazon S3 itself: when a key of AWS KMS is used too, a first
 request that says that a service makes it (`aws:ViaAWSService`,

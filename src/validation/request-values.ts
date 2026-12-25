@@ -5,8 +5,9 @@
  * request says of a key goes through here: a declared value, each value of a
  * domain, and a key that is said to vary. What cannot be true leaves the
  * request unknown. Sources: IAM-KEYS (availability and values of the global
- * keys), the STS API reference (`AssumeRole`, `GetSessionToken`) and the
- * endpoints of AWS STS. The verifier has its own copy of these rules.
+ * keys), the STS API reference (`AssumeRole`, `GetSessionToken`), the
+ * endpoints of AWS STS, IAM and AWS KMS, and the service references for the
+ * types of the keys. The verifier has its own copy of these rules.
  */
 import type { RequestSpec } from '../domain/index.js';
 import { MULTIVALUED_KEYS, isCidr, parseIpv6, parseIsoDate } from './atoms.js';
@@ -95,7 +96,7 @@ function isPublic(text: string): boolean {
 
 const written = (fits: (value: string) => boolean, rule: string, count?: number): Bounds => ({ absent: true, fits, values: 'form', ...(count === undefined ? {} : { count }), rule });
 /** Services whose keys hold one value unless they are listed as holding several. The keys of a web identity, some of which hold several, are not judged. */
-const SERVICES: ReadonlySet<string> = new Set(['aws', 'sts', 'iam', 'ec2', 'lambda', 'ssm', 'codebuild', 'glue', 'identitystore', 'saml']);
+const SERVICES: ReadonlySet<string> = new Set(['aws', 'sts', 'iam', 'ec2', 'lambda', 'ssm', 'codebuild', 'glue', 'identitystore', 'saml', 'kms', 's3']);
 /** Whether AWS documents the key with one value: a list of values, also of one, is then in no request. */
 export const holdsOne = (key: string): boolean => SERVICES.has(key.split(':')[0] ?? '') && !MULTIVALUED_KEYS.has(key);
 
@@ -174,6 +175,13 @@ function besideOrigins(key: string, spec: RequestSpec): Bounds | null {
   return pair.length === 0 ? { ...NOT_THERE, rule } : { absent: false, fits: () => true, values: 'any', rule };
 }
 
+/**
+ * Whether the service that is asked has no endpoint without TLS: AWS STS, IAM
+ * and AWS KMS. Amazon S3 and Amazon EC2 have one. A service checks
+ * `iam:PassRole` for a request that is made to it, and not to IAM.
+ */
+const onlyOverTls = (action: string): boolean => /^(?:sts|iam|kms):/u.test(action) && action !== 'iam:passrole';
+
 /** Every documented rule about the key in this request. A value has to agree with all of them. */
 export function documentedBounds(key: string, spec: RequestSpec, user: boolean): readonly Bounds[] {
   const action = spec.action.toLowerCase();
@@ -181,8 +189,7 @@ export function documentedBounds(key: string, spec: RequestSpec, user: boolean):
   return [
     user && onlyInASession(key) ? { ...NOT_THERE, rule: `${key} is only in a request with the credentials of a role` } : null,
     always ? ({ absent: false, fits: () => true, values: 'any', rule: `${key} is in every request` } as const) : null,
-    // By action: another service can take requests without TLS.
-    key === 'aws:securetransport' && action.startsWith('sts:') ? { absent: false, fits: (v: string) => v === 'true', rule: 'AWS STS takes requests only over TLS' } : null,
+    key === 'aws:securetransport' && onlyOverTls(action) ? { absent: false, fits: (v: string) => v === 'true', rule: `${action} is asked only over TLS` } : null,
     formOf(key),
     lifeOf(key, spec, user),
     user ? longTerm(key, spec) : null,

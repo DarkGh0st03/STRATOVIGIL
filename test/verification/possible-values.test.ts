@@ -13,6 +13,9 @@ import { classifySuppliedRequest } from '../../src/application/request-classific
 import { exposeClassification } from '../../src/application/request-exposure.js';
 import type { SuppliedRequestInput } from '../../src/application/request-exposure.js';
 import type { DeclaredKeyDomain, RequestSpec } from '../../src/domain/index.js';
+import { MULTIVALUED_KEYS } from '../../src/validation/index.js';
+import { documentedBounds, holdsOne } from '../../src/validation/request-values.js';
+import { canHave, isSingle, takesTooMuch } from '../../src/verification/possible-values.js';
 import { suppliedByUser } from './group-request-world.js';
 import { allow, asSession, assumed, deny, doc, environment, supplied } from './request-world.js';
 
@@ -231,6 +234,26 @@ describe('a request', () => {
     expect(await outcome('role', some('aws:CalledVia', 'x'), { said: [environment('aws:CalledVia')] })).toEqual(['VERIFIED', 'CONDITIONAL', 'aws:calledvia']);
   });
 
+  it('has no list of such a key for the verifier either when the engine takes it for one', async () => {
+    const region = 'aws:requestedregion';
+    const lists = MULTIVALUED_KEYS as Set<string>;
+    const mistaken = async (key: string, s: Said) => {
+      lists.add(region);
+      try {
+        return await classified('role', doc(allow({ 'ForAnyValue:StringEquals': { [key]: 'eu-west-1' } })), s);
+      } finally {
+        lists.delete(region);
+      }
+    };
+    const { input, classification } = await mistaken('aws:RequestedRegion', { said: [environment('aws:RequestedRegion')] });
+    expect(classification.engineStatus).toBe('depends-on-context');
+    const e = await exposeClassification(classification, input);
+    expect(e.ok ? [e.value.verification.verificationStatus, e.value.outcome] : []).toEqual(['FAILED', 'UNKNOWN']);
+    // The same claim about a key that holds a list stands.
+    const right = await classified('role', doc(allow({ 'ForAnyValue:StringEquals': { 'aws:CalledVia': 'eu-west-1' } })), { said: [environment('aws:CalledVia')] });
+    expect([right.classification.engineStatus, right.verification.verificationStatus, right.outcome]).toEqual(['depends-on-context', 'VERIFIED', 'CONDITIONAL']);
+  });
+
   it('has a time that is read as one', async () => {
     for (const who of ALL) for (const [key, good] of [[NOW, NOON], [EPOCH, inSeconds(NOON)], [ISSUED, NOON]] as const) {
       for (const value of ['soon', 'true', '2026-13-01T00:00:00Z']) {
@@ -250,6 +273,23 @@ describe('a request', () => {
     // The key does not decide: one of its two states does not occur.
     expect(await outcome('role', needed, { said: [environment(TLS)] })).toEqual(['VERIFIED', 'UNKNOWN', null]);
     expect(await outcome('role', doc(allow(), deny({ Bool: { [TLS]: 'false' } })), { said: [environment(TLS)] })).toEqual(['VERIFIED', 'UNKNOWN', null]);
+  });
+
+  it('reaches IAM and AWS KMS only over TLS too, and not every other service', () => {
+    const asked = (action: string): RequestSpec => ({ ...(request('role', doc(allow()), {}).spec as RequestSpec), action });
+    const allowsFalse = (action: string): boolean[] => [
+      documentedBounds('aws:securetransport', asked(action), false).every((b) => b.fits('false')),
+      canHave('aws:securetransport', ['false'], false, asked(action)),
+      !takesTooMuch('aws:securetransport', [], false, asked(action)),
+    ];
+    for (const action of ['sts:AssumeRole', 'iam:PutRolePolicy', 'IAM:AttachRolePolicy', 'kms:Decrypt']) expect([action, ...allowsFalse(action)]).toEqual([action, false, false, false]);
+    // Amazon EC2 asks for the passing of a role in a request that it gets itself.
+    for (const action of ['s3:GetObject', 'ec2:RunInstances', 'iam:PassRole', 'IAM:passrole', 'kmsx:Decrypt']) expect([action, ...allowsFalse(action)]).toEqual([action, true, true, true]);
+  });
+
+  it('has a list only for the keys of AWS KMS and Amazon S3 that hold one', () => {
+    for (const key of ['kms:viaservice', 'kms:keyorigin', 's3:prefix', 's3:x-amz-acl']) expect([key, holdsOne(key), isSingle(key)]).toEqual([key, true, true]);
+    for (const key of ['kms:resourcealiases', 'kms:encryptioncontextkeys', 's3:requestobjecttagkeys', 'accounts.google.com:amr', 'dynamodb:attributes']) expect([key, holdsOne(key), isSingle(key)]).toEqual([key, false, false]);
   });
 
   const long = 'a'.repeat(65);

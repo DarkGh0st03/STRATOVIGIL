@@ -115,10 +115,26 @@ describe('the permission on the key', () => {
   });
 
   it('comes to AWS KMS in its own way: the two requests can differ in it', async () => {
-    const [mine, its] = [assumed('aws:SecureTransport', 'false'), assumed('aws:SecureTransport', 'true')];
+    const [mine, its] = [assumed('aws:UserAgent', 'aws-cli/2.0'), assumed('aws:UserAgent', 'another')];
     expect(await outcome(asks({ declaredContext: [mine] }, { declaredContext: [its] }))).toEqual(VALIDATED);
     const endpoint = { state: 'via-vpc-endpoint', assumptionId: 'our-endpoint', endpointId: 'vpce-0a1b', policy: JSON.stringify(doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' })) } as const;
     expect(await outcome(asks({}, { network: endpoint }))).toEqual(VALIDATED);
+  });
+
+  it('is asked for only when the object is read over TLS', async () => {
+    const TLS = 'aws:SecureTransport';
+    const read = (...declaredContext: ReturnType<typeof assumed>[]): HistoryCase => asks({}, { declaredContext });
+    const range = (...values: string[]): HistoryCase => ({ ...base, domains: { r1: [{ key: TLS, valued: 'single', values, absent: false, empty: false, assumptionId: 'one-of-these' }] } });
+    expect(await outcome(read(assumed(TLS, 'true')))).toEqual(VALIDATED);
+    for (const c of [read(assumed(TLS, 'false')), read(environment(TLS)), range('true'), range('true', 'false')]) {
+      const { claim, input } = await classify(c);
+      expect(reasons(claim)).toEqual([expect.stringMatching(/^r1 request-mismatch: /u)]);
+      expect((await verify(claim, input)).outcome).toBe('UNKNOWN');
+      const f = await borrowed(base, c);
+      expect([f.status, f.positions.find((p) => p.stepId === 'r1')?.detail]).toEqual(['FAILED', 'the request is not the act of the step']);
+    }
+    // An object that no key of AWS KMS encrypts can be read without it.
+    expect(await outcome({ begins: held, last: null, reads: {}, inline: { ask: doc(GET) }, requests: { r1: { declaredContext: [assumed(TLS, 'false')] } } })).toEqual(VALIDATED);
   });
 
   it('keeps the source address of a request to a public endpoint', async () => {

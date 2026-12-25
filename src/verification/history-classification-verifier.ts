@@ -174,8 +174,8 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     } else if (done.kind === 'read-object') {
       const step = ReadObjectStep.safeParse(h.steps[i]).data;
       if (step?.stepId !== done.stepId) return null;
-      // The key is in the region of the bucket.
-      if (step.encryption.state === 'kms') fixes.set('aws:requestedregion', step.encryption.keyArn.split(':')[3] ?? null);
+      // The key is in the region of the bucket, and Amazon S3 answers for such an object only over TLS.
+      if (step.encryption.state === 'kms') fixes.set('aws:requestedregion', step.encryption.keyArn.split(':')[3] ?? null).set('aws:securetransport', 'true');
       places.push({ ...common, kind: 'read-object', action: 's3:GetObject', target: { arn: step.objectArn }, tags: null, apart: new Set(), of: null });
       const { encryption } = step;
       if (encryption.state === 'kms') places.push({ ...common, stepId: `${step.stepId}.decrypt`, kind: 'part', action: 'kms:Decrypt', target: { arn: encryption.keyArn }, tags: null, apart: new Set(), encrypts: step.objectArn, of: { stepId: step.stepId, documented: true, trusted: false } });
@@ -249,12 +249,12 @@ function saidOf(context: RequestSpec['declaredContext'], domains: Domains, key: 
   }))].sort().join(' ');
 }
 
-/** Whether two requests can be of one session: with the same issue time and second factor. */
-function inOneSession(mine: PositionRequest, its: PositionRequest): boolean {
+/** Whether two requests can be of one session: with the same second factor and, unless its credentials are renewed as those of an instance are, the same issue time. */
+function inOneSession(mine: PositionRequest, its: PositionRequest, renewed: boolean): boolean {
   const [now, then] = [mine, its].map((r) => ({ spec: RequestSpec.safeParse(r.spec).data, domains: r.domains.map((d) => DeclaredKeyDomain.safeParse(d).data) }));
   if (now?.spec === undefined || then?.spec === undefined) return true;
   const [a, b] = [now.spec.declaredContext, then.spec.declaredContext];
-  return ['aws:tokenissuetime', 'aws:multifactorauthpresent'].every((key) => {
+  return ['aws:multifactorauthpresent', ...(renewed ? [] : ['aws:tokenissuetime'])].every((key) => {
     const [x, y] = [saidOf(a, now.domains, key), saidOf(b, then.domains, key)];
     return x === '' || y === '' || x === y;
   });
@@ -368,6 +368,8 @@ type Between = readonly [least: number, most: number];
 
 /** The step of a place. All its places are one call. */
 const stepOf = (p: Place): string => p.of?.stepId ?? p.stepId;
+/** The first place of the same step. */
+const startOf = (places: readonly Place[], of: Place): number => places.findIndex((p) => stepOf(p) === stepOf(of));
 /** The place after the last one of the same step. */
 const pastStep = (places: readonly Place[], at: number): number => places.findLastIndex((p) => stepOf(p) === places[at]?.stepId) + 1;
 
@@ -389,12 +391,18 @@ function whenGiven(places: readonly Place[], giver: number, during: (from: numbe
 /** The last instant at which the credentials that act at a place can be used, by what the places before `until` say of their issue. */
 function endOf(places: readonly Place[], at: number, until: number, during: (from: number, to: number) => Instants): number {
   const own = places[at];
-  if (own === undefined || own.caller.session === null || own.renewed) return Infinity;
+  if (own === undefined || own.caller.session === null) return Infinity;
+  // An instance has other credentials at another step. How long they last is a choice here: AWS says no number.
+  if (own.renewed) return Math.min(...during(startOf(places, own), until).issues) + HOURS.ofRole * 3_600_000;
   const giver = places.findIndex((p) => p.stepId === own.caller.session);
+  // The session had its credentials when it made the calls of the steps before the last one here.
+  const last = places[until - 1];
+  const known = (from: number): number => Math.min(...during(from, until).issues, ...during(from, last === undefined ? from : startOf(places, last)).calls.map(wholeSeconds));
   // The history begins in this session, which AWS STS gave to a role.
-  if (giver < 0) return Math.min(...during(0, until).issues) + HOURS.ofRole * 3_600_000;
-  const hours = places[giver]?.caller.session === null ? HOURS.ofRole : HOURS.ofRoleAskedByRole;
-  return Math.min(whenGiven(places, giver, during)[1], ...during(pastStep(places, giver), until).issues) + hours * 3_600_000;
+  if (giver < 0) return known(0) + HOURS.ofRole * 3_600_000;
+  // AWS leaves the applications of an instance out of the hour of a role that asks for a role.
+  const hours = places[giver]?.caller.session === null || places[giver]?.renewed === true ? HOURS.ofRole : HOURS.ofRoleAskedByRole;
+  return Math.min(whenGiven(places, giver, during)[1], known(pastStep(places, giver))) + hours * 3_600_000;
 }
 
 /** Whether a request with a key is the one of Amazon S3 for this object: the encryption context is its ARN or that of its bucket. */
@@ -537,7 +545,8 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     }
     const during = (from: number, to: number): Instants => instantsOf(requests.data.filter((r) => walked.places.slice(from, to).some((p) => p.stepId === r.stepId)));
     // The requests of one step are at one time, and are compared as one call.
-    const [now, before] = [during(i, i + 1), during(0, walked.places.findIndex((p) => stepOf(p) === stepOf(place)))];
+    const start = startOf(walked.places, place);
+    const [now, before] = [during(i, i + 1), during(0, start)];
     if (!now.read) {
       at('FAILED', 'UNKNOWN', 'the request declares a time that is not read');
       continue;
@@ -548,21 +557,25 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     }
     // The credentials of the place are issued after every step up to the one that gives them, and before each use.
     const next = walked.places.findLastIndex((p) => stepOf(p) === place.caller.session) + 1;
-    const [until, uses] = [during(0, next), during(place.renewed ? i : next, i + 1)];
+    const since = place.renewed ? start : next;
+    const [until, uses] = [during(0, next), during(since, i + 1)];
     // One request of the step can say when they were issued, and another when it is made.
-    const { issues } = during(walked.places.findIndex((p) => stepOf(p) === stepOf(place)), i + 1);
+    const { issues } = during(start, i + 1);
     if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...issues) > Math.min(...uses.calls)) {
       at('FAILED', 'UNKNOWN', 'the credentials of the request cannot be issued at that time');
       continue;
     }
-    if (place.caller.session !== null && !place.renewed) {
-      const [least, most] = next === 0 ? [-Infinity, Infinity] : whenGiven(walked.places, walked.places.findIndex((p) => p.stepId === place.caller.session), during);
-      const others = during(next, i).issues;
+    if (place.caller.session !== null) {
+      const [least, most] = place.renewed || next === 0 ? [-Infinity, Infinity] : whenGiven(walked.places, walked.places.findIndex((p) => p.stepId === place.caller.session), during);
+      const others = during(since, i).issues;
       if (now.issues.some((t) => t < least || t > most || others.some((x) => x !== t))) {
         at('FAILED', 'UNKNOWN', 'the credentials are not issued when the step gives them');
         continue;
       }
-      if (Math.max(...uses.calls.map(wholeSeconds)) > endOf(walked.places, i, i + 1, during)) {
+      // With an issue time it answers for the calls before it too, and for what the steps since then say.
+      const earlier = during(next, start);
+      const answersFor = now.issues.length === 0 ? now.calls : [...uses.calls, ...earlier.calls, ...earlier.issues];
+      if (Math.max(...answersFor.map(wholeSeconds)) > endOf(walked.places, i, i + 1, during)) {
         at('FAILED', 'UNKNOWN', 'the credentials of the request may have ended');
         continue;
       }
@@ -586,7 +599,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     }
     const [asked] = own;
     const ofSession = place.caller.session === null ? [] : walked.places.slice(0, i).filter((p) => p.caller.session === place.caller.session).flatMap((p) => requests.data.filter((r) => r.stepId === p.stepId));
-    if (asked !== undefined && !ofSession.every((r) => inOneSession(asked, r))) {
+    if (asked !== undefined && !ofSession.every((r) => inOneSession(asked, r, place.renewed))) {
       at('FAILED', 'UNKNOWN', 'two requests of one session do not describe its credentials in the same way');
       continue;
     }

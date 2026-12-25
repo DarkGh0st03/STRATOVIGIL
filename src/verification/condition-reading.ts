@@ -83,7 +83,10 @@ const segment = (s: string): string => s.split('~').join('~0').split('/').join('
 const LISTS: Readonly<Record<string, readonly string[]>> = {
   aws: ['TagKeys', 'CalledVia', 'PrincipalOrgPaths', 'PrincipalServiceNamesList', 'ResourceOrgPaths', 'SourceOrgPaths', 'VpceOrgPaths'],
   sts: ['TransitiveTagKeys', 'RequestContextProviders', 'IdentityTokenAudience', 'IdentityTokenScope'],
-  kms: ['EncryptionContextKeys', 'GrantOperations'],
+  kms: ['EncryptionContextKeys', 'GrantOperations', 'ResourceAliases'],
+  iam: ['AccountPropertyNamespaces', 'RequestIdentityProviderIssuers', 'ResourceIdentityProviderIssuers'],
+  ec2: ['FisTargetArns', 'IKEVersions', 'ImageWatermarkKeys', ...['1', '2'].flatMap((n) => ['DHGroup', 'EncryptionAlgorithms', 'IntegrityAlgorithms'].map((x) => `Phase${n}${x}`)), 'VpcePrivateDnsSpecifiedDomains'],
+  s3: ['InventoryAccessibleOptionalFields', 'RequestObjectTagKeys'],
   saml: [
     'cn',
     ...['homepageuri', 'identityauthnpolicyuri', 'legalname', 'superioruri', 'whitepagesuri'].map((x) => `eduorg${x}`),

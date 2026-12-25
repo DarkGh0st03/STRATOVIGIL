@@ -291,7 +291,9 @@ describe('a key that holds a list, tested as if it held one value', () => {
   it('the two lists of such keys, written apart, are the documented one', () => {
     const documented = [
       'aws:CalledVia', 'aws:PrincipalOrgPaths', 'aws:PrincipalServiceNamesList', 'aws:ResourceOrgPaths', 'aws:SourceOrgPaths', 'aws:TagKeys', 'aws:VpceOrgPaths',
-      'kms:EncryptionContextKeys', 'kms:GrantOperations', 'sts:IdentityTokenAudience', 'sts:IdentityTokenScope', 'sts:RequestContextProviders', 'sts:TransitiveTagKeys',
+      'kms:EncryptionContextKeys', 'kms:GrantOperations', 'kms:ResourceAliases', 'sts:IdentityTokenAudience', 'sts:IdentityTokenScope', 'sts:RequestContextProviders', 'sts:TransitiveTagKeys',
+      'iam:AccountPropertyNamespaces', 'iam:RequestIdentityProviderIssuers', 'iam:ResourceIdentityProviderIssuers', 's3:InventoryAccessibleOptionalFields', 's3:RequestObjectTagKeys',
+      'ec2:FisTargetArns', 'ec2:IKEVersions', 'ec2:ImageWatermarkKeys', 'ec2:VpcePrivateDnsSpecifiedDomains', 'ec2:Phase1DHGroup', 'ec2:Phase1EncryptionAlgorithms', 'ec2:Phase1IntegrityAlgorithms', 'ec2:Phase2DHGroup', 'ec2:Phase2EncryptionAlgorithms', 'ec2:Phase2IntegrityAlgorithms',
       'saml:cn', 'saml:eduorghomepageuri', 'saml:eduorgidentityauthnpolicyuri', 'saml:eduorglegalname', 'saml:eduorgsuperioruri', 'saml:eduorgwhitepagesuri',
       'saml:edupersonaffiliation', 'saml:edupersonassurance', 'saml:edupersonentitlement', 'saml:edupersonnickname', 'saml:edupersonorgunitdn', 'saml:edupersonscopedaffiliation', 'saml:edupersontargetedid',
     ];

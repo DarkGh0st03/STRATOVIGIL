@@ -155,6 +155,8 @@ describe('the requests of a history', () => {
     await refused({ s3: [assumed(ISSUED, first)], s4: [assumed(DATE, at(13 * HOUR + 1))] }, 's4', late, LATE);
     // The issue itself is in the time of the credentials that asked for it.
     await refused({ s2: [assumed(DATE, first)], s4: [assumed(ISSUED, at(12 * HOUR + 1))] }, 's4', 'aws:tokenissuetime is not the time of the step that gives the credentials', 'the credentials are not issued when the step gives them');
+    // Several times of the step that gives them ask nothing of a request that says no time.
+    await accepted({}, { s3: [domain(first, at(2 * HOUR))] });
     // Nothing is known of when the first ones were given.
     await accepted({ s3: [assumed(DATE, first)] });
   });

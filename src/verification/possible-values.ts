@@ -79,9 +79,10 @@ function wellFormed(key: string, text: string): boolean {
 
 const OF_ONE_TIME = /^aws:(?:currenttime|epochtime|tokenissuetime)$/u;
 /** Whether the key has a single value, so that no request gives it a list. A web identity has keys of both kinds and AWS lists them elsewhere: they are left out. */
-export const isSingle = (key: string): boolean => /^(?:aws|sts|iam|ec2|lambda|ssm|codebuild|glue|identitystore|saml):/u.test(key) && !holdsList(key);
+export const isSingle = (key: string): boolean => /^(?:aws|sts|iam|ec2|lambda|ssm|codebuild|glue|identitystore|saml|kms|s3):/u.test(key) && !holdsList(key);
 
-const isSts = (spec: RequestSpec): boolean => foldKey(spec.action).startsWith('sts:');
+/** AWS STS, IAM and AWS KMS answer only over TLS. Who checks the passing of a role is the service that gets it. */
+const isAlwaysTls = (spec: RequestSpec): boolean => ['sts', 'iam', 'kms'].includes(spec.action.split(':')[0]?.toLowerCase() ?? '') && foldKey(spec.action) !== 'iam:passrole';
 const isAlways = (key: string, spec: RequestSpec): boolean => IN_EVERY_REQUEST.test(key) || (key === 'sts:rolesessionname' && foldKey(spec.action) === 'sts:assumerole');
 
 /** Whether credentials issued then can make a request now. */
@@ -112,8 +113,7 @@ function fitsTheOthers(key: string, values: readonly string[], user: boolean, sp
 export function canHave(key: string, values: readonly string[], user: boolean, spec: RequestSpec): boolean {
   if (values.length === 0 && isAlways(key, spec)) return false;
   if (values.length > 0 && user && (giverOf(key) !== undefined || NEVER_OF_A_USER.test(key))) return false;
-  // AWS STS has no endpoint without TLS; other services do.
-  if (key === 'aws:securetransport' && isSts(spec) && values.some((v) => v !== 'true')) return false;
+  if (key === 'aws:securetransport' && isAlwaysTls(spec) && values.some((v) => v !== 'true')) return false;
   if (OF_ONE_TIME.test(key) && values.some((v) => Number.isNaN(secondIn(v)))) return false;
   return values.every((v) => wellFormed(key, v)) && fitsTheOthers(key, values, user, spec);
 }
@@ -128,7 +128,7 @@ const textsOf = (t: ConditionTest): string[] => t.patterns.flatMap((p) => (p.som
  */
 export function takesTooMuch(key: string, tests: readonly ConditionTest[], user: boolean, spec: RequestSpec): boolean {
   if (user && (giverOf(key) !== undefined || NEVER_OF_A_USER.test(key))) return true;
-  if (key === 'aws:securetransport' && isSts(spec)) return true;
+  if (key === 'aws:securetransport' && isAlwaysTls(spec)) return true;
   const some = (...keys: string[]): boolean => keys.some((k) => saidFor(k, spec) !== undefined && saidFor(k, spec)?.length !== 0);
   if (key === 'aws:tokenissuetime' && some('aws:currenttime', 'aws:epochtime')) return true;
   if ((key === 'aws:currenttime' || key === 'aws:epochtime') && some('aws:tokenissuetime')) return true;

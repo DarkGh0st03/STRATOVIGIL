@@ -116,8 +116,11 @@ describe('what stays open', () => {
     expect((await outcome({ action, inline })).outcome).toBe('UNKNOWN');
     expect((await outcome({ action, inline, more: { spec: { declaredContext: [assumed(key, LIMIT)] } } })).outcome).toBe('VALIDATED');
     expect((await outcome({ action, inline, more: { spec: { declaredContext: [assumed(key, `${LIMIT}-not`)] } } })).outcome).toBe('REJECTED');
+    const agent = { some: doc(on('Allow', PUT, ROLE, { StringLike: { 'aws:UserAgent': 'aws-cli/*' } })) };
+    expect(await outcome({ inline: agent, more: { spec: { declaredContext: [environment('aws:UserAgent')] } } })).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:useragent' });
+    // IAM is asked only over TLS, so the key does not decide.
     const tls = { some: doc(on('Allow', PUT, ROLE, { Bool: { 'aws:SecureTransport': 'true' } })) };
-    expect(await outcome({ inline: tls, more: { spec: { declaredContext: [environment('aws:SecureTransport')] } } })).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:securetransport' });
+    expect((await outcome({ inline: tls, more: { spec: { declaredContext: [environment('aws:SecureTransport')] } } })).outcome).toBe('UNKNOWN');
   });
 
   it('the region of a request to IAM, which is one', async () => {

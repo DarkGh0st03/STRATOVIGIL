@@ -200,8 +200,9 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(regionOf(step) === null ? [] : ['aws:requestedregion'])];
+  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(regionOf(step) === null ? [] : ['aws:requestedregion', 'aws:securetransport'])];
   const region = regionOf(step);
+  if (region !== null && ![undefined, 'true'].includes(declared(spec, 'aws:securetransport') as string | undefined)) return 'Amazon S3 returns an object that a key encrypts only over TLS';
   if (region !== null && declared(spec, 'aws:requestedregion') !== undefined && declared(spec, 'aws:requestedregion') !== region) return 'the region of the request is not that of the step';
   // Malformed domains are refused where the request is classified.
   const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind !== 'operation' && normalizeKey(d.key).startsWith('aws:requesttag/'));
@@ -260,11 +261,11 @@ function unlikeChange(spec: RequestSpec, domains: PositionRequest['domains'], pa
 class SaidBefore {
   private readonly ofSession = new Map<string, string>();
 
-  /** Why a request cannot be of the session of those before it, or null. */
-  apart(caller: HistoryPrincipalRecord, spec: RequestSpec, domains: PositionRequest['domains']): string | null {
+  /** Why a request cannot be of the session of those before it, or null. `renewed`: the credentials are those of an instance, which gets new ones while it runs. */
+  apart(caller: HistoryPrincipalRecord, renewed: boolean, spec: RequestSpec, domains: PositionRequest['domains']): string | null {
     const shared = sharedDeclarations(spec, domains);
-    // The credentials of one session were issued once, and what is said of a second factor is the same.
-    for (const key of caller.session === null ? [] : ['aws:tokenissuetime', 'aws:multifactorauthpresent']) {
+    // The credentials of another session were issued once, and what is said of a second factor is the same.
+    for (const key of caller.session === null ? [] : [...(renewed ? [] : ['aws:tokenissuetime']), 'aws:multifactorauthpresent']) {
       const [name, now] = [`${caller.session ?? ''} ${key}`, shared.get(key)];
       if (now === undefined) continue;
       if ((this.ofSession.get(name) ?? now) !== now) return `${key} is not declared as in another request of the session`;
@@ -391,7 +392,7 @@ class TimeSoFar {
   /** When they can have been issued, in whole seconds, and how long they last. Long-term ones never end. */
   private issued: readonly [number, number] = [-Infinity, Infinity];
   private life = Infinity;
-  /** An instance is given new credentials while it runs: its requests need not have those of one issue. */
+  /** An instance is given new credentials while it runs: another step can have those of another issue. */
   private renewed = false;
 
   constructor(begins: 'user' | 'session' | 'instance') {
@@ -411,34 +412,41 @@ class TimeSoFar {
     // The requests of one step have one time, which is compared with that of the step before.
     this.ofStep.push(...times, ...issues);
     const [from, to] = this.issued;
-    // All the requests of a session that a call opened have the credentials of one issue.
-    if (issues.length > 0 && !this.renewed) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
+    // All the requests of a session, or of one step of an instance, have the credentials of one issue.
+    if (issues.length > 0) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
     if (early !== undefined) return `${early.key} is before the time of an earlier request`;
     if (issues.some((at) => at < second(this.given))) return 'aws:tokenissuetime is before the step that gives the credentials';
     // Also when another request of the step says one of the two.
-    if (this.renewed ? issues.some((at) => at > Math.min(...times)) : this.issued[0] > this.used[0]) return 'aws:tokenissuetime is after a request that the credentials make';
+    if (this.issued[0] > this.used[0]) return 'aws:tokenissuetime is after a request that the credentials make';
     if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
-    return second(this.used[1]) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
+    // An issue that is said here is held to every use so far, and to what the steps since the credentials were given say. A request that says nothing adds nothing.
+    const last = Math.max(...times, ...(issues.length > 0 ? [this.used[1], this.latest > this.given ? this.latest : -Infinity] : []));
+    return second(last) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }
 
   /** The requests that come now are those of the next step. */
   next(): void {
     this.latest = Math.max(this.latest, ...this.ofStep);
     this.ofStep = [];
+    if (this.renewed) [this.issued, this.used] = [[second(this.given), Infinity], [Infinity, -Infinity]];
+    // What a session has already done, it did after its credentials were issued.
+    else this.issued = [this.issued[0], Math.min(this.issued[1], second(this.used[0]))];
   }
 
-  /** The step that ends gives the credentials of the next ones, at the time that its requests say or, when they say none, before its own credentials end. */
-  gives(requests: readonly PositionRequest[], chained: boolean): void {
+  /** The step gives the credentials of the next ones, at the time that its requests say or, when they say none, before its own credentials end. */
+  gives(requests: readonly PositionRequest[], bySession: boolean): void {
+    this.latest = Math.max(this.latest, ...this.ofStep);
     const said = requests.flatMap(({ spec: raw, domains }) => {
       const spec = RequestSpec.safeParse(raw);
       return spec.success ? timesOf(['aws:currenttime', 'aws:epochtime'], spec.data, domains).flatMap((t) => (t.at === null ? [] : [second(t.at)])) : [];
     });
     this.issued = said.length > 0 ? [Math.max(...said), Math.min(...said)] : [second(this.latest), this.issued[1] + this.life];
-    this.life = 1000 * (chained ? LIFE.chained : LIFE.role);
+    // The hour of a role that a role asks for does not hold for the applications of an instance.
+    this.life = 1000 * (bySession && !this.renewed ? LIFE.chained : LIFE.role);
     [this.given, this.used, this.renewed] = [this.latest, [Infinity, -Infinity], false];
   }
 
-  /** The step that ends starts an instance, which has its first credentials from then on. */
+  /** The step starts an instance, which has its first credentials from then on. */
   launches(): void {
     this.gives([], false);
     [this.issued, this.renewed] = [[second(this.latest), Infinity], true];
@@ -514,6 +522,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
   let overlayDigest = input.history.pre.overlayDigest;
   const session = new SaidBefore();
   for (const [i, step] of steps.entries()) {
+    time.next();
     const overlay = overlays.get(overlayDigest);
     const state = overlay === undefined ? ({ ok: false, reason: 'the overlay of the position is not in the environment' } as const) : projectPosition({ snapshot: input.snapshot, m1: input.m1, overlay, keys, documents: documents.data, caller: { identityId: caller.identityId, session: caller.session === null ? null : { stepId: caller.session, sessionName } } });
     const parts = partsOf(step, caller);
@@ -532,7 +541,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       else {
         const { data } = spec;
         const apart = time.apart(data, request.domains);
-        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind)).find((w) => w !== null) ?? session.apart(caller, data, request.domains) ?? apart;
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind)).find((w) => w !== null) ?? session.apart(caller, instance !== null, data, request.domains) ?? apart;
         together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));
@@ -555,7 +564,6 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
         }
       }
     }
-    time.next();
     const done = conclusion.steps[i];
     if (done?.kind === 'operation') overlayDigest = done.postOverlay;
     if (done?.kind === 'assume-role' && step.kind === 'assume-role') {

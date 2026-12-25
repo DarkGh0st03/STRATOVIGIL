@@ -46,14 +46,18 @@ export type AtomFamily = 'string' | 'numeric' | 'date' | 'bool' | 'ip' | 'null';
 
 /**
  * Keys documented as multivalued: `Multivalued` on IAM-KEYS, a type
- * `ArrayOf...` in the Service Authorization Reference of STS and KMS. The
- * list is not exhaustive: a multivalued key that is not here is read by the
- * operators the policy uses.
+ * `ArrayOf...` in the Service Authorization Reference of STS, KMS, IAM, EC2
+ * and S3. The list is not exhaustive: a multivalued key that is not here is
+ * read by the operators the policy uses.
  */
 export const MULTIVALUED_KEYS: ReadonlySet<string> = new Set([
   'aws:calledvia', 'aws:principalorgpaths', 'aws:principalservicenameslist', 'aws:resourceorgpaths', 'aws:sourceorgpaths', 'aws:tagkeys', 'aws:vpceorgpaths',
   'sts:identitytokenaudience', 'sts:identitytokenscope', 'sts:requestcontextproviders', 'sts:transitivetagkeys',
-  'kms:encryptioncontextkeys', 'kms:grantoperations',
+  'kms:encryptioncontextkeys', 'kms:grantoperations', 'kms:resourcealiases',
+  'iam:accountpropertynamespaces', 'iam:requestidentityproviderissuers', 'iam:resourceidentityproviderissuers',
+  'ec2:fistargetarns', 'ec2:ikeversions', 'ec2:imagewatermarkkeys', 'ec2:phase1dhgroup', 'ec2:phase1encryptionalgorithms', 'ec2:phase1integrityalgorithms',
+  'ec2:phase2dhgroup', 'ec2:phase2encryptionalgorithms', 'ec2:phase2integrityalgorithms', 'ec2:vpceprivatednsspecifieddomains',
+  's3:inventoryaccessibleoptionalfields', 's3:requestobjecttagkeys',
   'saml:cn', 'saml:eduorghomepageuri', 'saml:eduorgidentityauthnpolicyuri', 'saml:eduorglegalname', 'saml:eduorgsuperioruri', 'saml:eduorgwhitepagesuri', 'saml:edupersonaffiliation',
   'saml:edupersonassurance', 'saml:edupersonentitlement', 'saml:edupersonnickname', 'saml:edupersonorgunitdn', 'saml:edupersonscopedaffiliation', 'saml:edupersontargetedid',
 ]);

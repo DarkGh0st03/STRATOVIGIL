@@ -96,7 +96,7 @@ has a place of its own for it. What cannot be true leaves the request
 | Key | What a request can have |
 | --- | --- |
 | `aws:CurrentTime`, `aws:EpochTime`, `aws:RequestedRegion`, `aws:SecureTransport`, `aws:ViaAWSService`, `aws:UserAgent`; `sts:RoleSessionName` in `sts:AssumeRole` | never absent |
-| `aws:SecureTransport` | `true` for every action of AWS STS, whose [endpoints](https://docs.aws.amazon.com/general/latest/gr/sts.html) are HTTPS only. The rule is by action: other services take HTTP too |
+| `aws:SecureTransport` | `true` for every action of [AWS STS](https://docs.aws.amazon.com/general/latest/gr/sts.html), [IAM](https://docs.aws.amazon.com/general/latest/gr/iam-service.html) and [AWS KMS](https://docs.aws.amazon.com/general/latest/gr/kms.html), whose endpoints are HTTPS only. The rule is by action: other services take HTTP too. `iam:PassRole` is left out, because the service that gets the role checks it in a request of its own |
 | `aws:TokenIssueTime` | not after the time of the request, in whole seconds, and not more than 12 hours before it for a role, 36 for a user |
 | keys of a role session: those that EC2, Lambda, Systems Manager, CodeBuild, Glue, a chat application, SAML or a web identity adds, `aws:SourceIdentity`, the keys of the identity store and `aws:OriginIdentity/` | absent for a user |
 | the same keys, for a role | those of one origin. `ec2:SourceInstanceArn` and `ec2:RoleDelivery` are there together or not at all |
@@ -106,8 +106,12 @@ A key that AWS documents with one value has no list, not even of one value. A
 declared list and a domain of lists are refused for it, and where the policies
 compare it only with set operators it does not vary. This holds for every key of
 `aws:`, `sts:`, `iam:`, `ec2:`, `lambda:`, `ssm:`, `codebuild:`, `glue:`,
-`identitystore:` and `saml:` that is not
-[listed as holding several](#lists-tested-as-single-values).
+`identitystore:`, `saml:`, `kms:` and `s3:` that is not
+[listed as holding several](#lists-tested-as-single-values). The list is complete
+for `kms:`, `iam:`, `ec2:`, `s3:` and `sts:`. Lambda, Systems Manager, CodeBuild,
+Glue and the identity store have more such keys, for example `lambda:SubnetIds`,
+that no request decided here has. A list declared for one of them gives
+`UNKNOWN`.
 
 The form of these values is checked too, as AWS writes them:
 
@@ -137,6 +141,12 @@ that it excludes is not said to be impossible, only not concluded:
 - AWS excludes in so many words only an instance that is a managed one too.
   That two other origins do not go together is a reading.
 - Private addresses are refused in every request without a VPC endpoint.
+
+A value that a request can have is not checked against the rest of it. Two
+examples: a request for `iam:PassRole` can lack `iam:PassedToService`, because
+[some services do not support the key](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html),
+and the values of the keys of EC2, KMS and S3 are not compared with the form
+that the service gives them.
 
 Any other key is taken as declared, an assumption that nothing here compares
 with the evidence:

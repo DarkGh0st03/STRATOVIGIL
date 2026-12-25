@@ -243,3 +243,95 @@ describe('the requests of one step', () => {
     await refused(with_([], [among(key, [region])]), 'r1', `a domain is declared for ${key}, which the history determines`, detail);
   });
 });
+
+describe('the credentials of an instance', () => {
+  const HOUR = 3600;
+  const [NOW, ISSUED] = ['aws:CurrentTime', 'aws:TokenIssueTime'];
+  const [LATE, ENDED] = ['it is not established that the credentials are still valid at the time of a request that they make', 'the credentials of the request may have ended'];
+  const [BEFORE, CANNOT] = ['aws:tokenissuetime is after a request that the credentials make', 'the credentials of the request cannot be issued at that time'];
+  const at = (seconds: number): string => new Date(Date.parse('2026-12-01T00:00:00Z') + seconds * 1000).toISOString();
+  const put = { op: 'put', name: 'more', document: doc(allow()) } as const;
+  const arn = `arn:aws:ec2:eu-west-1:${MEMBER}:instance/i-0123456789abcdef0`;
+  const instance: InitialSession = { ...begins, origin: { kind: 'ec2-instance', instanceArn: arn }, sessionName: 'i-0123456789abcdef0' };
+  type Times = Readonly<Record<string, readonly (readonly [key: string, seconds: number])[]>>;
+  const says = (c: HistoryCase, times: Times): HistoryCase => ({ ...c, requests: Object.fromEntries(Object.entries(times).map(([id, said]) => [id, { declaredContext: said.map(([key, s]) => assumed(key, at(s))) }])) });
+  /** The role of the instance changes itself and assumes another, which assumes the first again. */
+  const running = (times: Times): HistoryCase => says({ begins: instance, changes: [put], returns: true }, times);
+  const held = (times: Times): HistoryCase => says({ begins, changes: [put], returns: true }, times);
+
+  it('are renewed while it runs: two steps can have those of two issues, and each lasts 12 hours', async () => {
+    await accepted(running({ o1: [[ISSUED, 0]], s2: [[ISSUED, 6 * HOUR]] }));
+    await accepted(running({ o1: [[ISSUED, 0], [NOW, 12 * HOUR]], s2: [[NOW, 300 * HOUR]] }));
+    await accepted(running({ o1: [[NOW, 0]], s2: [[ISSUED, 40 * HOUR], [NOW, 52 * HOUR]] }));
+    // Older ones can still be in use at a later step, as long as they last.
+    await accepted(running({ o1: [[ISSUED, 12 * HOUR]], s2: [[ISSUED, 0]] }));
+    await refused(running({ o1: [[ISSUED, 12 * HOUR + 1]], s2: [[ISSUED, 0]] }), 's2', LATE, ENDED);
+    await refused(running({ o1: [[NOW, 12 * HOUR + 1]], s2: [[ISSUED, 0]] }), 's2', LATE, ENDED);
+    // What they say of a second factor does not change.
+    const [none, no] = [assumed('aws:MultiFactorAuthPresent', null), assumed('aws:MultiFactorAuthPresent', 'false')];
+    await refused({ ...running({}), requests: { o1: { declaredContext: [none] }, s2: { declaredContext: [no] } } }, 's2', 'aws:multifactorauthpresent is not declared as in another request of the session', 'two requests of one session do not describe its credentials in the same way');
+    // What a session has done says that its credentials were there: 12 hours after its first request it has none.
+    await accepted(held({ o1: [[NOW, 0]], s2: [[NOW, 12 * HOUR]] }));
+    await refused(held({ o1: [[NOW, 0]], s2: [[NOW, 12 * HOUR + 1]] }), 's2', LATE, ENDED);
+    await accepted(held({ o1: [[NOW, 0]], s3: [[NOW, 13 * HOUR]] }));
+    await refused(held({ o1: [[NOW, 0]], s3: [[NOW, 13 * HOUR + 1]] }), 's3', LATE, ENDED);
+    await accepted(running({ o1: [[NOW, 0]], s2: [[NOW, 2400 * HOUR]] }));
+    // The times of a domain are asked one by one, and not of each other.
+    const either = (...values: number[]): DeclaredKeyDomain => ({ key: NOW, valued: 'single', values: values.map(at), absent: false, empty: false, assumptionId: 'one-of-these' });
+    await accepted({ ...held({}), domains: { o1: [either(0, 24 * HOUR)] } });
+    // Those of any other session are not: one issue, and 12 hours from it.
+    await accepted(held({ o1: [[ISSUED, 0]], s2: [[NOW, 12 * HOUR]] }));
+    await refused(held({ o1: [[ISSUED, 0]], s2: [[NOW, 12 * HOUR + 1]] }), 's2', LATE, ENDED);
+    await refused(held({ o1: [[NOW, 0]], s2: [[ISSUED, 1]] }), 's2', BEFORE, CANNOT);
+  });
+
+  it('give those of a role for 12 hours, and those of a session for one', async () => {
+    for (const hours of [1, 5, 12]) await accepted(running({ s2: [[NOW, 0]], s3: [[NOW, hours * HOUR]] }));
+    await refused(running({ s2: [[NOW, 0]], s3: [[NOW, 12 * HOUR + 1]] }), 's3', LATE, ENDED);
+    await accepted(held({ s2: [[NOW, 0]], s3: [[NOW, HOUR]] }));
+    await refused(held({ s2: [[NOW, 0]], s3: [[NOW, HOUR + 1]] }), 's3', LATE, ENDED);
+    // The end of a renewed one is not known by what an earlier step says.
+    await accepted(running({ o1: [[ISSUED, 0]], s3: [[NOW, 100 * HOUR]] }));
+    await accepted(held({ o1: [[ISSUED, 0]], s3: [[NOW, 13 * HOUR]] }));
+    await refused(held({ o1: [[ISSUED, 0]], s3: [[NOW, 13 * HOUR + 1]] }), 's3', LATE, ENDED);
+    await accepted(running({ s2: [[ISSUED, 0]], s3: [[NOW, 24 * HOUR]] }));
+    await refused(running({ s2: [[ISSUED, 0]], s3: [[NOW, 24 * HOUR + 1]] }), 's3', LATE, ENDED);
+  });
+
+  it('are of one issue in the requests of one step', async () => {
+    const inline = { ask: FULL };
+    const trust = doc({ Effect: 'Allow', Principal: { AWS: `arn:aws:iam::${MEMBER}:root` }, Action: ['sts:AssumeRole', 'sts:SetSourceIdentity'] });
+    const names = (first: InitialSession, times: Times): HistoryCase => says({ begins: first, last: { sourceIdentity: 'carol' }, inline, trust }, times);
+    const part = 's2.set-source-identity';
+    for (const first of [instance, begins]) for (const [a, b] of [['s2', part], [part, 's2']] as const) {
+      await accepted(names(first, { [a]: [[ISSUED, 0]], [b]: [[NOW, 12 * HOUR]] }));
+      const c = names(first, { [a]: [[ISSUED, 0]], [b]: [[NOW, 12 * HOUR + 1]] });
+      const { input, claim } = await classify(c);
+      expect(claim.positions.flatMap((p) => p.reasons.map((r) => [p.stepId, r.source]))).toEqual([[part, LATE]]);
+      const plain = await classify(names(first, { [a]: [], [b]: [] }));
+      const f = await verify({ ...structuredClone(plain.claim), binding: claim.binding }, input);
+      expect([f.status, f.positions.at(-1)?.detail]).toEqual(['FAILED', ENDED]);
+    }
+  });
+
+  it('are those of the instance that a step launches', async () => {
+    const trust = doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' });
+    const launch = (times: Times): HistoryCase => says({ begins, launch: {}, inline: { ask: FULL }, trust, returns: true }, times);
+    await accepted(launch({ s2: [[NOW, 0]], s3: [[ISSUED, 100 * HOUR], [NOW, 112 * HOUR]] }));
+    await accepted(launch({ s2: [[NOW, 0]], s3: [[NOW, 1000 * HOUR]] }));
+    await refused(launch({ s2: [[NOW, HOUR]], s3: [[ISSUED, 0]] }), 's3', 'aws:tokenissuetime is before the step that gives the credentials', CANNOT);
+  });
+});
+
+describe('a change of a role', () => {
+  it('is asked of IAM, which answers only over TLS', async () => {
+    const TLS = 'aws:SecureTransport';
+    const c: HistoryCase = { begins, changes: [{ op: 'put', name: 'more', document: doc(allow()) }] };
+    await accepted({ ...c, requests: { o1: { declaredContext: [assumed(TLS, 'true')] } } });
+    const said = { ...c, requests: { o1: { declaredContext: [assumed(TLS, 'false')] } } };
+    const { input, claim } = await classify(said);
+    expect([claim.positions[0]?.classification?.engineStatus, claim.engineStatus, (await verify(claim, input)).outcome]).toEqual(['unknown', 'unknown', 'UNKNOWN']);
+    const plain = await classify(c);
+    expect((await verify({ ...structuredClone(plain.claim), binding: claim.binding }, input)).outcome).toBe('UNKNOWN');
+  });
+});
