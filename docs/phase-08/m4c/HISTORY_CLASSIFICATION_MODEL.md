@@ -64,15 +64,43 @@ a key that the history already fixes.
 The credentials of a history are those of that user, or come from one of its
 own `sts:AssumeRole` steps. No request of it can therefore have a key that is
 there only for role credentials given by a service or an identity provider:
-`aws:FederatedProvider`, `aws:Ec2InstanceSourceVpc`,
-`aws:Ec2InstanceSourcePrivateIPv4`, `ec2:SourceInstanceArn`,
-`ec2:RoleDelivery`, `lambda:SourceFunctionArn`, `ssm:SourceInstanceArn`, `codebuild:BuildArn` and
-`codebuild:ProjectArn`.
 
-Time does not go back. The time that a request declares, as `aws:CurrentTime` or
-`aws:EpochTime`, and every value of a domain for it, is not before the times of
-the earlier steps. Otherwise the position is unknown. A time that is said to
-vary is not compared.
+- `aws:FederatedProvider`, `aws:Ec2InstanceSourceVpc`,
+  `aws:Ec2InstanceSourcePrivateIPv4`, `aws:ChatbotSourceArn`,
+  `aws:SignInSessionArn`, `aws:CrossPartitionSourceRegion`;
+- `ec2:SourceInstanceArn`, `ec2:RoleDelivery`, `lambda:SourceFunctionArn`,
+  `ssm:SourceInstanceArn`, `codebuild:BuildArn`, `codebuild:ProjectArn`,
+  `glue:RoleAssumedBy`, `glue:CredentialIssuingService`, `identitystore:UserId`,
+  `identitystore:IdentityStoreArn`;
+- every key that begins with `saml:`, with `aws:OriginIdentity/`, or with the
+  host name of a provider, such as `accounts.google.com:`.
+
+The credentials of a role assumption
+[hold nothing about a second factor](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html),
+also when the call that gave them had one. In a request that they make
+`aws:MultiFactorAuthPresent` is absent or `false`, and `aws:MultiFactorAuthAge`
+is absent. The user that begins can declare a second factor.
+
+A user or a session makes each call, and no service. `aws:SourceArn`,
+`aws:SourceAccount`, `aws:SourceOrgID` and `aws:SourceOrgPaths` are absent. In a
+role assumption `aws:ViaAWSService` is absent or `false` and the
+`aws:CalledVia` keys are absent: AWS STS would give the credentials to the
+service that calls. This last rule is a reading of the project, not a sentence
+of AWS.
+
+The times that the requests declare have an order. They are those of
+`aws:CurrentTime`, `aws:EpochTime` and `aws:TokenIssueTime`, with every value of
+a domain for them.
+
+- The time of a request is not before a time that an earlier step declares.
+- The credentials of a session are issued not before the times of the steps up
+  to the one that gives them, and not after a request that they make. This is
+  compared in whole seconds, because an issue time has no more.
+- A text that is no ISO 8601 date with its zone, no day alone and no whole number
+  of seconds is not read as a time.
+
+Otherwise the position is unknown. Two times may be the same. A time that is
+said to vary is not compared.
 
 A session hands its source identity on. A request to assume another role from
 it has `sts:SourceIdentity` with that value, also when the step does not repeat

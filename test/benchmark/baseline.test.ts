@@ -32,10 +32,10 @@ afterAll(() => {
 
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
 const [APP, OTHER, STRONG, GONE, LAST, SOURCED, NAMED, UNSOURCED] = [role('app'), role('other'), role('strong'), role('gone'), role('last'), role('sourced'), role('named'), role('unsourced')];
-const MFA = 'aws:MultiFactorAuthPresent';
-const mfa: Pick<Assumption, 'context' | 'domains'> = {
-  context: [{ key: MFA, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }],
-  domains: [{ key: MFA, valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }],
+const TLS = 'aws:SecureTransport';
+const tls: Pick<Assumption, 'context' | 'domains'> = {
+  context: [{ key: TLS, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }],
+  domains: [{ key: TLS, valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }],
 };
 const FIRST: Assumption = { id: 's1', from: BOB, to: TARGET };
 const second = (to: string, over: Partial<Assumption> = {}): Assumption => ({ id: 's2', from: TARGET, to, session: sessionIn(TARGET, 's1'), ...over });
@@ -54,7 +54,7 @@ beforeAll(async () => {
       of(APP, 'AROAAPPAPPAPPAPPAPP1', { ask: doc(allow(undefined, { Resource: [LAST, STRONG] })) }),
       of(OTHER, 'AROAOTHEROTHEROTHER1', {}),
       of(LAST, 'AROALASTLASTLASTLAS1', {}),
-      of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: LAST, Condition: { Bool: { [MFA]: 'true' } } })) }, { Bool: { [MFA]: 'true' } }),
+      of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: LAST, Condition: { Bool: { [TLS]: 'true' } } })) }, { Bool: { [TLS]: 'true' } }),
       of(SOURCED, 'AROASOURCEDSOURCEDS1', {}, { StringEquals: { 'aws:SourceIdentity': 'someone' } }),
       of(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:RoleSessionName': 'other-name' } }),
       of(UNSOURCED, 'AROAUNSOURCEDUNSOUR1', {}, { Null: { 'sts:SourceIdentity': 'true' } }),
@@ -117,7 +117,7 @@ describe('the baseline next to the product', () => {
       [[FIRST], 'VALIDATED'],
       [[FIRST, second(APP)], 'VALIDATED'],
       [[FIRST, second(OTHER)], 'REJECTED'],
-      [[FIRST, second(STRONG, mfa)], 'CONDITIONAL'],
+      [[FIRST, second(STRONG, tls)], 'CONDITIONAL'],
       [[FIRST, second(APP), { id: 's3', from: APP, to: LAST, session: sessionIn(APP, 's2') }], 'VALIDATED'],
     ];
     for (const [moves, expected] of paths) {
@@ -142,10 +142,10 @@ describe('the baseline next to the product', () => {
   });
 
   it('differs where two steps depend on their context', async () => {
-    const spec = chain(BOB, [FIRST, second(STRONG, mfa), { id: 's3', from: STRONG, to: LAST, session: sessionIn(STRONG, 's2'), ...mfa }]);
+    const spec = chain(BOB, [FIRST, second(STRONG, tls), { id: 's3', from: STRONG, to: LAST, session: sessionIn(STRONG, 's2'), ...tls }]);
     const [b, p] = [await measured(spec), await product(spec)];
     expect(outcomes(b)).toEqual(['VALIDATED', 'CONDITIONAL', 'CONDITIONAL']);
-    expect(b.steps.map((s) => s.dependsOn)).toEqual([null, MFA.toLowerCase(), MFA.toLowerCase()]);
+    expect(b.steps.map((s) => s.dependsOn)).toEqual([null, TLS.toLowerCase(), TLS.toLowerCase()]);
     expect([b.engineOutcome, b.outcome]).toEqual(['CONDITIONAL', 'CONDITIONAL']);
     expect([p['bound'], p['outcome']]).toEqual([true, 'UNKNOWN']);
   });
@@ -184,7 +184,7 @@ describe('what a step is asked on', () => {
   it('does not change with what the other steps are', async () => {
     const last = { id: 's3', from: APP, to: LAST, session: sessionIn(APP, 's2') };
     const base = isolatedSteps(PathSpec.parse(chain(BOB, [FIRST, second(APP), last])), snapshot);
-    const befores: readonly Assumption[] = [second(OTHER), second(STRONG, mfa), second(APP, { sourceIdentity: 'someone' }), { ...second(GONE) }];
+    const befores: readonly Assumption[] = [second(OTHER), second(STRONG, tls), second(APP, { sourceIdentity: 'someone' }), { ...second(GONE) }];
     for (const before of befores) {
       const changed = isolatedSteps(PathSpec.parse(chain(BOB, [{ ...FIRST, sessionTags: ['team'] }, before, last])), snapshot);
       expect(digest(changed[2])).toBe(digest(base[2]));
@@ -310,8 +310,8 @@ describe('a step that cannot be asked', () => {
   });
 
   it('is unknown when the classifier refuses its domains', async () => {
-    const twice = [...(mfa.domains ?? []), ...(mfa.domains ?? [])];
-    const b = await measured(chain(BOB, [FIRST, second(STRONG, { ...mfa, domains: twice })]));
+    const twice = [...(tls.domains ?? []), ...(tls.domains ?? [])];
+    const b = await measured(chain(BOB, [FIRST, second(STRONG, { ...tls, domains: twice })]));
     expect([b.outcome, codes(b, 2)]).toEqual(['UNKNOWN', ['request-not-classified']]);
     expect(b.steps[1]?.snapshotDigest).not.toBeNull();
   });
@@ -427,7 +427,7 @@ describe('the two outcomes', () => {
 describe('a baseline result', () => {
   let honest: BaselineResult;
   beforeAll(async () => {
-    honest = await measured(chain(BOB, [FIRST, second(STRONG, mfa)]));
+    honest = await measured(chain(BOB, [FIRST, second(STRONG, tls)]));
   });
   it('is refused when it contradicts itself', () => {
     const step = (i: number, over: Json): Json => ({ ...honest, steps: honest.steps.map((s, k) => (k === i ? { ...s, ...over } : s)) });

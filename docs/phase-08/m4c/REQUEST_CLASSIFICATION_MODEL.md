@@ -80,7 +80,11 @@ Any other key is taken as declared: `aws:SourceArn` or
 `aws:MultiFactorAuthPresent`, for example, is an assumption that nothing here
 compares with the evidence. So are `aws:SourceArn` and its companions for the
 account and the organization, the time as such, `aws:SecureTransport` and
-`aws:RequestedRegion`.
+`aws:RequestedRegion`. For a request alone the origin of the credentials of a
+role is not known. A declared second factor is therefore accepted for a role,
+though [credentials of `sts:AssumeRole` never hold one](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html).
+In a history the origin is known, and more declarations are refused
+([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
 
 An environmental variable makes no claim about its value, and takes every
 state of its type. Where the table says that the key is always present, its

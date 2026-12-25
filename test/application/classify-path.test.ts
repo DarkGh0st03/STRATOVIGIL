@@ -119,7 +119,7 @@ beforeAll(async () => {
       role(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, NAMED] }), deny(undefined, { Resource: OTHER })) }),
       role(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       role(OTHER, 'AROAOTHEROTHEROTHER1', {}),
-      role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { Bool: { 'aws:MultiFactorAuthPresent': 'true' } }),
+      role(STRONG, 'AROASTRONGSTRONGSTR1', {}, { Bool: { 'aws:SecureTransport': 'true' } }),
       role(NAMED, 'AROANAMEDNAMEDNAMED1', {}, { StringEquals: { 'sts:ExternalId': 'x-1' } }),
     ],
   });
@@ -198,8 +198,8 @@ describe('one declared path of several steps', () => {
   const domain = (key: string, values: readonly string[]): Json => ({ key, valued: 'single', absent: false, empty: false, values, assumptionId: 'no-endpoint' });
 
   it('depends on the one key that decides, from the command to the view', async () => {
-    const key = 'aws:MultiFactorAuthPresent';
-    const context = [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }];
+    const key = 'aws:SecureTransport';
+    const context = [{ key, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }];
     const r = printed(await classified(at, ending(STRONG, { context, domains: [domain(key, ['true', 'false'])] })));
     expect([r['bound'], r['outcome'], r['dependsOn']]).toEqual([true, 'CONDITIONAL', key.toLowerCase()]);
     const v = await verified(at, r['runId']);

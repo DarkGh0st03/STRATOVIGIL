@@ -33,10 +33,11 @@ neither is made from the other, and a difference between them leaves the path
 session, `arn:aws:sts::<account>:assumed-role/<role>/<session name>`.
 
 What the requests declare of their context is compared with the evidence and
-with the step, not between steps: a second factor declared absent at one step
-and present at the next is accepted. The time is the exception: a request whose
-declared time is before that of an earlier step leaves the path `UNKNOWN`. Each declaration is listed as an
-assumption of its own step.
+with the step. Between steps only the times are compared: that of a request, and
+that of the issue of the credentials of a session
+([HISTORY_CLASSIFICATION_MODEL.md](../m4c/HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
+A tag of the caller declared with one value at one step and with another at the
+next is accepted. Each declaration is listed as an assumption of its own step.
 
 A principal is named by ARN and has to be one current identity of the
 evidence. An ARN of a deleted principal, or of none, is refused.

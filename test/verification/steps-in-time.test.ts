@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The requests of a history do not go back in time, and none says that its
- * credentials were delivered to an instance. The engine and the verifier are
- * asked alone. Synthetic evidence only.
+ * What the requests of a history cannot say of the time, of their credentials
+ * and of who makes them. The engine and the verifier are asked alone.
+ * Synthetic evidence only. That the credentials of a role assumption hold
+ * nothing about a second factor is on the AWS page about MFA-protected API access.
  */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +62,8 @@ const refused = async (said: Said, stepId: string, why: string, detail: string, 
 const [DATE, EPOCH] = ['aws:CurrentTime', 'aws:EpochTime'];
 const [first, second] = ['2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'];
 const seconds = (iso: string): string => String(Date.parse(iso) / 1000);
+const ISSUED = 'aws:TokenIssueTime';
+const [NOT_READ, NOT_ISSUED, NOT_THE_ACT] = ['the request declares a time that is not read', 'the credentials of the request cannot be issued at that time', 'the request is not the act of the step'];
 const DETAIL = 'the request cannot come after one of an earlier step';
 const domain = (...values: string[]): DeclaredKeyDomain => ({ key: DATE, valued: 'single', values, absent: false, empty: false, assumptionId: 'one-of-these' });
 /** A time that varies, with a value that somebody saw. */
@@ -70,8 +73,7 @@ describe('the requests of a history', () => {
   it('can be at one time, or each after the one before', async () => {
     await accepted({ s2: [assumed(DATE, first)], s3: [assumed(DATE, first)], s4: [assumed(DATE, second)] });
     await accepted({ s2: [assumed(EPOCH, seconds(first))], s4: [assumed(DATE, second)] });
-    // What is no time, or varies, says nothing of when.
-    await accepted({ s2: [assumed(DATE, 'later')], s3: [assumed(DATE, first)] });
+    // What varies says nothing of when.
     await accepted({ s2: [varying(second)], s3: [assumed(DATE, first)] });
   });
 
@@ -87,9 +89,73 @@ describe('the requests of a history', () => {
     await refused({ s4: [assumed(DATE, first)] }, 's4', `${DATE} is before the time of an earlier request`, DETAIL, { s2: [domain(first, second)] });
   });
 
-  it('do not say that the credentials of a role assumption were delivered to an instance', async () => {
-    const key = 'ec2:RoleDelivery';
-    await accepted({ s3: [assumed(key, null)] });
-    await refused({ s3: [assumed(key, '2.0')] }, 's3', `${key.toLowerCase()} is declared, which the credentials of the history do not carry`, 'the request is not the act of the step');
+  it('say a time only in a form that is read', async () => {
+    const forms = ['later', '2026-12-02', '2026-12-02T00:00:00', '+1796083200', ' 1796083200', '1796083200.5', '1.7960832e9', ''];
+    for (const value of forms.filter((v) => v !== '2026-12-02')) for (const key of [DATE, EPOCH]) await refused({ s3: [assumed(key, value)] }, 's3', `the value of ${key} is not read as a time`, NOT_READ);
+    await accepted({ s2: [assumed(DATE, first)], s3: [assumed(DATE, '2026-12-02')] });
+    await refused({ s3: [assumed(ISSUED, 'later')] }, 's3', `the value of ${ISSUED} is not read as a time`, NOT_READ);
+    await refused({}, 's3', `the value of ${DATE} is not read as a time`, NOT_READ, { s3: [domain(first, 'later')] });
+    // The step that is not read leaves the order of the others as it is.
+    const input = supplied({ s2: [assumed(DATE, 'later')], s3: [assumed(DATE, second)], s4: [assumed(DATE, first)] });
+    expect((await classified(input)).positions.flatMap((p) => p.reasons.map((r) => r.source))).toEqual([`the value of ${DATE} is not read as a time`, `${DATE} is before the time of an earlier request`]);
+    const f = await verify({ ...structuredClone(await classified(supplied({}))), binding: (await classified(input)).binding }, input);
+    expect([f.positions[0]?.detail, f.positions[2]?.detail]).toEqual([NOT_READ, DETAIL]);
+  });
+
+  it('use credentials that are issued after the step that gives them and before their use', async () => {
+    const [before, after] = ['aws:tokenissuetime is before the step that gives the credentials', 'aws:tokenissuetime is after a request that the credentials make'];
+    await accepted({ s2: [assumed(DATE, first)], s3: [assumed(ISSUED, first), assumed(DATE, first)], s4: [assumed(ISSUED, second), assumed(DATE, second)] });
+    await accepted({ s3: [assumed(ISSUED, first), assumed(EPOCH, seconds(second))] });
+    // The time of an issue has whole seconds, and that of a request can have more.
+    await accepted({ s2: [assumed(DATE, '2026-12-01T00:00:00.900Z')], s3: [assumed(ISSUED, first)] });
+    await accepted({ s3: [assumed(ISSUED, '2026-12-01T00:00:00.900Z'), assumed(DATE, first)] });
+    await refused({ s2: [assumed(DATE, second)], s3: [assumed(ISSUED, first)] }, 's3', before, NOT_ISSUED);
+    await refused({ s3: [assumed(ISSUED, second)], s4: [assumed(ISSUED, first)] }, 's4', before, NOT_ISSUED);
+    for (const now of [assumed(DATE, first), assumed(EPOCH, seconds(first))]) await refused({ s3: [assumed(ISSUED, second), now] }, 's3', after, NOT_ISSUED);
+    // A later step comes after the issue too.
+    await refused({ s3: [assumed(ISSUED, second)], s4: [assumed(DATE, first)] }, 's4', `${DATE} is before the time of an earlier request`, DETAIL);
+    // One value of a domain is enough.
+    await refused({ s2: [assumed(DATE, second)] }, 's3', before, NOT_ISSUED, { s3: [{ ...domain(first, second), key: ISSUED }] });
+    await refused({ s3: [assumed(ISSUED, second)] }, 's3', after, NOT_ISSUED, { s3: [domain(first, second)] });
+  });
+
+  it('have no second factor in the credentials of a role assumption', async () => {
+    const [factor, age] = ['aws:MultiFactorAuthPresent', 'aws:MultiFactorAuthAge'];
+    const why = 'a second factor is declared for the credentials of a role assumption';
+    await accepted({ s2: [assumed(factor, 'true'), assumed(age, '10')], s3: [assumed(factor, 'false'), assumed(age, null)], s4: [assumed(factor, null)] });
+    for (const said of [[assumed(factor, 'true')], [assumed(factor, 'True')], [assumed(factor, ['false'])], [assumed(factor, 'true'), assumed(age, '10')], [assumed(age, '10')]]) await refused({ s3: said }, 's3', why, NOT_THE_ACT);
+    for (const key of [factor, age]) {
+      await refused({ s3: [environment(key)] }, 's3', `${key} is said to vary, and the history determines it`, NOT_THE_ACT);
+      await refused({}, 's3', `a domain is declared for ${key}, which the history determines`, NOT_THE_ACT, { s3: [{ ...domain('false'), key }] });
+    }
+  });
+
+  it('have no key of credentials that another origin gives', async () => {
+    const keys = ['ec2:RoleDelivery', 'aws:FederatedProvider', 'aws:ChatbotSourceArn', 'aws:SignInSessionArn', 'aws:CrossPartitionSourceRegion', 'aws:OriginIdentity/InitialAWSSessionIssueTime', 'glue:RoleAssumedBy', 'glue:CredentialIssuingService', 'identitystore:UserId', 'identitystore:IdentityStoreArn', 'saml:aud', 'accounts.google.com:sub', 'cognito-identity.amazonaws.com:aud', 'token.actions.githubusercontent.com:sub'];
+    for (const key of keys) {
+      for (const stepId of ['s2', 's3']) await refused({ [stepId]: [assumed(key, 'x')] }, stepId, `${key.toLowerCase()} is declared, which the credentials of the history do not carry`, NOT_THE_ACT);
+      await refused({ s3: [environment(key)] }, 's3', `${key} is said to vary, and the history determines it`, NOT_THE_ACT);
+      await refused({}, 's3', `a domain is declared for ${key}, which the history determines`, NOT_THE_ACT, { s3: [{ ...domain('x'), key }] });
+      await accepted({ s2: [assumed(key, null)], s3: [assumed(key, null)] });
+    }
+    // The name of a tag can have a point.
+    await accepted({ s3: [assumed('aws:PrincipalTag/example.com:a', 'x')] });
+  });
+
+  it('are not made by a service', async () => {
+    const why = (key: string): string => `${key.toLowerCase()} says that a service makes the call, and the credentials would not be given to the caller`;
+    const [via, list] = ['aws:ViaAWSService', 'aws:CalledVia'];
+    const named = ['aws:SourceArn', 'aws:SourceAccount', 'aws:SourceOrgID', 'aws:SourceOrgPaths'];
+    await accepted({ s2: [assumed(via, 'false')], s3: [assumed(via, 'false'), ...['', 'First', 'Last'].map((k) => assumed(`${list}${k}`, null)), ...named.map((k) => assumed(k, null))] });
+    for (const stepId of ['s2', 's3']) {
+      await refused({ [stepId]: [assumed(via, 'true')] }, stepId, why(via), NOT_THE_ACT);
+      await refused({ [stepId]: [assumed(`${list}First`, 'athena.amazonaws.com')] }, stepId, why(`${list}First`), NOT_THE_ACT);
+      await refused({ [stepId]: [assumed(list, ['athena.amazonaws.com'])] }, stepId, why(list), NOT_THE_ACT);
+      for (const key of named) await refused({ [stepId]: [assumed(key, 'x')] }, stepId, `${key.toLowerCase()} is declared, which only the request of a service has`, NOT_THE_ACT);
+    }
+    for (const key of [via, list, `${list}First`, `${list}Last`, ...named]) {
+      await refused({ s3: [environment(key)] }, 's3', `${key} is said to vary, and the history determines it`, NOT_THE_ACT);
+      await refused({}, 's3', `a domain is declared for ${key}, which the history determines`, NOT_THE_ACT, { s3: [{ ...domain('false'), key }] });
+    }
   });
 });

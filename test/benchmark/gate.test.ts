@@ -34,12 +34,12 @@ afterAll(() => { SCRATCH.dispose(); });
 
 const role = (name: string): string => `arn:aws:iam::${MEMBER}:role/${name}`;
 const [APP, OTHER, STRONG, FAR, SOURCED] = [role('app'), role('other'), role('strong'), role('far'), role('sourced')];
-const MFA = 'aws:MultiFactorAuthPresent';
+const TLS = 'aws:SecureTransport';
 /** A value of the declared context that no record may repeat. */
 const CANARY = 'canary-7f3a';
-const mfa: Pick<Assumption, 'context' | 'domains'> = {
-  context: [{ key: MFA, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }],
-  domains: [{ key: MFA, valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }],
+const tls: Pick<Assumption, 'context' | 'domains'> = {
+  context: [{ key: TLS, value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }],
+  domains: [{ key: TLS, valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }],
 };
 const FIRST: Assumption = { id: 's1', from: BOB, to: TARGET };
 const second = (to: string, over: Partial<Assumption> = {}): Assumption => ({ id: 's2', from: TARGET, to, session: sessionIn(TARGET, 's1'), ...over });
@@ -89,21 +89,21 @@ beforeAll(async () => {
       of(TARGET, 'AROATARGETTARGETTAR1', { ask: doc(allow(undefined, { Resource: [APP, STRONG, FAR, SOURCED] }), deny(undefined, { Resource: OTHER })) }),
       of(APP, 'AROAAPPAPPAPPAPPAPP1', {}),
       of(OTHER, 'AROAOTHEROTHEROTHER1', {}),
-      of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: FAR, Condition: { Bool: { [MFA]: 'true' } } })) }, { Bool: { [MFA]: 'true' } }),
-      of(FAR, 'AROAFARFARFARFARFAR1', {}, { Bool: { [MFA]: 'true' } }),
+      of(STRONG, 'AROASTRONGSTRONGSTR1', { ask: doc(allow(undefined, { Resource: FAR, Condition: { Bool: { [TLS]: 'true' } } })) }, { Bool: { [TLS]: 'true' } }),
+      of(FAR, 'AROAFARFARFARFARFAR1', {}, { Bool: { [TLS]: 'true' } }),
       of(SOURCED, 'AROASOURCEDSOURCEDS1', {}, { StringEquals: { 'aws:SourceIdentity': CANARY } }),
       // No path has this role: its listing is a gap that a profile has to declare.
       { ...of(role('aside'), 'AROAASIDEASIDEASIDE1', {}), listings: 'truncated' as const },
     ],
   });
-  const third: Assumption = { id: 's3', from: STRONG, to: FAR, session: sessionIn(STRONG, 's2'), ...mfa };
+  const third: Assumption = { id: 's3', from: STRONG, to: FAR, session: sessionIn(STRONG, 's2'), ...tls };
   const twice = chain(BOB, [FIRST, second(APP)]) as { requests: unknown[] };
   const draft = async (id: string, paths: Draft['paths']): Promise<Draft> => ({ id, fixture, groups, paths, profile: await honest(fixture, groups, paths) });
   drafts = [
     // One path is refuted and the other holds: the scenario holds.
     await draft('a-two-paths', { 'path-app.json': chain(BOB, [FIRST, second(APP)]), 'path-other.json': chain(BOB, [FIRST, second(OTHER)]) }),
     // Two conditional steps: the baseline says conditional, the product does not decide.
-    await draft('b-composed', { 'path.json': chain(BOB, [FIRST, second(STRONG, mfa), third]) }),
+    await draft('b-composed', { 'path.json': chain(BOB, [FIRST, second(STRONG, tls), third]) }),
     // The commands refuse a second request for one step.
     await draft('c-defect', { 'path.json': { ...twice, requests: [...twice.requests, twice.requests[0]] } }),
   ];
@@ -127,7 +127,7 @@ describe('a benchmark run', () => {
       [undefined, undefined, undefined, undefined],
     ]);
     expect(record.scenarios[0]?.paths.map((p) => [p.path, p.arms.sv.exposed, p.arms.b1.exposed])).toEqual([['path-app.json', 'VALIDATED', 'VALIDATED'], ['path-other.json', 'REJECTED', 'REJECTED']]);
-    expect(record.scenarios[1]?.arms).toMatchObject({ sv: { dependsOn: null }, b1: { dependsOn: MFA.toLowerCase(), unknown: [] } });
+    expect(record.scenarios[1]?.arms).toMatchObject({ sv: { dependsOn: null }, b1: { dependsOn: TLS.toLowerCase(), unknown: [] } });
     expect(record.scenarios[1]?.arms?.sv.unknown.length).toBeGreaterThan(0);
   });
 

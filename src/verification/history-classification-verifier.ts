@@ -36,7 +36,7 @@ import {
 import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { operationEntry, slotKeyOf } from '../transitions/index.js';
-import { foldKey } from './condition-reading.js';
+import { foldKey, readInstant } from './condition-reading.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
@@ -93,8 +93,15 @@ interface Place {
   readonly sessionPolicy: boolean | null;
 }
 
-/** What role credentials carry when Amazon EC2, AWS Lambda, Systems Manager, CodeBuild or an OIDC provider gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
-const GIVEN_OTHERWISE = ['aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+/** The keys of SAML, of a web identity, named after the host of its provider, and of Amazon CloudFront. No credentials of a history have them. */
+const FROM_A_PROVIDER = /^(?:saml|[^:]*\.[^:]*):|^aws:originidentity\//u;
+/** What credentials carry when a service or an identity store gave them; those of a history come from `sts:AssumeRole`, or are the long-term ones of its start. */
+const GIVEN_OTHERWISE = ['aws:chatbotsourcearn', 'aws:signinsessionarn', 'aws:crosspartitionsourceregion', 'glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn', 'aws:federatedprovider', 'aws:ec2instancesourcevpc', 'aws:ec2instancesourceprivateipv4', 'ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'];
+
+/** The resource for which a service principal calls. No service principal acts in a history. */
+const OF_A_SERVICE_PRINCIPAL = ['aws:sourceaccount', 'aws:sourcearn', 'aws:sourceorgid', 'aws:sourceorgpaths'];
+/** The services through which a call was made. */
+const CALLED_VIA = /^aws:calledvia(?:first|last)?$/u;
 
 /** The positions of a consistent history; null when its steps and its conclusion do not fit. */
 function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, { outcome: 'consistent' }>): { readonly places: readonly Place[]; readonly keys: readonly SlotKey[] } | null {
@@ -107,10 +114,10 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
     const opened = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'assume-role')?.principal ?? null;
     const written = conclusion.steps.slice(0, i).findLast((s) => s.kind === 'operation');
     const caller: RebuiltCaller = { identityId: opened?.identityId ?? h.initial.identityId, session: opened?.session ?? null, sessionName: opened?.session == null ? null : (names.get(opened.session) ?? null) };
-    const fixes = new Map<string, string | null | ReadonlySet<string>>(GIVEN_OTHERWISE.map((k) => [k, null]));
+    const fixes = new Map<string, string | null | ReadonlySet<string>>([...GIVEN_OTHERWISE, ...OF_A_SERVICE_PRINCIPAL].map((k) => [k, null]));
     // Long-term credentials were issued at no time.
     if (opened === null) fixes.set('aws:tokenissuetime', null);
-    else fixes.set('aws:sourceidentity', opened.sourceIdentity);
+    else fixes.set('aws:sourceidentity', opened.sourceIdentity).set('aws:multifactorauthage', null).set('aws:multifactorauthpresent', null);
     const common = { stepId: done.stepId, caller, handedOn: new Set((opened?.transitiveTagKeys ?? []).map(foldKey)), overlay: written?.postOverlay ?? h.pre.overlayDigest, fixes, sessionPolicy: opened === null ? null : opened.sessionPolicy };
     if (done.kind === 'operation') {
       const step = OperationStep.safeParse(h.steps[i]);
@@ -133,13 +140,28 @@ function placesOf(h: TransitionHistory, conclusion: Extract<HistoryConclusion, {
   return { places, keys };
 }
 
-/** The instants that a request can have by what it says, as milliseconds: the certain ones and those of a domain. */
-function instantsOf(request: PositionRequest): number[] {
-  const time = (key: string): boolean => ['aws:currenttime', 'aws:epochtime'].includes(foldKey(key));
-  const said = (RequestSpec.safeParse(request.spec).data?.declaredContext ?? []).flatMap((d) => (time(d.key) && d.justification.kind !== 'environment' && d.value.state === 'present' && typeof d.value.value === 'string' ? d.value.value : []));
-  const open = request.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).flatMap((d) => (time(d.key) ? d.values : []));
-  return [...said, ...open].map((text) => (/^\d+$/u.test(text) ? 1000 * Number(text) : new Date(text).getTime())).filter(Number.isFinite);
+interface Instants {
+  /** The instants that the requests can have by what they say, as milliseconds: the certain ones and those of a domain. */
+  readonly calls: readonly number[];
+  /** The same of the issue of their credentials, in whole seconds. */
+  readonly issues: readonly number[];
+  /** Whether every text of these keys names an instant. */
+  readonly read: boolean;
 }
+function instantsOf(requests: readonly PositionRequest[]): Instants {
+  const texts = requests.flatMap((r) => [
+    ...(RequestSpec.safeParse(r.spec).data?.declaredContext ?? []).flatMap((d) => (d.justification.kind !== 'environment' && d.value.state === 'present' ? [{ key: foldKey(d.key), values: [d.value.value].flat() }] : [])),
+    ...r.domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).map((d) => ({ key: foldKey(d.key), values: d.values })),
+  ]);
+  const of = (...keys: string[]): (number | null)[] => texts.filter((t) => keys.includes(t.key)).flatMap((t) => t.values).map((text) => {
+    const at = /^\d+$/u.test(text) ? 1000n * BigInt(text) : readInstant(text);
+    return at === null ? null : Number(at);
+  });
+  const [calls, issues] = [of('aws:currenttime', 'aws:epochtime'), of('aws:tokenissuetime')];
+  const known = (list: readonly (number | null)[]): number[] => list.filter((at) => at !== null);
+  return { calls: known(calls), issues: known(issues).map(wholeSeconds), read: ![...calls, ...issues].includes(null) };
+}
+const wholeSeconds = (at: number): number => at - (((at % 1000) + 1000) % 1000);
 
 /** Whether the request is the act of the position. */
 function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place, callerArn: string, targetArn: string | null): boolean {
@@ -147,17 +169,23 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   if (p.sessionPolicy === true && spec.sessionPolicy.state === 'none') return false;
   if (p.sessionPolicy === false && spec.sessionPolicy.state === 'declared') return false;
   const tagOf = (key: string): string | null => (p.tags !== null && foldKey(key).startsWith('aws:requesttag/') ? foldKey(key).slice('aws:requesttag/'.length) : null);
+  // Who assumes a role calls AWS STS itself: a service that did would keep the credentials.
+  const byService = (key: string): boolean => p.kind === 'assume-role' && (foldKey(key) === 'aws:viaawsservice' || CALLED_VIA.test(foldKey(key)));
   // What the history says needs no domain, and a domain could leave it out.
-  if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null)) return false;
+  if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null || byService(d.key) || FROM_A_PROVIDER.test(foldKey(d.key)))) return false;
   return spec.declaredContext.every((d) => {
     const tag = tagOf(d.key);
     if (p.tags !== null && p.handedOn.size > 0 && (['aws:tagkeys', 'sts:transitivetagkeys'].includes(foldKey(d.key)) || (tag !== null && p.handedOn.has(tag)))) return false;
     // Nor does it vary.
-    if (d.justification.kind === 'environment' && (tag !== null || p.fixes.has(foldKey(d.key)))) return false;
+    if (d.justification.kind === 'environment' && (tag !== null || p.fixes.has(foldKey(d.key)) || byService(d.key) || FROM_A_PROVIDER.test(foldKey(d.key)))) return false;
     if (tag !== null) return p.tags?.has(tag) === (d.value.state === 'present');
     const fixed = p.fixes.get(foldKey(d.key));
-    if (fixed === undefined) return true;
     const said = d.value.state === 'present' ? d.value.value : null;
+    if (FROM_A_PROVIDER.test(foldKey(d.key))) return said === null;
+    if (byService(d.key)) return said === null || (said === 'false' && foldKey(d.key) === 'aws:viaawsservice');
+    if (fixed === undefined) return true;
+    // Without a second factor the key is absent, or says so.
+    if (foldKey(d.key) === 'aws:multifactorauthpresent' && said === 'false') return true;
     if (fixed === null || typeof fixed === 'string') return said === fixed;
     const list = new Set(said === null ? [] : [said].flat());
     return list.size === fixed.size && [...list].every((x) => fixed.has(x));
@@ -247,10 +275,21 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       at('FAILED', 'UNKNOWN', 'the request is not the act of the step');
       continue;
     }
-    const earlier = new Set(walked.places.slice(0, i).map((p) => p.stepId));
-    const before = requests.data.filter((r) => earlier.has(r.stepId)).flatMap(instantsOf);
-    if (Math.min(...own.flatMap(instantsOf)) < Math.max(...before)) {
+    const during = (from: number, to: number): Instants => instantsOf(requests.data.filter((r) => walked.places.slice(from, to).some((p) => p.stepId === r.stepId)));
+    const [now, before] = [during(i, i + 1), during(0, i)];
+    if (!now.read) {
+      at('FAILED', 'UNKNOWN', 'the request declares a time that is not read');
+      continue;
+    }
+    if (Math.min(...now.calls) < Math.max(...before.calls, ...before.issues)) {
       at('FAILED', 'UNKNOWN', 'the request cannot come after one of an earlier step');
+      continue;
+    }
+    // The credentials of the place are issued after every step up to the one that gives them, and before each use.
+    const next = walked.places.findIndex((p) => p.stepId === place.caller.session) + 1;
+    const [until, uses] = [during(0, next), during(next, i + 1)];
+    if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...now.issues) > Math.min(...uses.calls)) {
+      at('FAILED', 'UNKNOWN', 'the credentials of the request cannot be issued at that time');
       continue;
     }
     if (place.more && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {

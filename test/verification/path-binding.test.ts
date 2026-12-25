@@ -393,16 +393,16 @@ describe('the outcome of a path', () => {
     return [h.outcome, v.outcome, v.dependsOn];
   };
   const other = (): Candidate => ({ ...chain(), goal: { ...chain().goal, action: 's3:GetObject' } });
-  const mfa: HistoryCase = {
-    inline: { ask: doc(allow({ Bool: { 'aws:MultiFactorAuthPresent': 'true' } })) },
-    requests: { s2: { declaredContext: [{ key: 'aws:MultiFactorAuthPresent', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'mfa', scope: 'per-request' } }] } },
-    domains: { s2: [{ key: 'aws:MultiFactorAuthPresent', valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }] },
+  const tls: HistoryCase = {
+    inline: { ask: doc(allow({ Bool: { 'aws:SecureTransport': 'true' } })) },
+    requests: { s2: { declaredContext: [{ key: 'aws:SecureTransport', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }] } },
+    domains: { s2: [{ key: 'aws:SecureTransport', valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }] },
   };
 
   it.each([
     ['every step allowed', {}, 'VALIDATED', null],
     ['the second step denied', { inline: { ask: doc(allow(), deny()) } }, 'REJECTED', null],
-    ['the second step on one key', mfa, 'CONDITIONAL', 'aws:multifactorauthpresent'],
+    ['the second step on one key', tls, 'CONDITIONAL', 'aws:securetransport'],
     ['a step without a known answer', { groups: groupsOf({ groupsTruncated: true }, 'AIDAEXAMPLEEXAMPLE01') }, 'UNKNOWN', null],
   ] as const)('%s: the outcome of the whole history, and only when the path is bound', async (_name, c, outcome, dependsOn) => {
     expect(await outcomeOf(c, chain())).toEqual([outcome, outcome, dependsOn]);
