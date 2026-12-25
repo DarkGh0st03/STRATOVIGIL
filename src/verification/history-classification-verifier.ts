@@ -165,20 +165,19 @@ function instantsOf(requests: readonly PositionRequest[]): Instants {
 const wholeSeconds = (at: number): number => at - (((at % 1000) + 1000) % 1000);
 
 type Between = readonly [least: number, most: number];
-const wholeSecondsOr = (at: number): number => (Number.isFinite(at) ? wholeSeconds(at) : at);
 
 /**
  * When a step can have given its credentials, in whole seconds. That is one
  * operation with its request: the instant is that of the request where it says
- * one. Where it is silent the step still came after those before it, and
- * before its own credentials ended. A domain of several instants leaves none
- * that is right with all of them: the least is then above the most.
+ * one. Where it is silent the step still came before its own credentials ended;
+ * that it came after the steps before it is asked of every issue already. A
+ * domain of several instants leaves none that is right with all of them: the
+ * least is then above the most.
  */
 function whenGiven(places: readonly Place[], giver: number, during: (from: number, to: number) => Instants): Between {
   const { calls } = during(giver, giver + 1);
   if (calls.length > 0) return [Math.max(...calls.map(wholeSeconds)), Math.min(...calls.map(wholeSeconds))];
-  const earlier = during(0, giver + 1);
-  return [wholeSecondsOr(Math.max(...earlier.calls, ...earlier.issues)), endOf(places, giver, giver + 1, during)];
+  return [-Infinity, endOf(places, giver, giver + 1, during)];
 }
 
 /** The last instant at which the credentials that act at a place can be used, by what the places before `until` say of their issue. */

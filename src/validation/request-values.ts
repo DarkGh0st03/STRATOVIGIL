@@ -9,7 +9,7 @@
  * endpoints of AWS STS. The verifier has its own copy of these rules.
  */
 import type { RequestSpec } from '../domain/index.js';
-import { isCidr, parseIpv6, parseIsoDate } from './atoms.js';
+import { MULTIVALUED_KEYS, isCidr, parseIpv6, parseIsoDate } from './atoms.js';
 
 export interface Bounds {
   /** Whether the key may be missing from the request, or hold no value. */
@@ -22,6 +22,8 @@ export interface Bounds {
    */
   readonly values?: 'any' | 'form';
   readonly count?: number;
+  /** Whether a text that a policy compares the key with can be met, where that is not a value itself. */
+  readonly met?: (text: string) => boolean;
   readonly rule: string;
 }
 
@@ -77,9 +79,9 @@ const ALWAYS: ReadonlySet<string> = new Set(['aws:currenttime', 'aws:epochtime',
 /** Blocks of IPv4 that no public address is in: this network, private, shared, loopback, link-local, multicast and reserved. */
 const NOT_PUBLIC: readonly (readonly [number, number])[] = [[0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8], [0xa9fe0000, 16], [0xac100000, 12], [0xc0a80000, 16], [0xe0000000, 3]];
 
-/** Whether an address, or some address of a block, is public. A text that is neither is not judged here: no condition reads it. */
-export function isPublic(text: string): boolean {
-  if (!isCidr(text)) return true;
+/** Whether a text is a public address, or a block that holds one. */
+function isPublic(text: string): boolean {
+  if (!isCidr(text)) return false;
   const [address = '', length] = text.split('/');
   if (address.includes(':')) {
     // Global unicast is 2000::/3; a shorter block holds it only when its own bits do not leave it.
@@ -92,6 +94,11 @@ export function isPublic(text: string): boolean {
 }
 
 const written = (fits: (value: string) => boolean, rule: string, count?: number): Bounds => ({ absent: true, fits, values: 'form', ...(count === undefined ? {} : { count }), rule });
+/** Services whose keys hold one value unless they are listed as holding several. The keys of a web identity, some of which hold several, are not judged. */
+const SERVICES: ReadonlySet<string> = new Set(['aws', 'sts', 'iam', 'ec2', 'lambda', 'ssm', 'codebuild', 'glue', 'identitystore', 'saml']);
+/** Whether AWS documents the key with one value: a list of values, also of one, is then in no request. */
+export const holdsOne = (key: string): boolean => SERVICES.has(key.split(':')[0] ?? '') && !MULTIVALUED_KEYS.has(key);
+
 const matching = (form: RegExp) => (value: string): boolean => form.test(value);
 const TAG = /^(?:aws:(?:principal|resource|request)|iam:resource)tag\/(.*)$/su;
 
@@ -112,7 +119,11 @@ function formOf(key: string): Bounds | null {
     case 'ec2:roledelivery':
       return written(matching(/^[12](?:\.0+)?$/u), 'the version of the metadata service is 1.0 or 2.0', 2);
     case 'aws:sourceip':
-      return written(isPublic, 'the source address of a request that uses no VPC endpoint is public');
+      return { ...written((v) => !v.includes('/') && isPublic(v), 'the source address of a request that uses no VPC endpoint is one public address'), met: isPublic };
+    case 'aws:currenttime':
+    case 'aws:epochtime':
+    case 'aws:tokenissuetime':
+      return { absent: true, fits: (v) => secondOf(v) !== null, values: 'any', rule: `the value of ${key} is not read as a time` };
     default:
       return null;
   }

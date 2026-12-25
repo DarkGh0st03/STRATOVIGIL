@@ -353,6 +353,30 @@ describe('a supplied path', () => {
     expect(await outcome({ requests: says('aws:userid', OTHER_ID, 's1') })).toEqual(['VERIFIED', 'UNKNOWN']);
   });
 
+  it('has credentials of one issue, and remembers their last use', async () => {
+    // The session of the first step makes two requests: a change, and then a role assumption.
+    const two = (change: Values, next: Values): HistoryCase => ({ changes: [{ op: 'delete', name: 'none' }], requests: { o1: { declaredContext: says(change) }, s2: { declaredContext: says(next) } } });
+    type Values = Readonly<Record<string, string>>;
+    const says = (values: Values) => Object.entries(values).map(([key, value]) => assumed(key, value));
+    const [NOW, ISSUED] = ['aws:CurrentTime', 'aws:TokenIssueTime'];
+    const plain = (await classify(two({}, {}))).claim;
+    const cases: readonly [Values, Values, string | null, string][] = [
+      [{ [ISSUED]: '2026-12-01T10:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, null, ''],
+      [{ [ISSUED]: '2026-12-01T10:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:01Z' }, 'aws:tokenissuetime is not the time of the step that gives the credentials', 'the credentials are not issued when the step gives them'],
+      [{ [NOW]: '2026-12-01T22:00:00Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, null, ''],
+      [{ [NOW]: '2026-12-01T22:00:01Z' }, { [ISSUED]: '2026-12-01T10:00:00Z' }, 'it is not established that the credentials are still valid at the time of a request that they make', 'the credentials of the request may have ended'],
+    ];
+    for (const [change, next, why, detail] of cases) {
+      const { input, claim } = await classify(two(change, next));
+      const reasons = claim.positions.find((p) => p.stepId === 's2')?.reasons.map((r) => r.source);
+      expect(reasons, JSON.stringify([change, next])).toEqual(why === null ? [] : [why]);
+      const f = await verify({ ...structuredClone(plain), binding: claim.binding }, input);
+      const said = f.positions.find((p) => p.stepId === 's2')?.detail;
+      if (why === null) expect(said).not.toMatch(/credentials/u);
+      else expect(said).toBe(detail);
+    }
+  });
+
   it('begins with long-term credentials, which have no issue time', async () => {
     const says = (key: string, value: string | null, step: string): HistoryCase => ({ requests: { [step]: { declaredContext: [assumed(key, value)] } } });
     const domain = (key: string): DeclaredKeyDomain => ({ key, valued: 'single', absent: true, empty: false, values: ['true'], assumptionId: 'd' });

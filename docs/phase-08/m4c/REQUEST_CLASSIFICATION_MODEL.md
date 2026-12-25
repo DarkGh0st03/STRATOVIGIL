@@ -95,8 +95,17 @@ has a place of its own for it. What cannot be true leaves the request
 | the same keys, for a role | those of one origin. `ec2:SourceInstanceArn` and `ec2:RoleDelivery` are there together or not at all |
 | `aws:MultiFactorAuthPresent` | for a user whose `aws:TokenIssueTime` is declared absent, not `false`: with long-term credentials the key [is not there](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) |
 
+A key that AWS documents with one value has no list, not even of one value. A
+declared list and a domain of lists are refused for it, and where the policies
+compare it only with set operators it does not vary. This holds for every key of
+`aws:`, `sts:`, `iam:`, `ec2:`, `lambda:`, `ssm:`, `codebuild:`, `glue:`,
+`identitystore:` and `saml:` that is not
+[listed as holding several](#lists-tested-as-single-values).
+
 The form of these values is checked too, as AWS writes them:
 
+- `aws:CurrentTime`, `aws:EpochTime` and `aws:TokenIssueTime` are an ISO 8601
+  date with its zone, a day alone or a whole number of seconds;
 - booleans are `true` or `false`, in lower case;
 - `aws:RequestedRegion` looks like the code of a Region;
 - `sts:RoleSessionName` has 2 to 64 characters and `sts:ExternalId` 2 to 1224,
@@ -106,7 +115,7 @@ The form of these values is checked too, as AWS writes them:
   [longest session of a user](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetSessionToken.html);
 - `ec2:RoleDelivery` is `1.0` or `2.0`;
 - a tag has a key of 1 to 128 characters and a value of at most 256;
-- `aws:SourceIp` is a public address: the request is declared to use no VPC
+- `aws:SourceIp` is one public address, and no block: the request is declared to use no VPC
   endpoint.
 
 Some of this is a reading of the project and no sentence of AWS. A request
@@ -129,7 +138,11 @@ with the evidence:
 - the time as such, and a Region that has the right form and does not exist;
 - the second factor of a user. `true` is accepted with long-term credentials
   too, because the call of `sts:AssumeRole` can bring the code itself;
-- the text of an ARN, an agent or another identifier.
+- the text of an ARN, an agent or another identifier;
+- a list for a key of a web identity, such as `accounts.google.com:amr`: some
+  of them hold several values, and no list here says which;
+- the age of a second factor beside long-term credentials, though the code then
+  comes with the call itself.
 
 In a history the origin of the credentials is known, and
 more declarations are refused ([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
@@ -232,8 +245,12 @@ it is the same in every state.
   left.
 - A declared value and a declared domain are used as they are written, once they
   have passed those rules.
-- A date that has passed still appears as a condition. So does a pattern with
-  a wildcard that no value of the right form matches.
+- Whether a condition holds always, or never, over the values that can occur is
+  not asked, and such a key still appears as the one that decides. Examples are
+  a date that has passed, a pattern with a wildcard that no value of the right
+  form matches, `aws:MultiFactorAuthAge` below 0 or from 0 on,
+  `ec2:RoleDelivery` below 1 or from 1 on, and blocks of `aws:SourceIp` that
+  together cover every address.
 - The list of forms was copied from the
   [global keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html)
   and the

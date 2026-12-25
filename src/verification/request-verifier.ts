@@ -58,7 +58,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
 import { NO_SET_OPERATOR, comparesOtherwise, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
-import { bound, canHave, saidFor, secondIn, takesTooMuch } from './possible-values.js';
+import { bound, canHave, isSingle, saidFor, secondIn, takesTooMuch } from './possible-values.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
 import { contradictsManaged, groupPolicies } from './group-policies.js';
@@ -367,7 +367,7 @@ function statesOf(keys: readonly string[], tests: readonly ConditionTest[], quan
         value.state === 'known-absent' ? single('D', null) : typeof value.value === 'string' ? single('D', value.value) : { valued: 'multi', classification: 'D', absent: false, empty: value.value.length === 0, values: [...new Set(value.value)] };
       if (known !== null) {
         if (JSON.stringify(known) !== JSON.stringify(declared)) return no(`the declaration of ${d.key} contradicts the evidence`);
-      } else if (d.justification.kind !== 'environment' && !possible(key, declared.absent || declared.empty, declared.values === 'any' ? [] : declared.values, a, spec, ev)) {
+      } else if (d.justification.kind !== 'environment' && ((value.state === 'present' && typeof value.value !== 'string' && isSingle(key)) || !possible(key, declared.absent || declared.empty, declared.values === 'any' ? [] : declared.values, a, spec, ev))) {
         return no(`the declaration of ${d.key} contradicts the request`);
       } else if (d.justification.kind === 'declared-assumption') {
         one = declared;
@@ -390,12 +390,12 @@ function statesOf(keys: readonly string[], tests: readonly ConditionTest[], quan
       fixed.add(key);
     } else if (domain !== undefined) {
       // Every state has to be one that can occur: otherwise the key may seem to decide where it does not.
-      if (((domain.absent || domain.empty) && !possible(key, true, [], a, spec, ev)) || domain.values.some((v) => !possible(key, false, [v], a, spec, ev))) return no(`the domain of ${domain.key} contradicts the request`);
+      if ((domain.valued === 'multi' && isSingle(key)) || ((domain.absent || domain.empty) && !possible(key, true, [], a, spec, ev)) || domain.values.some((v) => !possible(key, false, [v], a, spec, ev))) return no(`the domain of ${domain.key} contradicts the request`);
       assumptions.add(listing(domain.assumptionId, `values of context key ${domain.key}`));
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {
       const multi = quantified.has(key);
-      const varies = d !== undefined && !strange.has(key) && !partlyFixed(key, tests, a, spec, ev);
+      const varies = d !== undefined && !strange.has(key) && !(multi && isSingle(key)) && !partlyFixed(key, tests, a, spec, ev);
       const always = varies && !possible(key, true, [], a, spec, ev);
       all.set(key, { ...UNKNOWN_KEY, classification: varies ? 'V' : 'U', valued: multi ? 'multi' : 'single', absent: !always, empty: multi && !always });
     }

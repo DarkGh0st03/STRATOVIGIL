@@ -154,6 +154,12 @@ describe('the credentials of a request', () => {
       }
     }
     await refused('role', { said: says({ 'codebuild:BuildArn': 'x', 'lambda:SourceFunctionArn': 'x' }) }, []);
+    // A key that says nothing of an origin is no other origin.
+    for (const [key, value] of [['aws:PrincipalTag/team', 'blue'], ['aws:RequestedRegion', 'eu-south-1'], ['aws:SourceIdentity', 'someone'], [ISSUED, NOON]] as const) {
+      const s = { said: says({ 'lambda:SourceFunctionArn': 'x', [key]: value }) };
+      if (key !== 'aws:SourceIdentity') await accepted('role', s);
+      else expect((await classified('role', doc(allow()), s)).classification.reasons.map((r) => r.code)).not.toContain('context-inconsistent-with-evidence');
+    }
     // Two keys of one origin.
     await accepted('role', { said: says({ 'glue:RoleAssumedBy': 'glue.amazonaws.com', 'glue:CredentialIssuingService': 'glue.amazonaws.com' }) });
     await accepted('role', { said: says({ 'saml:sub': 'x', 'saml:namequalifier': 'y' }) });
@@ -196,6 +202,45 @@ describe('a request', () => {
     for (const key of [NOW, 'aws:RequestedRegion', 'aws:UserAgent', 'sts:RoleSessionName']) expect(await outcome('role', doc(allow({ Null: { [key]: 'false' } })), { said: [environment(key)] })).toEqual(['VERIFIED', 'VALIDATED', null]);
   });
 
+  it('has one value of a key that AWS documents with one, and no list', async () => {
+    const lists: readonly [string, readonly string[], object, readonly Who[]][] = [
+      ['aws:RequestedRegion', ['eu-west-1', 'us-east-1'], { 'ForAnyValue:StringEquals': { 'aws:RequestedRegion': 'eu-west-1' } }, ALL],
+      ['aws:SourceIp', ['203.0.113.1', '198.51.100.1'], { 'ForAnyValue:IpAddress': { 'aws:SourceIp': '203.0.113.0/24' } }, ALL],
+      [NOW, [NOON, after(86_400)], { 'ForAllValues:DateGreaterThan': { [NOW]: after(-1) } }, ALL],
+      ['aws:SecureTransport', ['true', 'true'], { 'ForAnyValue:Bool': { 'aws:SecureTransport': 'true' } }, ALL],
+      [MFA, ['true', 'false'], { 'ForAnyValue:Bool': { [MFA]: 'true' } }, ['user']],
+      ['sts:RoleSessionName', ['aa', 'bb'], { 'ForAnyValue:StringEquals': { 'sts:RoleSessionName': 'aa' } }, ALL],
+      ['aws:PrincipalTag/team', ['blue', 'red'], { 'ForAnyValue:StringEquals': { 'aws:PrincipalTag/team': 'blue' } }, ALL],
+      ['aws:SourceArn', ['arn:x', 'arn:y'], { 'ForAnyValue:StringEquals': { 'aws:SourceArn': 'arn:x' } }, ALL],
+      ['lambda:SourceFunctionArn', ['x', 'y'], { 'ForAnyValue:StringEquals': { 'lambda:SourceFunctionArn': 'x' } }, ROLES],
+      ['saml:sub', ['x', 'y'], { 'ForAnyValue:StringEquals': { 'saml:sub': 'x' } }, ROLES],
+    ];
+    for (const [key, values, condition, callers] of lists) for (const who of callers) {
+      await refused(who, { said: [assumed(key, [...values])] });
+      await refused(who, { said: [assumed(key, [values[0] ?? ''])] });
+      await refused(who, { domains: [{ ...among(key, values), valued: 'multi' }] });
+      expect(await outcome(who, doc(allow(condition)), { said: [assumed(key, [...values])] }), key).toEqual(['VERIFIED', 'UNKNOWN', null]);
+      // Said to vary, it does not go through the sets of a list.
+      expect(await outcome(who, doc(allow(condition)), { said: [environment(key)] }), key).toEqual(['VERIFIED', 'UNKNOWN', null]);
+    }
+    // Keys that hold several, by the lists of AWS, or that no list here judges.
+    const some = (key: string, value: string): object => doc(allow({ 'ForAnyValue:StringEquals': { [key]: value } }));
+    // The evaluator does not read the first two, so no condition is about them here.
+    for (const key of ['saml:edupersonaffiliation', 'accounts.google.com:amr', 'aws:CalledVia']) expect(await outcome('role', doc(allow()), { said: [assumed(key, ['x', 'y'])] }), key).toEqual(['VERIFIED', 'VALIDATED', null]);
+    expect(await outcome('role', some('aws:CalledVia', 'x'), { said: [assumed('aws:CalledVia', ['x', 'y'])] })).toEqual(['VERIFIED', 'VALIDATED', null]);
+    expect(await outcome('role', some('aws:CalledVia', 'x'), { said: [environment('aws:CalledVia')] })).toEqual(['VERIFIED', 'CONDITIONAL', 'aws:calledvia']);
+  });
+
+  it('has a time that is read as one', async () => {
+    for (const who of ALL) for (const [key, good] of [[NOW, NOON], [EPOCH, inSeconds(NOON)], [ISSUED, NOON]] as const) {
+      for (const value of ['soon', 'true', '2026-13-01T00:00:00Z']) {
+        for (const s of eachWay(key, value, good)) await refused(who, s);
+        expect(await outcome(who, doc(allow({ Null: { [key]: 'false' } })), { said: [assumed(key, value)] })).toEqual(['VERIFIED', 'UNKNOWN', null]);
+      }
+      await accepted(who, { said: says({ [key]: good }) });
+    }
+  });
+
   it('reaches AWS STS only over TLS', async () => {
     const TLS = 'aws:SecureTransport';
     for (const who of ALL) for (const s of eachWay(TLS, 'false', 'true')) await refused(who, s);
@@ -219,7 +264,7 @@ describe('a request', () => {
     [`aws:PrincipalTag/${'k'.repeat(128)}`, [], ['v'], ALL],
     [AGE, ['-5', '1.5', 'short', '129601'], ['0', '129600'], ['user']],
     [DELIVERY, ['3.0', '0', '1.5', 'v2'], ['1.0', '2.0', '2'], ROLES],
-    ['aws:SourceIp', ['10.0.0.1', '172.16.5.4', '172.31.255.255', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.1', '224.0.0.1', '255.255.255.255', '::1', 'fe80::1', 'fd00::1'], ['8.8.8.8', '172.15.0.1', '172.32.0.1', '100.128.0.1', '203.0.113.7', '223.255.255.255', '2001:db8::1', '3fff::1'], ALL],
+    ['aws:SourceIp', ['10.0.0.1', '172.16.5.4', '172.31.255.255', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.1', '224.0.0.1', '255.255.255.255', '::1', 'fe80::1', 'fd00::1', 'hello', '7', '203.0.113.0/24', '0.0.0.0/0', '::ffff:8.8.8.8'], ['8.8.8.8', '172.15.0.1', '172.32.0.1', '100.128.0.1', '203.0.113.7', '223.255.255.255', '2001:db8::1', '3fff::1'], ALL],
   ])('has %s only in the form that AWS writes', async (key, bad, good, callers) => {
     const other = good[0] ?? 'v';
     for (const who of callers) {
@@ -241,6 +286,10 @@ describe('a request', () => {
     ['role', { IpAddress: { 'aws:SourceIp': '172.16.0.0/11' } }, 'aws:sourceip', true],
     ['role', { IpAddress: { 'aws:SourceIp': 'fd00::/8' } }, 'aws:sourceip', false],
     ['role', { IpAddress: { 'aws:SourceIp': '2001:db8::/32' } }, 'aws:sourceip', true],
+    ['role', { IpAddress: { 'aws:SourceIp': '::/2' } }, 'aws:sourceip', true],
+    ['role', { IpAddress: { 'aws:SourceIp': '::/1' } }, 'aws:sourceip', true],
+    ['role', { IpAddress: { 'aws:SourceIp': '8000::/1' } }, 'aws:sourceip', false],
+    ['role', { IpAddress: { 'aws:SourceIp': '4000::/2' } }, 'aws:sourceip', false],
     ['role', { NumericEquals: { [DELIVERY]: '3' } }, DELIVERY.toLowerCase(), false],
     ['role', { NumericEquals: { [DELIVERY]: ['1', '2'] } }, DELIVERY.toLowerCase(), false],
     ['user', { NumericLessThan: { [AGE]: '3600' } }, AGE.toLowerCase(), true],

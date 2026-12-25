@@ -271,7 +271,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
       continue;
     }
     if (domain !== undefined && entry?.value.state !== 'present-unknown-value') {
-      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values, domain: true }, prepared.resolution, prepared.spec);
+      const against = contradiction(key, { none: domain.absent || domain.empty, values: domain.values, list: domain.valued === 'multi', domain: true }, prepared.resolution, prepared.spec);
       if (against !== null) {
         reasons.add('domain-against-evidence', 'context', domain.key, against);
         return finish('unknown');
@@ -285,7 +285,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     const compared = extractions.flatMap((e) => e.atoms.filter((a) => a.keyNormalized === key && a.family !== 'null'));
     const multi = compared.length > 0 && compared.every((a) => a.quantifier !== null);
     // Where a condition reads the key as something else, some of the states it would be split over cannot occur.
-    const varies = entry?.classification !== 'V' ? null : readsAnotherForm(key, compared) ? 'limited' : varying(key, prepared.resolution, prepared.spec, writtenIn(compared));
+    const varies = entry?.classification !== 'V' ? null : readsAnotherForm(key, compared) ? 'limited' : varying(key, prepared.resolution, prepared.spec, writtenIn(compared), multi);
     states.set(key, { valued: multi ? 'multi' : 'single', classification: varies === null || varies === 'limited' ? 'U' : 'V', absent: varies === 'open' || (varies !== 'present' && entry?.value.state !== 'present-unknown-value'), empty: multi && varies !== 'present', values: 'any' });
   }
   for (const [key, d] of declared) if (referenced.has(key)) reasons.add('domain-for-determined-key', 'context', d.key, `assumption ${d.assumptionId}`);

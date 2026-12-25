@@ -6,7 +6,7 @@
  * the two forgets is still asked by the other. Keys are folded.
  */
 import type { RequestSpec } from '../domain/index.js';
-import { foldKey, readBlock, readInstant, readNumber, type ConditionTest, type Span } from './condition-reading.js';
+import { foldKey, holdsList, readBlock, readInstant, readNumber, type ConditionTest, type Span } from './condition-reading.js';
 
 /** Hours that credentials can be used after their issue. For a role that is a choice of the project where a service gave them. */
 export const HOURS = Object.freeze({ ofRole: 12, ofRoleAskedByRole: 1, ofUser: 36 });
@@ -55,7 +55,7 @@ const ONE = 10n ** 30n;
 /** Seconds, whole, and not more than credentials with a second factor last. */
 const isAge = (n: bigint | null): boolean => n !== null && n >= 0n && n % ONE === 0n && n <= BigInt(HOURS.ofUser * 3600) * ONE;
 
-/** Whether AWS can write this text as a value of the key. A text of another type than an address is left to those who read it. */
+/** Whether AWS can write this text as a value of the key. */
 function wellFormed(key: string, text: string): boolean {
   if (TRUE_OR_FALSE.test(key)) return text === 'true' || text === 'false';
   if (A_TAG.test(key)) {
@@ -73,8 +73,13 @@ function wellFormed(key: string, text: string): boolean {
   if (key === 'ec2:roledelivery') return ['1', '2'].some((v) => readNumber(text) === readNumber(v));
   if (key !== 'aws:sourceip') return true;
   const block = readBlock(text);
-  return block === null || onTheInternet(block);
+  // One address: a block is for a policy.
+  return block !== null && !text.includes('/') && onTheInternet(block);
 }
+
+const OF_ONE_TIME = /^aws:(?:currenttime|epochtime|tokenissuetime)$/u;
+/** Whether the key has a single value, so that no request gives it a list. A web identity has keys of both kinds and AWS lists them elsewhere: they are left out. */
+export const isSingle = (key: string): boolean => /^(?:aws|sts|iam|ec2|lambda|ssm|codebuild|glue|identitystore|saml):/u.test(key) && !holdsList(key);
 
 const isSts = (spec: RequestSpec): boolean => foldKey(spec.action).startsWith('sts:');
 const isAlways = (key: string, spec: RequestSpec): boolean => IN_EVERY_REQUEST.test(key) || (key === 'sts:rolesessionname' && foldKey(spec.action) === 'sts:assumerole');
@@ -109,6 +114,7 @@ export function canHave(key: string, values: readonly string[], user: boolean, s
   if (values.length > 0 && user && (giverOf(key) !== undefined || NEVER_OF_A_USER.test(key))) return false;
   // AWS STS has no endpoint without TLS; other services do.
   if (key === 'aws:securetransport' && isSts(spec) && values.some((v) => v !== 'true')) return false;
+  if (OF_ONE_TIME.test(key) && values.some((v) => Number.isNaN(secondIn(v)))) return false;
   return values.every((v) => wellFormed(key, v)) && fitsTheOthers(key, values, user, spec);
 }
 

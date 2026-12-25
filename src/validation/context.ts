@@ -30,7 +30,7 @@
 import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
-import { certain, documentedBounds, limitEachOther, secondOf, type Bounds } from './request-values.js';
+import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
 export const CONTEXT_BUILDER_VERSION = '0.5.0';
@@ -247,9 +247,11 @@ function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSp
  * declaration gives one state and a domain gives several: each has to be
  * possible. One that is not could be the only one that is allowed, or the
  * only one that is denied, and the outcome would seem to depend on the key.
- * `none` is the key being absent or without values.
+ * `none` is the key being absent or without values, and `list` that its values
+ * are given as a list.
  */
-export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[]; readonly domain?: true }, resolution: PolicyResolution, spec: RequestSpec): string | null {
+export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[]; readonly list: boolean; readonly domain?: true }, resolution: PolicyResolution, spec: RequestSpec): string | null {
+  if (said.list && holdsOne(key.toLowerCase())) return `${key} has one value, and not a list`;
   return boundsOf(key.toLowerCase(), resolution, spec, said.domain).find((b) => (said.none && !b.absent) || !said.values.every((v) => b.fits(v)))?.rule ?? null;
 }
 
@@ -259,11 +261,13 @@ export function contradiction(key: string, said: { readonly none: boolean; reado
  * states it would be split over cannot occur, and it is not one that decides.
  * `compared`: the texts that the policies compare it with. One that no request
  * has would be a state of its own, and so would "none of these" when they are
- * all that there are.
+ * all that there are. `asList`: the policies compare it as a list, and a key
+ * with one value has no such states.
  */
-export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec, compared: readonly string[]): 'open' | 'present' | 'limited' {
+export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec, compared: readonly string[], asList: boolean): 'open' | 'present' | 'limited' {
+  if (asList && holdsOne(key.toLowerCase())) return 'limited';
   const bounds = boundsOf(key.toLowerCase(), resolution, spec);
-  if (bounds.some((b) => b.values === undefined || (b.values === 'form' && (!compared.every((v) => b.fits(v)) || new Set(compared).size >= (b.count ?? Infinity))))) return 'limited';
+  if (bounds.some((b) => b.values === undefined || (b.values === 'form' && (!compared.every(b.met ?? b.fits) || new Set(compared).size >= (b.count ?? Infinity))))) return 'limited';
   return bounds.every((b) => b.absent) ? 'open' : 'present';
 }
 
@@ -349,7 +353,7 @@ export function buildRequestContext(input: ContextInput): BuiltContext {
     const { value } = declaration;
     const values = value.state === 'present' ? [value.value].flat() : [];
     // An environmental variable is no claim about its value.
-    const against = declaration.justification.kind === 'environment' ? null : contradiction(lower, { none: values.length === 0, values }, input.resolution, input.spec);
+    const against = declaration.justification.kind === 'environment' ? null : contradiction(lower, { none: values.length === 0, values, list: value.state === 'present' && Array.isArray(value.value) }, input.resolution, input.spec);
     if (against !== null) {
       blockers.push({ code: 'context-inconsistent-with-evidence', message: `declared ${declaration.key} contradicts the request: ${against}`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: input.resolution.principalEvidence.slice(0, 64) });
       entries.set(lower, unknownEntry(declaration.key, `declaration contradicts the request: ${against}`));
