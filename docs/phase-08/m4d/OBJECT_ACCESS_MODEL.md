@@ -146,7 +146,9 @@ Both ways also settle what the assumption says of the request itself:
 A request that declares another value of a key of these tables, or that it
 varies, contradicts itself: `UNKNOWN`, with
 `context-inconsistent-with-evidence`. The verifier works the same values out by
-itself.
+itself. The key of an encrypted object is in the region of the bucket, so a step
+that names a key of another region than the subnet's has no such request either
+(`request-mismatch`).
 
 Everything else gives `UNKNOWN`, with `network-not-derived` or, when the
 evidence contradicts itself, `network-evidence-contradicted`:

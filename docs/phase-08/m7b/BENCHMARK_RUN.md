@@ -37,7 +37,24 @@ another origin carry, such as `aws:FederatedProvider`, where the caller is a
 user, a session that a role assumption opened, or an instance. It also names what
 the credentials of an instance cannot have: the ARN of another instance, or any
 when a step launches it, as nobody knows it before.
-Unless it is there on purpose, it has to be corrected before the set is closed.
+The same code names a second factor in a request of a role, `false` for it in
+one of a user with long-term credentials, `aws:SourceArn` and
+its companions, which only a service that calls for a resource has, and in a role
+assumption the keys of a call that a service makes. Two requests of one session
+that give its credentials two issue times, or say of a second factor `false` in
+one and absent in the other, have it too. So has a request that says `none` of a
+session policy where the session was opened with one, or declares one where it
+was not: the notice then names `sessionPolicy`.
+`contradicted-time` names a time that is before one of an earlier step, an issue
+time that does not lie between the step that gives the credentials and their
+first use, a time at which the credentials have ended, and a text that is not
+read as a time. Of the times of one request it names the first that is wrong.
+`contradicted-region` names an `aws:RequestedRegion` that is not among the
+regions of the candidate: the product does not bind such a path to it.
+Unless it is there on purpose, what a notice names has to be corrected before
+the set is closed. A value that no request has, whatever the path, such as
+`false` for `aws:SecureTransport` in a role assumption, may have no notice: the
+product and the baseline are then both `UNKNOWN`.
 
 ## Protocol
 

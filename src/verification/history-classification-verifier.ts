@@ -436,6 +436,9 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   });
   if (never) return false;
   // What the history says needs no domain, and a domain could leave it out.
+  // The request of a subnet names the region of the subnet, where the step may settle another one.
+  const region = p.fixes.get('aws:requestedregion');
+  if (region !== undefined && spec.network.state === 'from-vpc-subnet' && region !== spec.network.subnetArn.split(':')[3]) return false;
   if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null || FROM_A_PROVIDER.test(foldKey(d.key)))) return false;
   // The call of a user can bring a second factor, but long-term credentials do not say that there was none.
   const none = (d: { readonly key: string }): boolean => p.caller.session === null && callerArn.split(':')[5]?.startsWith('user/') === true && foldKey(d.key) === 'aws:multifactorauthpresent';

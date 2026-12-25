@@ -21,7 +21,7 @@
  */
 import { DeclaredKeyDomain, RequestSpec, STEP_PARTS, decryptPartId, launchPartId, partId, projectedSession, type BaselineReason, type ClassificationStatus, type EntityRef, type ExposedOutcome, type PathSpec, type RequestClassification, type Snapshot } from '../domain/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { LAUNCH_KEYS, OTHER_CREDENTIALS, apartFrom, classifyRequest, inBoth, normalizeKey, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
+import { FOR_A_RESOURCE, LAUNCH_KEYS, OF_A_CALLING_SERVICE, apartFrom, classifyRequest, inBoth, normalizeKey, ofOtherCredentials, regionOfStep, sentElsewhere, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
 
 export const ISOLATED_STEP_BASELINE_VERSION = '0.5.0';
 
@@ -89,19 +89,28 @@ const NOT_OF_A_USER = ['aws:tokenissuetime', 'aws:multifactorauthpresent', 'aws:
  */
 function saysOtherwise(step: PathStep, spec: RequestSpec, domains: readonly unknown[], byUser: boolean, bySession: boolean): boolean {
   const handedOn = (key: string): boolean => bySession && key === 'sts:sourceidentity' && step.kind === 'assume-role' && step.sourceIdentity === null;
-  // Nor has a user what only a service or an identity provider puts in the credentials of a role.
-  const without = !byUser ? [] : [...(step.kind === 'assume-role' ? NOT_OF_A_USER.slice(0, 1) : NOT_OF_A_USER), ...OTHER_CREDENTIALS];
-  const settled = [...without, ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
+  // Nor has a user what only a service or an identity provider puts in the credentials of a role. No step is the call of a service, for a resource or for somebody.
+  const notOfUser = step.kind === 'assume-role' ? NOT_OF_A_USER.slice(0, 1) : NOT_OF_A_USER;
+  const without = (key: string): boolean => FOR_A_RESOURCE.includes(key) || (step.kind === 'assume-role' && OF_A_CALLING_SERVICE.includes(key)) || (byUser && (notOfUser.includes(key) || ofOtherCredentials(key)));
+  const region = regionOfStep(step);
+  const overTls = 'aws:securetransport';
+  const settled = [...(region === null ? [] : ['aws:requestedregion', overTls]), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(step.kind === 'assume-role' ? PASSED.map(([key]) => key).filter((key) => !handedOn(key)) : [])];
   const isTag = (key: string): boolean => step.kind !== 'operation' && key.startsWith(REQUEST_TAG);
   // Malformed domains are refused where the request is classified.
-  const open = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).map((d) => normalizeKey(d.key));
-  if (open.some((key) => settled.includes(key) || isTag(key))) return true;
+  const open = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).map((d) => ({ key: normalizeKey(d.key), values: d.values }));
+  // The request of a user can have a second factor of its own. It does not say that it has none.
+  const noFactor = (key: string, said: readonly string[]): boolean => byUser && key === 'aws:multifactorauthpresent' && said.includes('false');
+  if (sentElsewhere(step, spec) || open.some(({ key, values }) => without(key) || settled.includes(key) || isTag(key) || noFactor(key, values))) return true;
   return spec.declaredContext.some((d) => {
     const key = normalizeKey(d.key);
     const { value: v } = d;
-    if (without.includes(key)) return v.state === 'present' || d.justification.kind === 'environment';
+    if (without(key)) return d.justification.kind === 'environment' || (v.state === 'present' && !(key === 'aws:viaawsservice' && v.value === 'false'));
+    if (byUser && key === 'aws:multifactorauthpresent' && (d.justification.kind === 'environment' || noFactor(key, v.state === 'present' ? [v.value].flat() : []))) return true;
     // What a session hands on has one value too, whichever it is.
     if ((settled.includes(key) || handedOn(key) || isTag(key)) && d.justification.kind === 'environment') return true;
+    if (key === 'aws:requestedregion' && region !== null) return v.state !== 'present' || v.value !== region;
+    // Amazon S3 returns an object that a key encrypts only over TLS.
+    if (key === overTls && region !== null) return v.state !== 'present' || v.value !== 'true';
     if (step.kind !== 'assume-role' || handedOn(key)) return false;
     if (isTag(key)) return step.sessionTags.some((t) => t.toLowerCase() === key.slice(REQUEST_TAG.length)) !== (v.state === 'present');
     const passed = PASSED.find(([name]) => name === key)?.[1](step);

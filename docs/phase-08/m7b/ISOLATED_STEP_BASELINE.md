@@ -36,17 +36,21 @@ none of it.
    is the role, that of a reading the object. What the request declares about
    the session name, the source identity, the tags and the transitive keys must
    be what the step passes, with no domain for them, and the same holds for what
-   a launch, the key of an object or the change of a policy settle. A user has no
-   issue time of a token, no key that only a service or an identity provider
-   puts in the credentials of a role and, except in a role assumption, no second
-   factor. What a step settles, or a session hands on, does not vary either.
-   Otherwise the step is `UNKNOWN`, as in the product: one step that contradicts
-   itself is no composition. What a session has from an earlier step, such as
-   `aws:SourceIdentity`, is not compared. A session hands its source identity on,
-   so a request made by a session may have `sts:SourceIdentity` although its step
-   names none: the request is asked as it is written. Whether the value is the
-   inherited one only the path can tell, and so the product does and the baseline
-   does not.
+   a launch, the key of an object, with its region and TLS, or the change of a
+   policy settle. A user has no issue time of a token, no key that only a
+   service or an identity provider puts in the credentials of a role and, except
+   in a role assumption, no second factor; there it does not say `false` for it
+   either. No step is a call that a
+   service makes for a resource, so `aws:SourceArn` and its companions are
+   absent; a role assumption is not made by a service for somebody either. What
+   a step settles, or a session hands on, does not vary. Otherwise the step is
+   `UNKNOWN`, as in the product: one step that contradicts itself is no
+   composition. What a session has from an earlier step, such as
+   `aws:SourceIdentity`, is not compared, and neither are the times of two
+   steps. A session hands its source identity on, so a request made by a session
+   may have `sts:SourceIdentity` although its step names none: the request is
+   asked as it is written. Whether the value is the inherited one only the path
+   can tell, and so the product does and the baseline does not.
 2. A principal that is not one current identity of the initial snapshot leaves
    the step `UNKNOWN`. It is never `REJECTED` for that.
 3. A session does not exist before the step that opens it. The request is asked

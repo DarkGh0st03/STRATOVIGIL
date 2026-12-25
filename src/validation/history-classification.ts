@@ -110,18 +110,14 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set
  * or those that Amazon EC2 gave to an instance: the one the history begins
  * on, or one that a step launches.
  */
-export const OTHER_CREDENTIALS: readonly string[] = [
-  ...['federatedprovider', 'ec2instancesourcevpc', 'ec2instancesourceprivateipv4', 'chatbotsourcearn', 'signinsessionarn', 'crosspartitionsourceregion'].map((k) => `aws:${k}`),
-  ...['ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'],
-  ...['glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn'],
-];
-const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
+const OTHER_CREDENTIALS: readonly string[] = ['aws:signinsessionarn', 'identitystore:userid', 'identitystore:identitystorearn'];
+export const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
 /** What only a service that calls for one of its resources says of that resource. The caller of a step is a user or a session. */
-const FOR_A_RESOURCE: readonly string[] = ['aws:sourcearn', 'aws:sourceaccount', 'aws:sourceorgid', 'aws:sourceorgpaths'];
+export const FOR_A_RESOURCE: readonly string[] = ['aws:sourcearn', 'aws:sourceaccount', 'aws:sourceorgid', 'aws:sourceorgpaths'];
 const USER_ARN = /^arn:[^:]*:iam::[0-9]+:user\//u;
 const SECOND_FACTOR = ['aws:multifactorauthpresent', 'aws:multifactorauthage'] as const;
 /** What a service says when it makes the call. The credentials of a role assumption would then be given to that service. */
-const OF_A_CALLING_SERVICE: readonly string[] = ['aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
+export const OF_A_CALLING_SERVICE: readonly string[] = ['aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
 
 /**
  * What a request with the credentials of an instance can have for the keys
@@ -167,8 +163,14 @@ function actOf(step: Step, arnOf: (identityId: string) => string | null): readon
 }
 
 /** The region that a reading is sent to, where the step says it: that of the key of the object, which is in the region of the bucket. */
-function regionOf(step: Step): string | null {
+export function regionOfStep(step: { readonly kind: Exclude<Step['kind'], 'read-object'> } | Pick<ReadObjectStep, 'kind' | 'encryption'>): string | null {
   return step.kind === 'read-object' && step.encryption.state === 'kms' ? (step.encryption.keyArn.split(':')[3] ?? null) : null;
+}
+
+/** Whether a reading leaves a subnet of another region than that of the key of the object: its regional name is of the subnet's region. */
+export function sentElsewhere(step: Parameters<typeof regionOfStep>[0], { network }: Pick<RequestSpec, 'network'>): boolean {
+  const region = regionOfStep(step);
+  return region !== null && network.state === 'from-vpc-subnet' && network.subnetArn.split(':')[3] !== region;
 }
 
 /** What keeps a request from being the act of a step by this caller, or null. `part` is a permission it needs beside its action. */
@@ -205,9 +207,10 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   if (calledFor !== undefined) return `${calledFor} is declared, which only the request of a service has`;
   const service = step.kind === 'assume-role' ? present.find((k) => OF_A_CALLING_SERVICE.includes(k) && !(k === 'aws:viaawsservice' && declared(spec, k) === 'false')) : undefined;
   if (service !== undefined) return `${service} says that a service makes the call, and the credentials would not be given to the caller`;
-  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(regionOf(step) === null ? [] : ['aws:requestedregion', 'aws:securetransport'])];
-  const region = regionOf(step);
+  const determined = [...FOR_A_RESOURCE, ...(instance === null ? [] : ['ec2:sourceinstancearn', SECOND_FACTOR[1]]), ...(caller.session === null ? without : ['aws:sourceidentity', ...(instance === null ? SECOND_FACTOR : [])]), ...(step.kind === 'assume-role' ? [...OF_A_CALLING_SERVICE, 'sts:sourceidentity', 'sts:rolesessionname', 'aws:tagkeys', 'sts:transitivetagkeys'] : []), ...(step.kind === 'launch-instance' ? LAUNCH_KEYS : []), ...(regionOfStep(step) === null ? [] : ['aws:requestedregion', 'aws:securetransport'])];
+  const region = regionOfStep(step);
   if (region !== null && ![undefined, 'true'].includes(declared(spec, 'aws:securetransport') as string | undefined)) return 'Amazon S3 returns an object that a key encrypts only over TLS';
+  if (sentElsewhere(step, spec)) return 'the region of the subnet is not that of the step';
   if (region !== null && declared(spec, 'aws:requestedregion') !== undefined && declared(spec, 'aws:requestedregion') !== region) return 'the region of the request is not that of the step';
   // Malformed domains are refused where the request is classified.
   const fixed = (d: { readonly key: string }): boolean => determined.includes(normalizeKey(d.key)) || ofOthers(normalizeKey(d.key)) || (step.kind !== 'operation' && normalizeKey(d.key).startsWith('aws:requesttag/'));
@@ -263,20 +266,21 @@ export function unlikeChange(spec: RequestSpec, domains: PositionRequest['domain
 }
 
 /** What requests say of the session that makes them, from one step to the next. */
-class SaidBefore {
+export class SaidBefore {
   private readonly ofSession = new Map<string, string>();
 
-  /** Why a request cannot be of the session of those before it, or null. `renewed`: the credentials are those of an instance, which gets new ones while it runs. */
-  apart(caller: HistoryPrincipalRecord, renewed: boolean, spec: RequestSpec, domains: PositionRequest['domains']): string | null {
+  /** Every key, in small letters, by which a request cannot be of the session of those before it. `renewed`: the credentials are those of an instance, which gets new ones while it runs. */
+  apart(caller: Pick<HistoryPrincipalRecord, 'session'>, renewed: boolean, spec: RequestSpec, domains: PositionRequest['domains']): readonly { readonly key: string; readonly why: string }[] {
+    const found: { readonly key: string; readonly why: string }[] = [];
     const shared = sharedDeclarations(spec, domains);
     // The credentials of another session were issued once, and what is said of a second factor is the same.
     for (const key of caller.session === null ? [] : [...(renewed ? [] : ['aws:tokenissuetime']), 'aws:multifactorauthpresent']) {
       const [name, now] = [`${caller.session ?? ''} ${key}`, shared.get(key)];
       if (now === undefined) continue;
-      if ((this.ofSession.get(name) ?? now) !== now) return `${key} is not declared as in another request of the session`;
-      this.ofSession.set(name, now);
+      if ((this.ofSession.get(name) ?? now) !== now) found.push({ key, why: `${key} is not declared as in another request of the session` });
+      else if (found.length === 0) this.ofSession.set(name, now);
     }
-    return null;
+    return found;
   }
 }
 
@@ -388,7 +392,7 @@ function timesOf(keys: readonly string[], spec: RequestSpec, domains: PositionRe
 }
 
 /** What the requests of a history say of the time, from one step to the next. */
-class TimeSoFar {
+export class TimeSoFar {
   /** The last time that a request, or the issue of its credentials, has said. */
   private latest = -Infinity;
   private ofStep: number[] = [];
@@ -406,28 +410,32 @@ class TimeSoFar {
     this.renewed = begins === 'instance';
   }
 
-  /** Why a request cannot come after those of the steps before it, or null. */
-  apart(spec: RequestSpec, domains: PositionRequest['domains']): string | null {
+  /** Why a request cannot come after those of the steps before it, with the key that says so, null when only others of its step do, or null. */
+  apart(spec: RequestSpec, domains: PositionRequest['domains']): { readonly key: string | null; readonly why: string } | null {
     const own = timesOf(['aws:currenttime', 'aws:epochtime'], spec, domains);
     const issued = timesOf(['aws:tokenissuetime'], spec, domains);
     const unread = [...own, ...issued].find((t) => t.at === null);
-    if (unread !== undefined) return `the value of ${unread.key} is not read as a time`;
-    const [times, issues] = [own.map((t) => t.at ?? 0), issued.map((t) => second(t.at ?? 0))];
+    if (unread !== undefined) return { key: unread.key, why: `the value of ${unread.key} is not read as a time` };
+    const [times, issues] = [own.map((t) => t.at ?? 0), issued.map(({ key, at }) => ({ key, at: second(at ?? 0) }))];
     const early = own.find((t) => (t.at ?? 0) < this.latest);
+    const at = issues.map((t) => t.at);
     this.used = [Math.min(this.used[0], ...times), Math.max(this.used[1], ...times)];
     // The requests of one step have one time, which is compared with that of the step before.
-    this.ofStep.push(...times, ...issues);
+    this.ofStep.push(...times, ...at);
     const [from, to] = this.issued;
     // All the requests of a session, or of one step of an instance, have the credentials of one issue.
-    if (issues.length > 0) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
-    if (early !== undefined) return `${early.key} is before the time of an earlier request`;
-    if (issues.some((at) => at < second(this.given))) return 'aws:tokenissuetime is before the step that gives the credentials';
+    if (issues.length > 0) this.issued = [Math.max(from, ...at), Math.min(to, ...at)];
+    if (early !== undefined) return { key: early.key, why: `${early.key} is before the time of an earlier request` };
+    const before = issues.find((t) => t.at < second(this.given));
+    if (before !== undefined) return { key: before.key, why: 'aws:tokenissuetime is before the step that gives the credentials' };
+    const said = (issues[0] ?? own[0])?.key ?? null;
     // Also when another request of the step says one of the two.
-    if (this.issued[0] > this.used[0]) return 'aws:tokenissuetime is after a request that the credentials make';
-    if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
+    if (this.issued[0] > this.used[0]) return { key: said, why: 'aws:tokenissuetime is after a request that the credentials make' };
+    const other = issues.find((t) => t.at < from || t.at > to);
+    if (other !== undefined) return { key: other.key, why: 'aws:tokenissuetime is not the time of the step that gives the credentials' };
     // An issue that is said here is held to every use so far, and to what the steps before this one say. A request that says nothing adds nothing.
     const last = Math.max(...times, ...(issues.length > 0 ? [this.used[1], this.latest] : []));
-    return second(last) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
+    return second(last) > this.issued[1] + this.life ? { key: said, why: 'it is not established that the credentials are still valid at the time of a request that they make' } : null;
   }
 
   /** The requests that come now are those of the next step. */
@@ -547,7 +555,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
       else {
         const { data } = spec;
         const apart = time.apart(data, request.domains);
-        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind, state.snapshot)).find((w) => w !== null) ?? session.apart(caller, instance !== null, data, request.domains) ?? apart;
+        const wrong = mismatch(data, request.domains, step, caller, state.callerArn, arnOf, instance, p) ?? together.map((t) => apartFrom(data, request.domains, t.spec, t.domains, step.kind, state.snapshot)).find((w) => w !== null) ?? session.apart(caller, instance !== null, data, request.domains)[0]?.why ?? apart?.why ?? null;
         together.push({ spec: data, domains: request.domains });
         const left = Math.min(maxCells - cells, REQUEST_CLASSIFICATION_LIMITS.maxCells);
         if (wrong !== null) none(reason('request-mismatch', 'input', id, wrong));

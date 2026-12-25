@@ -187,6 +187,22 @@ describe('the permission on the key', () => {
     }
   });
 
+  it('is in the region of the subnet that the reading leaves', async () => {
+    const everything = doc({ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' });
+    const elsewhere = KEY.replace('eu-west-1', 'us-east-1');
+    for (const net of [{ policy: everything }, { policy: everything, table: NO_ROUTE }]) {
+      const c = (keyArn: string): HistoryCase => ({
+        ...base,
+        reads: { own: doc(GET, { ...USE, Resource: '*' }), key: doc(ACCOUNT), step: { encryption: { ...ENCRYPTED, keyArn } }, from: [...network(net), { arn: elsewhere, type: 'key', account: MEMBER, policy: doc(ACCOUNT) }] },
+        requests: { r1: { network: FROM_SUBNET } },
+      });
+      expect(await outcome(c(KEY))).toEqual(VALIDATED);
+      expect(reasons((await classify(c(elsewhere))).claim)).toEqual(['r1 request-mismatch: the region of the subnet is not that of the step']);
+      const f = await borrowed({ ...c(elsewhere), requests: {} }, c(elsewhere));
+      expect([f.status, f.positions.find((p) => p.stepId === 'r1')?.detail]).toEqual(['FAILED', 'the request is not the act of the step']);
+    }
+  });
+
   it('follows a request that the caller makes, and at one time', async () => {
     const mismatch = async (c: HistoryCase, why: string): Promise<void> => {
       expect(reasons((await classify(c)).claim), JSON.stringify([c.requests, c.domains])).toEqual([`${PART} request-mismatch: ${why}`]);

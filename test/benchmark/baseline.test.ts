@@ -14,7 +14,7 @@ import { classify } from '../../src/application/classify.js';
 import { classifyPath } from '../../src/application/classify-path.js';
 import { runCli } from '../../src/application/cli.js';
 import type { CommandOutcome } from '../../src/application/validate.js';
-import { isolatedSteps } from '../../src/benchmark/index.js';
+import { contradictedDeclarations, isolatedSteps } from '../../src/benchmark/index.js';
 import { BASELINE_LIMITS, BaselineResult, PathSpec, Snapshot, isolatedOutcome, type ExposedOutcome } from '../../src/domain/index.js';
 import { canonicalDigest, sha256Hex } from '../../src/foundation/index.js';
 import { SCRATCH, groupRun, printed, saved, tree, worldRun, type At, type Json } from '../application/classify-world.js';
@@ -297,6 +297,39 @@ describe('a step that cannot be asked', () => {
     }
   });
 
+  it('does not see that time goes back between two steps, which `check` names', async () => {
+    const spec = chain(BOB, [{ ...FIRST, ...says('aws:CurrentTime', '2026-11-30T11:00:00Z') }, second(APP, says('aws:CurrentTime', '2026-11-30T10:00:00Z'))]);
+    const [b, p] = [await measured(spec), await product(spec)];
+    expect([b.outcome, p['outcome'], contradictedDeclarations(PathSpec.parse(spec))]).toEqual(['VALIDATED', 'UNKNOWN', [{ code: 'contradicted-time', stepId: 's2', key: 'aws:CurrentTime' }]]);
+  });
+
+  it('leaves unknown what no request has, as the product does, or `check` names it', async () => {
+    const [now, issued, noon] = ['aws:CurrentTime', 'aws:TokenIssueTime', '2026-11-30T12:00:00Z'];
+    const together = (...all: readonly Partial<Assumption>[]): Partial<Assumption> => ({ context: all.flatMap((x) => x.context ?? []) });
+    const path = (first: Partial<Assumption>, then: Partial<Assumption> = {}): Json => chain(BOB, [{ ...FIRST, ...first }, second(APP, then)]);
+    const cases: readonly (readonly [string, Json, readonly string[]])[] = [
+      ['credentials that have ended', path({}, together(says(issued, noon), says(now, '2026-12-01T00:00:01Z'))), ['s2']],
+      ['an issue after the request', path({}, together(says(issued, noon), says(now, '2026-11-30T11:59:59Z'))), ['s2']],
+      ['credentials that have ended since the step that gave them', path(says(now, noon), says(now, '2026-12-01T00:00:01Z')), ['s2']],
+      ['a user with a key of a function', path(says('lambda:SourceFunctionArn', 'f')), ['s1']],
+      ['a user with a source identity', path(says('aws:SourceIdentity', 'someone')), ['s1']],
+      ['a user that says it has no second factor', path(says(MFA, 'false')), ['s1']],
+      ['no TLS', path(says('aws:SecureTransport', 'false')), []],
+      ['nothing said of TLS', path({}, says('aws:SecureTransport', null)), []],
+      ['a private address', path(says('aws:SourceIp', '10.0.0.1')), []],
+      ['a region that is none', path({}, says('aws:RequestedRegion', 'mars')), ['s2']],
+      ['no agent', path(says('aws:UserAgent', null)), []],
+      ['a list for one value', path(says('aws:UserAgent', ['a'])), []],
+    ];
+    for (const [what, spec, named] of cases) {
+      const [b, p] = [await measured(spec), await product(spec)];
+      const told = contradictedDeclarations(PathSpec.parse(spec)).map((n) => n.stepId);
+      expect([what, p['outcome'], told, b.outcome === 'UNKNOWN' || told.length > 0]).toEqual([what, 'UNKNOWN', named, true]);
+    }
+    const possible = path(says(now, noon), together(says(issued, noon), says(now, '2026-12-01T00:00:00Z'), says('aws:SecureTransport', 'true')));
+    expect([(await measured(possible)).outcome, (await product(possible))['outcome'], contradictedDeclarations(PathSpec.parse(possible))]).toEqual(['VALIDATED', 'VALIDATED', []]);
+  });
+
   it('has the source identity that its session hands on, as in the product', async () => {
     const handed = says('sts:SourceIdentity', 'someone');
     const [b, p] = await Promise.all([measured, product].map((f) => f(chain(BOB, [{ ...FIRST, sourceIdentity: 'someone', beside: true }, second(UNSOURCED, { ...handed, beside: true })]))));
@@ -319,16 +352,36 @@ describe('a step that cannot be asked', () => {
     const [assumes, reads] = [chain(BOB, [FIRST]), thenReads(chain(BOB, [FIRST]), `${BUCKET}/open`, { from: BOB, session: BOB })];
     const wrong = 'request-mismatch';
     // A user can pass the code of a second factor when it assumes a role, and not when it reads an object.
-    expect([asked(assumes, 0, present(MFA)), asked(assumes, 0, varies(MFA)), asked(reads, 1, {}), asked(reads, 1, never(MFA)), asked(reads, 1, present(MFA)), asked(reads, 1, varies(MFA)), asked(reads, 1, present('aws:MultiFactorAuthAge'))]).toEqual(['asked', 'asked', 'asked', 'asked', wrong, wrong, wrong]);
+    expect([asked(assumes, 0, present(MFA)), asked(assumes, 0, varies(MFA)), asked(reads, 1, {}), asked(reads, 1, never(MFA)), asked(reads, 1, present(MFA)), asked(reads, 1, varies(MFA)), asked(reads, 1, present('aws:MultiFactorAuthAge'))]).toEqual(['asked', wrong, 'asked', 'asked', wrong, wrong, wrong]);
+    // No request with long-term credentials says that it has none; that of a session can.
+    const none = { declaredContext: says(MFA, 'false').context };
+    const factor = (values: readonly string[]): readonly unknown[] => [{ key: MFA, valued: 'single', absent: true, empty: false, values, assumptionId: 'no-endpoint' }];
+    expect([asked(assumes, 0, none), asked(assumes, 0, {}, factor(['true', 'false'])), asked(assumes, 0, {}, factor(['true'])), asked(chain(BOB, [FIRST, second(APP)]), 1, none), asked(chain(BOB, [FIRST, second(APP)]), 1, {}, factor(['false']))]).toEqual([wrong, wrong, 'asked', 'asked', 'asked']);
     expect([asked(assumes, 0, varies('aws:TokenIssueTime')), asked(assumes, 0, never('aws:TokenIssueTime'))]).toEqual([wrong, 'asked']);
     // What a service or an identity provider puts in the credentials of a role a user never has; what a session has comes from an earlier step.
     for (const key of ['aws:FederatedProvider', 'lambda:SourceFunctionArn', 'ec2:SourceInstanceARN', 'ec2:RoleDelivery', 'aws:Ec2InstanceSourceVpc']) expect([key, asked(assumes, 0, present(key)), asked(reads, 1, varies(key)), asked(reads, 1, never(key))]).toEqual([key, wrong, wrong, 'asked']);
     const again = chain(BOB, [FIRST, second(APP)]);
-    expect(asked(again, 1, present('aws:FederatedProvider'))).toBe('asked');
+    for (const key of ['aws:FederatedProvider', 'saml:sub', 'accounts.google.com:aud']) expect([key, asked(again, 1, present(key)), asked(assumes, 0, present(key))]).toEqual([key, 'asked', wrong]);
+    // No call of a step is made for a resource, and none that assumes a role by a service.
+    for (const key of ['aws:SourceArn', 'aws:SourceAccount']) expect([key, asked(again, 1, present(key)), asked(reads, 1, varies(key)), asked(again, 1, never(key))]).toEqual([key, wrong, wrong, 'asked']);
+    const via = 'aws:ViaAWSService';
+    expect([asked(again, 1, present(via)), asked(again, 1, varies(via)), asked(again, 1, never(via)), asked(again, 1, { declaredContext: says(via, 'false').context }), asked(again, 1, { declaredContext: says('aws:CalledVia', 'false').context }), asked(reads, 1, present(via))]).toEqual([wrong, wrong, 'asked', 'asked', wrong, 'asked']);
+    expect(asked(again, 1, {}, [{ key: 'aws:SourceArn', valued: 'single', absent: true, empty: false, values: ['a'], assumptionId: 'no-endpoint' }])).toBe(wrong);
     // One call has one name for its session and one source identity, whichever it hands on.
     for (const key of ['sts:RoleSessionName', 'sts:SourceIdentity', 'aws:TagKeys', 'aws:RequestTag/team']) expect([key, asked(assumes, 0, varies(key)), asked(again, 1, varies(key))]).toEqual([key, wrong, wrong]);
     expect([asked(assumes, 0, varies('aws:SourceIp')), asked(again, 1, varies('aws:SourceIdentity'))]).toEqual(['asked', 'asked']);
     const launch = launches(TARGET, APP, LAST);
+    // The reading of an encrypted object is sent to the region of its key. Of what a launch asks beside its action AWS does not say it.
+    const region = 'aws:RequestedRegion';
+    const encrypted = thenReads(chain(BOB, [FIRST]), `${BUCKET}/open`, { from: BOB, session: BOB, keyArn: `arn:aws:kms:eu-west-1:${MEMBER}:key/1234abcd` });
+    const sent = (value: string | null): Json => ({ declaredContext: says(region, value).context });
+    expect([asked(encrypted, 1, sent('eu-west-1')), asked(encrypted, 1, sent('sa-east-1')), asked(encrypted, 1, never(region)), asked(encrypted, 1, varies(region)), asked(encrypted, 1, {}, [{ key: region, valued: 'single', absent: false, empty: false, values: ['eu-west-1'], assumptionId: 'no-endpoint' }])]).toEqual(['asked', wrong, wrong, wrong, wrong]);
+    // It comes only over TLS, and an object that no key encrypts also without.
+    const tls = 'aws:SecureTransport';
+    const over = (spec: Json, value: string | null): string => asked(spec, 1, { declaredContext: says(tls, value).context });
+    expect([over(encrypted, 'true'), over(encrypted, 'false'), over(encrypted, null), asked(encrypted, 1, varies(tls)), over(reads, 'false')]).toEqual(['asked', wrong, wrong, wrong, 'asked']);
+    for (const i of [0, 3]) expect([asked(launch, i, sent('sa-east-1')), asked(launch, i, varies(region))]).toEqual(['asked', 'asked']);
+    expect([asked(reads, 1, sent('sa-east-1')), asked(assumes, 0, sent('sa-east-1'))]).toEqual(['asked', 'asked']);
     for (const i of [0, 3]) {
       expect([asked(launch, i, {}), asked(launch, i, never('ec2:LaunchTemplate')), asked(launch, i, varies('ec2:LaunchTemplate')), asked(launch, i, varies('aws:RequestTag/team')), asked(launch, i, varies('aws:SourceIp'))]).toEqual(['asked', 'asked', wrong, wrong, 'asked']);
       expect(['ec2:InstanceProfile', 'aws:RequestTag/team', 'aws:SourceIp'].map((key) => asked(launch, i, {}, [{ key, valued: 'single', absent: true, empty: false, values: ['a'], assumptionId: 'no-endpoint' }]))).toEqual([wrong, wrong, 'asked']);

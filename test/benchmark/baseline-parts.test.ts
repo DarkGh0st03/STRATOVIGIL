@@ -127,6 +127,16 @@ describe('the key of an object in the baseline', () => {
       expect(await both(but(spec, 'r1.decrypt', change))).toEqual(['UNKNOWN', 'UNKNOWN', 'UNKNOWN', ['s1 VALIDATED', 'r1 VALIDATED', `r1.decrypt UNKNOWN ${code}`]]);
     }
   });
+
+  it('is in the region of the subnet that the reading leaves', async () => {
+    const from = (region: string): Json => ({ network: { state: 'from-vpc-subnet', assumptionId: 'no-endpoint', subnetArn: `arn:aws:ec2:${region}:${MEMBER}:subnet/subnet-1` } });
+    // Nothing of a network is in this evidence, so the way stays open.
+    for (const [region, code] of [['eu-west-1', 'network-not-derived'], ['us-east-1', 'request-mismatch']] as const) {
+      const [engine, outcome, p, all] = await both(but(reads('open/a', KEY), 'r1', from(region)));
+      const said = all.find((s) => s.startsWith('r1 ')) ?? '';
+      expect([engine, outcome, p, said.includes(code), said.includes('request-mismatch')], region).toEqual(['UNKNOWN', 'UNKNOWN', 'UNKNOWN', true, code === 'request-mismatch']);
+    }
+  });
 });
 
 describe('what a role assumption passes, in the baseline', () => {
