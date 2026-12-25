@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.6.3, context
-builder 0.4.3, verifier 0.12.3.
+`stratovigil.classification-verification/v0.2`. Classifier 0.7.0, context
+builder 0.5.0, verifier 0.13.0.
 
 ## What it answers
 
@@ -77,18 +77,70 @@ of `aws:CalledVia` beside a declared first or last value.
 
 The source is the AWS page on
 [global condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
-Any other key is taken as declared: `aws:SourceArn` or the second factor of a
-user, for example, is an assumption that nothing here compares with the
-evidence. So are `aws:SourceArn` and its companions for the account and the
-organization, the time as such, `aws:SecureTransport` and
-`aws:RequestedRegion`. In a history the origin of the credentials is known, and
+
+### Values that no such request has
+
+From classifier 0.7.0 every declared value, every value of a domain and every
+key that is said to vary goes through one place, which says whether the key can
+be missing and what it can hold for this caller and this action. The verifier
+has a place of its own for it. What cannot be true leaves the request
+`unknown`.
+
+| Key | What a request can have |
+| --- | --- |
+| `aws:CurrentTime`, `aws:EpochTime`, `aws:RequestedRegion`, `aws:SecureTransport`, `aws:ViaAWSService`, `aws:UserAgent`; `sts:RoleSessionName` in `sts:AssumeRole` | never absent |
+| `aws:SecureTransport` | `true` for every action of AWS STS, whose [endpoints](https://docs.aws.amazon.com/general/latest/gr/sts.html) are HTTPS only. The rule is by action: other services take HTTP too |
+| `aws:TokenIssueTime` | not after the time of the request, in whole seconds, and not more than 12 hours before it for a role, 36 for a user |
+| keys of a role session: those that EC2, Lambda, Systems Manager, CodeBuild, Glue, a chat application, SAML or a web identity adds, `aws:SourceIdentity`, the keys of the identity store and `aws:OriginIdentity/` | absent for a user |
+| the same keys, for a role | those of one origin. `ec2:SourceInstanceArn` and `ec2:RoleDelivery` are there together or not at all |
+| `aws:MultiFactorAuthPresent` | for a user whose `aws:TokenIssueTime` is declared absent, not `false`: with long-term credentials the key [is not there](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html) |
+
+The form of these values is checked too, as AWS writes them:
+
+- booleans are `true` or `false`, in lower case;
+- `aws:RequestedRegion` looks like the code of a Region;
+- `sts:RoleSessionName` has 2 to 64 characters and `sts:ExternalId` 2 to 1224,
+  among those of the
+  [API](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html);
+- `aws:MultiFactorAuthAge` is a whole number of seconds, at most 129600, the
+  [longest session of a user](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetSessionToken.html);
+- `ec2:RoleDelivery` is `1.0` or `2.0`;
+- a tag has a key of 1 to 128 characters and a value of at most 256;
+- `aws:SourceIp` is a public address: the request is declared to use no VPC
+  endpoint.
+
+Some of this is a reading of the project and no sentence of AWS. A request
+that it excludes is not said to be impossible, only not concluded:
+
+- The 12 hours are the longest duration of an `sts:AssumeRole`. For
+  credentials that a service gives, those of an EC2 instance among them, AWS
+  documents
+  [no such limit](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_manage-assume.html).
+  A single request does not say where its credentials come from, so an older
+  issue is not established for any role.
+- AWS excludes in so many words only an instance that is a managed one too.
+  That two other origins do not go together is a reading.
+- Private addresses are refused in every request without a VPC endpoint.
+
+Any other key is taken as declared, an assumption that nothing here compares
+with the evidence:
+
+- `aws:SourceArn` and its companions for the account and the organization;
+- the time as such, and a Region that has the right form and does not exist;
+- the second factor of a user. `true` is accepted with long-term credentials
+  too, because the call of `sts:AssumeRole` can bring the code itself;
+- the text of an ARN, an agent or another identifier.
+
+In a history the origin of the credentials is known, and
 more declarations are refused ([HISTORY_CLASSIFICATION_MODEL.md](HISTORY_CLASSIFICATION_MODEL.md#the-request-of-a-position)).
 
 An environmental variable makes no claim about its value, and takes every
-state of its type. Where the table says that the key is always present, its
-absence is not one of them. Where the table fixes a part of the value, or says
-that the key is absent, the key counts as unknown (class U): the outcome is not
-`CONDITIONAL` on it.
+state of its type. Where a table says that the key is always present, its
+absence is not one of them. Where a table or another declared key leaves only
+some values, or says that the key is absent, the key counts as unknown (class
+U): the outcome is not `CONDITIONAL` on it. Two keys that limit each other, such
+as the issue time and the time of the request, do not both vary or have a
+domain.
 
 ## From regions to a decision
 
@@ -173,10 +225,15 @@ it is the same in every state.
 
 - The one exception is a boolean compared as text with one of its two values,
   and only with that one.
-- A declared value and a declared domain are used as they are written.
-- Whether a value of the right form can occur is not asked. A date that has
-  passed, or a key that is always `true` where the request goes, still
-  appears as a condition.
+- From classifier 0.7.0 it is the same for a value that has the right type and
+  that no request has by the rules above: a session name of one character, a
+  block of private addresses, an age over the longest session. It is so also
+  when the policies name both versions of `ec2:RoleDelivery`, as nothing else is
+  left.
+- A declared value and a declared domain are used as they are written, once they
+  have passed those rules.
+- A date that has passed still appears as a condition. So does a pattern with
+  a wildcard that no value of the right form matches.
 - The list of forms was copied from the
   [global keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html)
   and the
@@ -288,6 +345,9 @@ reasons explain the engine and are no verified finding.
 
 ## Limits
 
+- A declared value that passes the checks is still an assumption: they exclude
+  what AWS documents as impossible, and do not show that the rest is true. The
+  list is written by hand from the pages named above.
 - IAM users: without complete
   [evidence about their groups](GROUP_POLICIES_MODEL.md) only an explicit Deny
   gives a conclusion in the engine, and the outcome is `UNKNOWN`.
@@ -306,5 +366,7 @@ reasons explain the engine and are no verified finding.
 
 Classifier 0.1.0 with verifier 0.1.0 gave `VALIDATED` in the three situations
 above. Do not rely on a conclusion of those versions: classify the request
-again. The verifier knows only its own version of the classifier and answers
+again. Classifiers before 0.7.0 accepted the values that
+[no such request has](#values-that-no-such-request-has), and could conclude on
+them. The verifier knows only its own version of the classifier and answers
 `INCONCLUSIVE` to claims of an earlier one.

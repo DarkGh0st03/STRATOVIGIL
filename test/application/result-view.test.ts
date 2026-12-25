@@ -98,7 +98,7 @@ async function classified(world: Parameters<typeof worldRun>[0], over: Parameter
   const verification = printed(await verifyRun({ workspace: at.workspace, run, evaluatorFactory: workerFactory }))['runId'] as string;
   return { workspace: at.workspace, run, verification };
 }
-const IP = { IpAddress: { 'aws:SourceIp': '10.11.0.0/16' } };
+const IP = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
 const caller = (inline: Record<string, object>, trust: object = doc(trusts())): Parameters<typeof worldRun>[0] => ({
   principals: [
     { arn: CALLER, type: 'role', trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }), inline, boundary: null },
@@ -213,7 +213,7 @@ describe('a classification of a request', () => {
     expect(v.conditional).toMatchObject({ dependsOn: 'aws:sourceip', authorization: 'not-established' });
     expect(v.rules.decisive).toEqual([]);
     expect(v.omitted.rules).toBeGreaterThan(0);
-    expect(JSON.stringify(v)).not.toContain('10.11.');
+    expect(JSON.stringify(v)).not.toContain('203.0.');
     expect((await view(p.workspace, p.run)).conditional).toBeNull();
   });
 

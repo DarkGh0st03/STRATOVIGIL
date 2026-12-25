@@ -60,7 +60,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION } from '../transitions/index.js';
 import { UNDECLARED_ELEMENTS_ASSUMPTION, UNDECLARED_ELEMENTS_SUBJECT, isRoleAssumption, permissionFor } from './added-permissions.js';
-import { extractAtoms, normalizeKey, readsAnotherForm } from './atoms.js';
+import { extractAtoms, normalizeKey, readsAnotherForm, type Atom } from './atoms.js';
 import { askedAs, buildEvaluatorCall } from './call.js';
 import { CONCLUSION_RULES_VERSION, concludeRequest } from './conclusion.js';
 import { CONTEXT_BUILDER_VERSION, contradiction, sayOneThing, varying } from './context.js';
@@ -70,7 +70,7 @@ import type { GroupSources } from './group-sources.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.6.3';
+export const REQUEST_CLASSIFIER_VERSION = '0.7.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -151,6 +151,11 @@ const BASIS = {
   'implicit-deny-complete-filter': 'complete-filter',
   'implicit-deny-required-resource-grant': 'required-resource-grant',
 } as const;
+
+/** The texts that atoms compare a key with; a pattern with a wildcard names none, and a date says only before or after. */
+const writtenIn = (atoms: readonly Atom[]): string[] =>
+  atoms.flatMap((a) =>
+    a.family === 'date' || a.family === 'null' ? [] : a.values.filter((v) => a.family !== 'string' || a.base === 'StringEquals' || a.base === 'StringNotEquals' || !/[*?]/u.test(v)).map((v) => (a.family === 'numeric' ? String(Number(v)) : v)));
 
 /** The decision of a cell from the conclusion on its witness. */
 function decide(conclusion: RequestConclusion, resolved: ResolvedRequest, unread: StatementSet, reasons: Reasons): Omit<ClassificationCell, 'regions'> {
@@ -246,9 +251,10 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   const referenced = new Set(extractions.flatMap((e) => [...e.atoms.map((a) => a.keyNormalized), ...e.unsupported.flatMap((u) => (u.key === null ? [] : [normalizeKey(u.key)]))]));
   parts.assumptions = assumptionsOf(resolved, referenced);
   // A domain says nothing of what another key about the same thing can be with each of its values. One that is certain is compared with it below.
+  const user = prepared.resolution.facts?.principal.kind === 'iam-user';
   const open = [...referenced].filter((key) => declared.has(key) || entries.get(key)?.classification === 'V');
   for (const [key, d] of declared) {
-    const other = open.includes(key) ? open.find((k) => sayOneThing(key, k, prepared.spec)) : undefined;
+    const other = open.includes(key) ? open.find((k) => sayOneThing(key, k, prepared.spec, user)) : undefined;
     if (other === undefined) continue;
     reasons.add('domain-against-evidence', 'context', d.key, `${other} is about the same thing, and varies too`);
     return finish('unknown');
@@ -279,7 +285,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     const compared = extractions.flatMap((e) => e.atoms.filter((a) => a.keyNormalized === key && a.family !== 'null'));
     const multi = compared.length > 0 && compared.every((a) => a.quantifier !== null);
     // Where a condition reads the key as something else, some of the states it would be split over cannot occur.
-    const varies = entry?.classification !== 'V' ? null : readsAnotherForm(key, compared) ? 'limited' : varying(key, prepared.resolution, prepared.spec);
+    const varies = entry?.classification !== 'V' ? null : readsAnotherForm(key, compared) ? 'limited' : varying(key, prepared.resolution, prepared.spec, writtenIn(compared));
     states.set(key, { valued: multi ? 'multi' : 'single', classification: varies === null || varies === 'limited' ? 'U' : 'V', absent: varies === 'open' || (varies !== 'present' && entry?.value.state !== 'present-unknown-value'), empty: multi && varies !== 'present', values: 'any' });
   }
   for (const [key, d] of declared) if (referenced.has(key)) reasons.add('domain-for-determined-key', 'context', d.key, `assumption ${d.assumptionId}`);

@@ -182,12 +182,12 @@ describe('a key that is there only when another one is true', () => {
     const of: Partial<DeclaredKeyDomain> = { valued: Array.isArray(value) ? 'multi' : 'single' };
     expect(await outcome(not, one)).toBe('VALIDATED');
     // Its text does not count here, where no condition reads it.
-    expect(await outcome(has, { said: [assumed(flag, 'True'), assumed(key, value)] })).toBe('VALIDATED');
+    expect(await outcome(has, { said: [assumed(flag, 'true'), assumed(key, value)] })).toBe('VALIDATED');
     for (const other of ['false', null]) {
       await refused(not, { said: [assumed(flag, other), assumed(key, value)] }, one);
       await refused(not, { said: [assumed(flag, other)], domains: [among(key, [single], of)] }, one);
-      // Without the one there is not the other.
-      expect(await outcome({ Null: { [key]: 'true' }, BoolIfExists: { [flag]: 'false' } }, { said: [assumed(flag, other), assumed(key, null)] })).toBe('VALIDATED');
+      // Without the one there is not the other. That a service calls or not is in every request.
+      expect(await outcome({ Null: { [key]: 'true' }, BoolIfExists: { [flag]: 'false' } }, { said: [assumed(flag, other), assumed(key, null)] })).toBe(flag === VIA && other === null ? 'UNKNOWN' : 'VALIDATED');
     }
     // AWS does not say that the key is always there with it.
     expect(await outcome({ Null: { [key]: 'true' }, Bool: { [flag]: 'true' } }, { said: [assumed(flag, 'true'), assumed(key, null)] })).toBe('VALIDATED');

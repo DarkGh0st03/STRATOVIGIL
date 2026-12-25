@@ -127,7 +127,7 @@ describe('a boundary that is set', () => {
     expect([seen(e), covered(e)]).toEqual([VALIDATED, { policyClass: 'permissions-boundary', applicability: 'not-applicable', completeness: 'not-applicable' }]);
   });
   it('may depend on the context, as every policy may', async () => {
-    const inside = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+    const inside = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
     const spec = { declaredContext: [environment('aws:SourceIp', 'network')] };
     for (const statements of [[allow(inside)], [allow(), deny(inside)]]) {
       const e = await ask({ policies: [limit(...statements)], more: { spec } });

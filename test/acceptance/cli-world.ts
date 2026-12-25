@@ -63,7 +63,7 @@ export async function requestCase(fixture: string, asked: Json = request(), doma
   const args = ['classify', '--workspace', at.workspace, '--run', at.run, '--request', saved('request.json', asked), '--output', 'run', ...(domains === null ? [] : ['--domains', saved('domains.json', domains)])];
   return verified(at.workspace, idOf(done(cli(...args))));
 }
-export const IP = { IpAddress: { 'aws:SourceIp': '10.11.0.0/16' } };
+export const IP = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
 export const byIp = (fixture: string): Promise<Case> => requestCase(fixture, request({ declaredContext: [environment('aws:SourceIp', 'network')] }));
 
 export function written(c: Case, format: 'json' | 'html'): Buffer {

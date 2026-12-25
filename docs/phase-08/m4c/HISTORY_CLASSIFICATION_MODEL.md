@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.6.1,
-verifier 0.6.1.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.7.0,
+verifier 0.7.0.
 
 ## What it answers
 
@@ -79,11 +79,14 @@ The credentials of a role assumption
 [hold nothing about a second factor](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_configure-api-require.html),
 also when the call that gave them had one. In a request that they make
 `aws:MultiFactorAuthPresent` is absent or `false`, and `aws:MultiFactorAuthAge`
-is absent. The user that begins can declare a second factor.
+is absent. The user that begins can declare a second factor that the call itself
+brings, or that the key is absent. It cannot declare `false`, nor that the key
+varies: long-term credentials do not carry it. A domain with `true` and the
+absence of the key holds the two states that are left.
 
 A user or a session makes each call, and no service. `aws:SourceArn`,
 `aws:SourceAccount`, `aws:SourceOrgID` and `aws:SourceOrgPaths` are absent. In a
-role assumption `aws:ViaAWSService` is absent or `false` and the
+role assumption `aws:ViaAWSService` is `false` and the
 `aws:CalledVia` keys are absent: AWS STS would give the credentials to the
 service that calls. This last rule is a reading of the project, not a sentence
 of AWS.
@@ -96,10 +99,22 @@ a domain for them.
 - The credentials of a session are issued not before the times of the steps up
   to the one that gives them, and not after a request that they make. This is
   compared in whole seconds, because an issue time has no more.
+- They are issued in the second of the request that gives them, where that
+  request declares its time: the call and its answer are one operation. AWS
+  documents no tolerance, so the second is a choice of the project. All the
+  requests of one session have the same issue time.
+- A request is made at most 12 hours after the issue of its credentials, or one
+  hour when a role session asked for them
+  ([role chaining](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html)).
+  A step that declares no time adds its own limit to the one before: if the
+  first step is at noon and the second says nothing, the third is at most 13
+  hours after noon.
+  Without any earlier time nothing is compared.
 - A text that is no ISO 8601 date with its zone, no day alone and no whole number
   of seconds is not read as a time.
 
-Otherwise the position is unknown. Two times may be the same. A time that is
+Otherwise the position is unknown: it is not established that the credentials
+are valid then. Two times may be the same. A time that is
 said to vary is not compared.
 
 A session hands its source identity on. A request to assume another role from
@@ -160,8 +175,13 @@ views and the content digest of the adapter.
 - The policy-source registry has no entry for the IAM operations that change
   policies, so those positions are unknown. They still change the state of the
   later ones.
+- The longest durations are used, not those of the role: what the evidence says of
+  `MaxSessionDuration`, and a shorter duration asked for in the call, are not
+  compared with the times.
 - A session policy that a chained session inherits leaves the history itself
   unknown.
+- Histories classified by a version before 0.7.0 with declared times are to be
+  classified again: it did not ask how long the credentials last.
 - Histories classified as `VALIDATED` or `CONDITIONAL` by version 0.1.0 are to
   be classified again: that version did not ask for the permission beside the
   action.

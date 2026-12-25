@@ -42,9 +42,10 @@ import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
 import type { GroupSources } from './group-sources.js';
 import { projectPosition } from './position-state.js';
 import { classifyRequest } from './request-classification.js';
+import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.6.1';
+export const HISTORY_CLASSIFIER_VERSION = '0.7.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -89,20 +90,16 @@ function declared(spec: RequestSpec, key: string): string | readonly string[] | 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
 
 /**
- * Keys that only credentials of another origin carry: those a service or an
- * identity provider gave to a role (IAM-KEYS, the availability of each). In
+ * Whether only credentials of another origin carry a key: those a service or
+ * an identity provider gave to a role (IAM-KEYS, the availability of each). In
  * a history the credentials are those it begins with, long-term, or those of
  * an `sts:AssumeRole` that it contains.
  */
-const OTHER_CREDENTIALS: readonly string[] = [
-  ...['federatedprovider', 'ec2instancesourcevpc', 'ec2instancesourceprivateipv4', 'chatbotsourcearn', 'signinsessionarn', 'crosspartitionsourceregion'].map((k) => `aws:${k}`),
-  ...['ec2:sourceinstancearn', 'ec2:roledelivery', 'lambda:sourcefunctionarn', 'ssm:sourceinstancearn', 'codebuild:buildarn', 'codebuild:projectarn'],
-  ...['glue:roleassumedby', 'glue:credentialissuingservice', 'identitystore:userid', 'identitystore:identitystorearn'],
-];
-/** The same for whole families: SAML, a web identity, whose prefix is the host of its provider, and the identity that a federation propagates. */
-const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || key.startsWith('saml:') || key.startsWith('aws:originidentity/') || /^[^:]*\./u.test(key);
+const OTHER_CREDENTIALS: readonly string[] = ['aws:signinsessionarn', 'identitystore:userid', 'identitystore:identitystorearn'];
+const ofOtherCredentials = (key: string): boolean => OTHER_CREDENTIALS.includes(key) || originOf(key) !== null || key.startsWith('aws:originidentity/');
 /** What only a service that calls for one of its resources says of that resource. The caller of a step is a user or a session. */
 const FOR_A_RESOURCE: readonly string[] = ['aws:sourcearn', 'aws:sourceaccount', 'aws:sourceorgid', 'aws:sourceorgpaths'];
+const USER_ARN = /^arn:[^:]*:iam::[0-9]+:user\//u;
 const SECOND_FACTOR = ['aws:multifactorauthpresent', 'aws:multifactorauthage'] as const;
 /** What a service says when it makes the call. The credentials of a role assumption would then be given to that service. */
 const OF_A_CALLING_SERVICE: readonly string[] = ['aws:viaawsservice', 'aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'];
@@ -122,6 +119,12 @@ function mismatch(spec: RequestSpec, domains: PositionRequest['domains'], step: 
   }
   // The history says what these keys hold: they do not vary, and a domain could only leave the true value out.
   if (caller.session === null && (declared(spec, 'aws:tokenissuetime') ?? null) !== null) return 'an issue time is declared for long-term credentials';
+  if (caller.session === null && USER_ARN.test(callerArn)) {
+    // A second factor can be used in the call itself; that none was used is not in a request with these credentials.
+    const inDomains = domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).filter((d) => normalizeKey(d.key) === SECOND_FACTOR[0]);
+    if ([declared(spec, SECOND_FACTOR[0]) ?? [], ...inDomains.map((d) => d.values)].flat().includes('false')) return 'long-term credentials do not say that no second factor was used';
+    if (spec.declaredContext.some((d) => d.justification.kind === 'environment' && normalizeKey(d.key) === SECOND_FACTOR[0])) return `${SECOND_FACTOR[0]} is said to vary, and long-term credentials leave it only some values`;
+  }
   const present = spec.declaredContext.filter((d) => d.value.state === 'present').map((d) => normalizeKey(d.key));
   const other = present.find(ofOtherCredentials);
   if (other !== undefined) return `${other} is declared, which the credentials of the history do not carry`;
@@ -183,9 +186,12 @@ function timesOf(keys: readonly string[], spec: RequestSpec, domains: PositionRe
 class TimeSoFar {
   /** The last time that a request, or the issue of its credentials, has said. */
   private latest = -Infinity;
-  /** The credentials that act now: what had been said when a step gave them, and the first time of a request that they make. */
+  /** The credentials that act now: what had been said when a step gave them, and the first and the last time of a request that they make. */
   private given = -Infinity;
-  private used = Infinity;
+  private used: readonly [number, number] = [Infinity, -Infinity];
+  /** When they can have been issued, in whole seconds, and how long they last. Long-term ones never end. */
+  private issued: readonly [number, number] = [-Infinity, Infinity];
+  private life = Infinity;
 
   /** Why a request cannot come after those of the steps before it, or null. */
   apart(spec: RequestSpec, domains: PositionRequest['domains']): string | null {
@@ -195,21 +201,30 @@ class TimeSoFar {
     if (unread !== undefined) return `the value of ${unread.key} is not read as a time`;
     const [times, issues] = [own.map((t) => t.at ?? 0), issued.map((t) => second(t.at ?? 0))];
     const early = own.find((t) => (t.at ?? 0) < this.latest);
-    this.used = Math.min(this.used, ...times);
+    this.used = [Math.min(this.used[0], ...times), Math.max(this.used[1], ...times)];
     this.latest = Math.max(this.latest, ...times, ...issues);
+    const [from, to] = this.issued;
+    // All the requests of a session have the credentials of one issue.
+    if (issues.length > 0) this.issued = [Math.max(from, ...issues), Math.min(to, ...issues)];
     if (early !== undefined) return `${early.key} is before the time of an earlier request`;
     if (issues.some((at) => at < second(this.given))) return 'aws:tokenissuetime is before the step that gives the credentials';
-    return issues.some((at) => at > this.used) ? 'aws:tokenissuetime is after a request that the credentials make' : null;
+    if (issues.some((at) => at > this.used[0])) return 'aws:tokenissuetime is after a request that the credentials make';
+    if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
+    return second(this.used[1]) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }
 
-  /** The step gives the credentials of the next ones. */
-  gives(): void {
-    [this.given, this.used] = [this.latest, Infinity];
+  /** The step gives the credentials of the next ones, at the time that its request says or, when it says none, before its own credentials end. */
+  gives(request: PositionRequest | undefined, chained: boolean): void {
+    const spec = RequestSpec.safeParse(request?.spec);
+    const said = spec.success ? timesOf(['aws:currenttime', 'aws:epochtime'], spec.data, request?.domains ?? []).flatMap((t) => (t.at === null ? [] : [second(t.at)])) : [];
+    this.issued = said.length > 0 ? [Math.max(...said), Math.min(...said)] : [second(this.latest), this.issued[1] + this.life];
+    this.life = 1000 * (chained ? LIFE.chained : LIFE.role);
+    [this.given, this.used] = [this.latest, [Infinity, -Infinity]];
   }
 }
 
 /** The time of an issue counts whole seconds. */
-const second = (at: number): number => Math.floor(at / 1000) * 1000;
+const second = (at: number): number => (Number.isFinite(at) ? Math.floor(at / 1000) * 1000 : at);
 
 /** Classifies every position and says what they give together. */
 export async function classifyHistory(input: ClassifyHistoryInput): Promise<ClassifyHistoryResult> {
@@ -301,9 +316,9 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
     const done = conclusion.steps[i];
     if (done?.kind === 'operation') overlayDigest = done.postOverlay;
     if (done?.kind === 'assume-role' && step.kind === 'assume-role') {
+      time.gives(request, caller.session !== null);
       caller = done.principal;
       sessionName = step.sessionName;
-      time.gives();
     }
   }
 

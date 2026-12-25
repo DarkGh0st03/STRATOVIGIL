@@ -58,15 +58,16 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, REGISTRY_VERSION, attackerChoiceRule, inChoiceDomain } from '../transitions/index.js';
 import { NO_SET_OPERATOR, comparesOtherwise, foldKey, readConditions, type ConditionTest } from './condition-reading.js';
+import { bound, canHave, saidFor, secondIn, takesTooMuch } from './possible-values.js';
 import { absentHolds, setHolds, valueHolds } from './condition-truth.js';
 import { EvidenceView } from './evidence-view.js';
 import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.12.3';
+export const REQUEST_VERIFIER_VERSION = '0.13.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.6.3', resolver: '0.6.0', contextBuilder: '0.4.3', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.7.0', resolver: '0.6.0', contextBuilder: '0.5.0', conclusionRules: '0.5.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 const ENTRY = 'sts-assume-role';
 const ACTION = 'sts:AssumeRole';
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -201,21 +202,7 @@ function otherName(key: string, spec: RequestSpec): string | null | undefined {
   return d.value.state === 'known-absent' ? null : typeof d.value.value === 'string' ? d.value.value : '\u0000';
 }
 
-/** What the request says for certain of a key, without values when it is absent; undefined when nothing. */
-function saidFor(key: string, spec: RequestSpec): readonly string[] | undefined {
-  const d = spec.declaredContext.find((x) => foldKey(x.key) === key);
-  if (d === undefined || d.justification.kind === 'environment') return undefined;
-  return d.value.state === 'known-absent' ? [] : typeof d.value.value === 'string' ? [d.value.value] : d.value.value;
-}
-
 const TIMES = ['aws:currenttime', 'aws:epochtime'];
-/** The second that a text about the time names; NaN when none. */
-function secondOf(text: string): number {
-  if (/^\d+$/u.test(text)) return Number(text);
-  // A text without its zone names another time on each machine.
-  return /^\d{4}-\d\d-\d\d(?:T.*(?:Z|[+-]\d\d:\d\d))?$/u.test(text) ? Math.floor(new Date(text).getTime() / 1000) : Number.NaN;
-}
-
 /** The keys about a second factor, with the one text that the request of a role can have there. */
 const SECOND_FACTOR: ReadonlyMap<string, string | null> = new Map([['aws:multifactorauthpresent', 'false'], ['aws:multifactorauthage', null]]);
 
@@ -240,7 +227,7 @@ function agrees(key: string, values: readonly string[], spec: RequestSpec): bool
   if (TIMES.includes(key)) {
     const other = TIMES.map((k) => (k === key ? undefined : saidFor(k, spec))).find((v) => v !== undefined);
     // Without a date in either of them nothing says that they are one time.
-    return other === undefined ? null : other.length === values.length && other.every((v, i) => secondOf(v) === secondOf(values[i] ?? ''));
+    return other === undefined ? null : other.length === values.length && other.every((v, i) => secondIn(v) === secondIn(values[i] ?? ''));
   }
   if (!CALLED_VIA.test(key)) return null;
   const [all, first, last] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'].map((k) => (k === key ? undefined : saidFor(k, spec)));
@@ -263,6 +250,7 @@ function subjectOf(key: string, spec: RequestSpec): string {
  * evidence can fix a part of a value, or only that there is one.
  */
 function possible(key: string, none: boolean, values: readonly string[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
+  if (!canHave(key, none ? [] : values, a.user, spec)) return false;
   if (THROUGH_ENDPOINT.test(key)) return values.length === 0;
   // AWS STS puts nothing about a second factor in what it gives for a role.
   if (!a.user && SECOND_FACTOR.has(key)) return values.every((v) => SECOND_FACTOR.get(key) === v);
@@ -289,7 +277,8 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
 }
 
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
-function partlyFixed(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
+function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
+  if (takesTooMuch(key, tests, a.user, spec)) return true;
   if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || THROUGH_ENDPOINT.test(key) || agrees(key, [], spec) !== null || supported(key, [], spec) !== null || otherName(key, spec) !== undefined) return true;
   if (key === 'aws:principalorgpaths') return membership(ev, accountOf(a.callerArn)).role !== 'unknown';
   return key === 'aws:resourceorgpaths' && membership(ev, spec.resourceAccountId).role !== 'unknown';
@@ -354,7 +343,7 @@ interface States {
 }
 
 /** The possible states of every named key; `quantified` holds the keys only set operators compare, `strange` those compared with values they never have. */
-function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, strange: ReadonlySet<string>, a: Actors, spec: RequestSpec, domains: readonly DeclaredKeyDomain[], ev: EvidenceView): Get<States> {
+function statesOf(keys: readonly string[], tests: readonly ConditionTest[], quantified: ReadonlySet<string>, strange: ReadonlySet<string>, a: Actors, spec: RequestSpec, domains: readonly DeclaredKeyDomain[], ev: EvidenceView): Get<States> {
   const declarations = new Map<string, RequestSpec['declaredContext'][number]>();
   for (const d of spec.declaredContext) {
     if (declarations.has(foldKey(d.key))) return no(`${d.key} is declared twice`);
@@ -406,7 +395,7 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, stra
       all.set(key, { valued: domain.valued, classification: 'V', absent: domain.absent, empty: domain.empty, values: domain.values });
     } else {
       const multi = quantified.has(key);
-      const varies = d !== undefined && !strange.has(key) && !partlyFixed(key, a, spec, ev);
+      const varies = d !== undefined && !strange.has(key) && !partlyFixed(key, tests, a, spec, ev);
       const always = varies && !possible(key, true, [], a, spec, ev);
       all.set(key, { ...UNKNOWN_KEY, classification: varies ? 'V' : 'U', valued: multi ? 'multi' : 'single', absent: !always, empty: multi && !always });
     }
@@ -416,7 +405,7 @@ function statesOf(keys: readonly string[], quantified: ReadonlySet<string>, stra
   for (const key of open.filter((k) => given.has(k))) {
     // Each value of a domain of the list stands for a list, whose first and last are not read.
     if (key === 'aws:calledvia' && agrees(key, [], spec) !== null) return no('the domain of aws:calledvia contradicts the request');
-    if (open.some((k) => k !== key && (subjectOf(k, spec) === subjectOf(key, spec) || neededBy(k) === key || neededBy(key) === k))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
+    if (open.some((k) => k !== key && (subjectOf(k, spec) === subjectOf(key, spec) || neededBy(k) === key || neededBy(key) === k || bound(k, key, a.user)))) return no(`the domain of ${key} contradicts the request, or another key about the same thing varies`);
   }
   return { ok: true, value: { all, fixed, assumptions } };
 }
@@ -665,7 +654,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const compared = (key: string) => reading.tests.filter((t) => t.key === key && t.type !== 'presence');
   const quantified = new Set([...named].filter((k) => compared(k).length > 0 && compared(k).every((t) => t.quantifier !== null)));
   const strange = new Set([...named].filter((k) => comparesOtherwise(k, reading.tests)));
-  const states = statesOf([...named].sort(), quantified, strange, actors.value, spec.data, domains.data, ev);
+  const states = statesOf([...named].sort(), reading.tests, quantified, strange, actors.value, spec.data, domains.data, ev);
   if (!states.ok) {
     checks.add('states', 'inconclusive', states.reason);
     return verdict();

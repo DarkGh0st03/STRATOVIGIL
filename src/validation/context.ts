@@ -30,10 +30,10 @@
 import type { ContextEntry, DeclaredContextEntry, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
 import { EVALUATION_LIMITS } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, type KeyApplicability } from '../transitions/index.js';
-import { parseIsoDate } from './atoms.js';
+import { certain, documentedBounds, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.4.3';
+export const CONTEXT_BUILDER_VERSION = '0.5.0';
 
 /** Keys describing the network path: only declared assumptions may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -146,16 +146,6 @@ function derivedKeys(resolution: PolicyResolution): Map<string, Derived> {
   return out;
 }
 
-/** What the evidence says of a key whose value it does not give. */
-interface Bounds {
-  /** Whether the key may be missing from the request, or hold no value. */
-  readonly absent: boolean;
-  readonly fits: (value: string) => boolean;
-  /** Every value fits: only that there is one is known. */
-  readonly any?: true;
-  readonly rule: string;
-}
-
 const VPC_ENDPOINT_KEYS: ReadonlySet<string> = new Set(['aws:sourcevpc', 'aws:sourcevpce', 'aws:sourcevpcarn', 'aws:vpcsourceip', 'aws:vpceaccount', 'aws:vpceorgid', 'aws:vpceorgpaths']);
 
 /** The keys that say one thing of a request with this one, itself included. */
@@ -171,19 +161,9 @@ const VIA: readonly string[] = ['aws:calledvia', 'aws:calledviafirst', 'aws:call
 /** Keys that a request has only when another one is `true`: a service makes it, or a second factor was used. */
 const ONLY_WITH: ReadonlyMap<string, string> = new Map([...VIA.map((key) => [key, 'aws:viaawsservice'] as const), ['aws:multifactorauthage', 'aws:multifactorauthpresent']]);
 
-/** Whether two keys say one thing of a request, or one of them needs the other, so that they cannot vary each on its own. */
-export const sayOneThing = (a: string, b: string, spec: RequestSpec): boolean => a !== b && (aboutOneThing(a, spec).includes(b) || ONLY_WITH.get(a) === b || ONLY_WITH.get(b) === a);
-
-/** The second that a value of a key of the time names, or null. */
-function secondOf(value: string): number | null {
-  if (/^[0-9]+$/u.test(value)) return Number(value);
-  const at = parseIsoDate(value);
-  return at === null ? null : Math.floor(at / 1000);
-}
-
-/** What the request says for certain of these keys, without values when one is absent. */
-const certain = (spec: RequestSpec, keys: readonly string[]): ReadonlyMap<string, readonly string[]> =>
-  new Map(spec.declaredContext.filter((d) => keys.includes(d.key.toLowerCase()) && d.justification.kind !== 'environment').map((d) => [d.key.toLowerCase(), d.value.state === 'present' ? [d.value.value].flat() : []]));
+/** Whether two keys say one thing of a request, or one of them needs or limits the other, so that they cannot vary each on its own. */
+export const sayOneThing = (a: string, b: string, spec: RequestSpec, user: boolean): boolean =>
+  a !== b && (aboutOneThing(a, spec).includes(b) || ONLY_WITH.get(a) === b || ONLY_WITH.get(b) === a || limitEachOther(a, b, user));
 
 /** What is known of a key that needs another one, or that others need. */
 function boundsWithFlag(key: string, spec: RequestSpec): Bounds | null {
@@ -218,14 +198,18 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
   return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
 }
 
-function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): Bounds | null {
+/** Every rule about a key in this request: the documented ones, those of the other keys that it declares, and that of the evidence. */
+function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, domain = false): readonly Bounds[] {
   const p = resolution.facts?.principal;
-  if (p === undefined) return null;
+  if (p === undefined) return [];
+  return [...documentedBounds(key, spec, p.kind === 'iam-user'), boundsWithFlag(key, spec), boundsBeside(key, spec, domain), fromEvidence(key, resolution, spec, p)].filter((b) => b !== null);
+}
+
+/** What the evidence says of a key whose value it does not give. */
+function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSpec, p: NonNullable<PolicyResolution['facts']>['principal']): Bounds | null {
   if (p.kind !== 'iam-user' && (key === 'aws:multifactorauthpresent' || key === 'aws:multifactorauthage')) {
     return { absent: true, fits: (v) => key === 'aws:multifactorauthpresent' && v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
   }
-  const beside = boundsWithFlag(key, spec) ?? boundsBeside(key, spec, domain);
-  if (beside !== null) return beside;
   const direct = spec.network.state === 'not-via-vpc-endpoint';
   switch (key) {
     case 'aws:userid': {
@@ -242,7 +226,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
       };
     }
     case 'aws:tokenissuetime':
-      return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, any: true, rule: 'a role acts with temporary credentials, which have an issue time' };
+      return p.kind === 'iam-user' ? null : { absent: false, fits: () => true, values: 'any', rule: 'a role acts with temporary credentials, which have an issue time' };
     case 'aws:principalorgpaths':
     case 'aws:resourceorgpaths': {
       const account = key === 'aws:principalorgpaths' ? resolution.principalAccount : resolution.resourceAccount;
@@ -252,7 +236,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
       return { absent: false, fits: (v) => v.startsWith(root), rule: 'the paths of a member account begin with its organisation' };
     }
     case 'aws:sourceip':
-      return direct ? { absent: false, fits: () => true, any: true, rule: 'a request that uses no VPC endpoint has a source address' } : null;
+      return direct ? { absent: false, fits: () => true, values: 'any', rule: 'a request that uses no VPC endpoint has a source address' } : null;
     default:
       return direct && VPC_ENDPOINT_KEYS.has(key) ? { absent: true, fits: () => false, rule: 'the request is declared not to use a VPC endpoint' } : null;
   }
@@ -266,18 +250,21 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
  * `none` is the key being absent or without values.
  */
 export function contradiction(key: string, said: { readonly none: boolean; readonly values: readonly string[]; readonly domain?: true }, resolution: PolicyResolution, spec: RequestSpec): string | null {
-  const bounds = boundsOf(key.toLowerCase(), resolution, spec, said.domain);
-  return bounds === null || ((!said.none || bounds.absent) && said.values.every((v) => bounds.fits(v))) ? null : bounds.rule;
+  return boundsOf(key.toLowerCase(), resolution, spec, said.domain).find((b) => (said.none && !b.absent) || !said.values.every((v) => b.fits(v)))?.rule ?? null;
 }
 
 /**
  * What is known of a key that is said to vary, without its values: nothing,
  * that it is always there, or more than that. In the last case some of the
  * states it would be split over cannot occur, and it is not one that decides.
+ * `compared`: the texts that the policies compare it with. One that no request
+ * has would be a state of its own, and so would "none of these" when they are
+ * all that there are.
  */
-export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec): 'open' | 'present' | 'limited' {
+export function varying(key: string, resolution: PolicyResolution, spec: RequestSpec, compared: readonly string[]): 'open' | 'present' | 'limited' {
   const bounds = boundsOf(key.toLowerCase(), resolution, spec);
-  return bounds === null ? 'open' : bounds.any === true ? 'present' : 'limited';
+  if (bounds.some((b) => b.values === undefined || (b.values === 'form' && (!compared.every((v) => b.fits(v)) || new Set(compared).size >= (b.count ?? Infinity))))) return 'limited';
+  return bounds.every((b) => b.absent) ? 'open' : 'present';
 }
 
 function sameValue(a: DeclaredContextEntry['value'], b: ContextEntry['value']): boolean {

@@ -52,9 +52,11 @@ documents named here have the details; each of them ends with its own limits.
   `BinaryEquals` are not read
   ([EVALUATOR_CONDITION_LIMITS.md](phase-08/m2b/EVALUATOR_CONDITION_LIMITS.md)).
   `CONDITIONAL` names one key; more than one gives `UNKNOWN`.
-- **Declared context values** are compared with the evidence only for the keys in
-  [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context).
-  Any other is an assumption, and an outcome is as good as that assumption.
+- **Declared context values** are compared with the evidence, and with what AWS
+  documents of the key, only as
+  [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context)
+  says. A value that cannot be true gives `UNKNOWN`. One that can is an
+  assumption, and an outcome is as good as that assumption.
 - **VPC endpoint policies** are not in the evidence. A request has to declare
   that it does not pass through one. The network path is not derived from
   subnets, routes or endpoints.

@@ -29,8 +29,8 @@ afterAll(() => {
   SCRATCH.dispose();
 });
 
-const TLS: DeclaredKeyDomain = { key: 'aws:SecureTransport', valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'tls-domain' };
-const TLS_ENV = [{ key: 'aws:SecureTransport', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }];
+const REGION: DeclaredKeyDomain = { key: 'aws:RequestedRegion', valued: 'single', absent: false, empty: false, values: ['eu-south-1', 'eu-west-1'], assumptionId: 'region-domain' };
+const REGION_VARIES = [{ key: 'aws:RequestedRegion', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'region', scope: 'per-request' } }];
 
 describe('classify', () => {
   const OUTCOME = { ALLOW: 'VALIDATED', DENY: 'REJECTED', UNKNOWN: 'UNKNOWN' } as const;
@@ -51,17 +51,17 @@ describe('classify', () => {
   it('gives the statement of a conditional outcome, and no state, value or policy', async () => {
     const at = await worldRun({
       principals: [
-        { arn: CALLER, type: 'role', trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }), inline: { ask: doc(allow({ Bool: { 'aws:SecureTransport': 'true' } })) }, boundary: null },
+        { arn: CALLER, type: 'role', trust: doc({ Effect: 'Allow', Principal: { Service: 'ec2.amazonaws.com' }, Action: 'sts:AssumeRole' }), inline: { ask: doc(allow({ StringEquals: { 'aws:RequestedRegion': 'eu-south-1' } })) }, boundary: null },
         { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null },
       ],
     });
-    const given = { request: saved('request.json', request({ declaredContext: TLS_ENV })), domains: saved('domains.json', [TLS]) };
+    const given = { request: saved('request.json', request({ declaredContext: REGION_VARIES })), domains: saved('domains.json', [REGION]) };
     const r = printed(await classify(options(at, given)));
-    expect(r).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:securetransport', domains: 1 });
-    expect(ConditionalStatement.parse(r['conditionalStatement'])).toMatchObject({ dependsOn: 'aws:securetransport', classificationDigest: r['classificationDigest'] });
-    expect(JSON.stringify(r)).not.toMatch(/witness|"cells":\[|"regions"|"true"|"false"|"Statement"/u);
+    expect(r).toMatchObject({ outcome: 'CONDITIONAL', dependsOn: 'aws:requestedregion', domains: 1 });
+    expect(ConditionalStatement.parse(r['conditionalStatement'])).toMatchObject({ dependsOn: 'aws:requestedregion', classificationDigest: r['classificationDigest'] });
+    expect(JSON.stringify(r)).not.toMatch(/witness|"cells":\[|"regions"|eu-south-1|eu-west-1|"Statement"/u);
     // The outcome names the declaration it rests on, and only when it was given.
-    const declared = (x: Json): boolean => (x['assumptions'] as { assumptionId: string }[]).some((a) => a.assumptionId === TLS.assumptionId);
+    const declared = (x: Json): boolean => (x['assumptions'] as { assumptionId: string }[]).some((a) => a.assumptionId === REGION.assumptionId);
     const without = printed(await classify(options(at, { ...given, domains: null })));
     expect([declared(r), declared(without), without['domains']]).toEqual([true, false, 0]);
   });

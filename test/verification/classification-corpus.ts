@@ -31,7 +31,7 @@ export const REQUEST_BASES = {
   tagged: { spec: { declaredContext: [assumed('aws:TagKeys', ['team'])] } },
   loose: { inline: { a: doc(allow(), deny({ StringEquals: { 'aws:CalledVia': 'athena.amazonaws.com' }, StringLike: { 'aws:CalledVia': 'glue*' } })) } },
   excluded: { trust: doc(trusts(), { Effect: 'Deny', NotPrincipal: { AWS: CALLER }, Action: 'sts:AssumeRole' }) },
-  depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
+  depends: { trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } })), inline: { a: doc(...teams), b: elsewhere }, spec: { declaredContext: [environment('aws:SourceIp', 'network')] } },
   taggable: { domains: [{ key: 'aws:TagKeys', valued: 'multi', absent: true, empty: false, values: ['team'], assumptionId: 'tags' }] },
   sourced: { spec: { declaredContext: [environment('sts:SourceIdentity', 'who')] } },
   bounded: {

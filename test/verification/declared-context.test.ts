@@ -143,7 +143,7 @@ const rows: readonly Row[] = [
   ['role', true, 'aws:ResourceOrgPaths', null, false, member],
   // The request is declared to use no VPC endpoint.
   ...['aws:SourceVpc', 'aws:SourceVpce', 'aws:VpcSourceIp', 'aws:SourceVpcArn', 'aws:VpceAccount', 'aws:VpceOrgID', 'aws:VpceOrgPaths'].flatMap((key): Row[] => [['role', true, key, 'x', false], ['role', true, key, null, true]]),
-  ['role', true, 'aws:SourceIp', '10.0.0.1', true],
+  ['role', true, 'aws:SourceIp', '203.0.113.1', true],
   ['role', true, 'aws:SourceIp', null, false],
 ];
 
@@ -183,7 +183,7 @@ describe('a declared domain', () => {
     ['a possible value', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`, `${ROLE_ID}:y`]), null],
     ['a possible value beside another', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`, `${OTHER_ID}:x`]), 'domain-against-evidence'],
     ['a possible value beside absence', 'role', true, domain('aws:userid', [`${ROLE_ID}:x`], { absent: true }), 'domain-against-evidence'],
-    ['a source address or none', 'role', true, domain('aws:SourceIp', ['10.0.0.1'], { absent: true }), 'domain-against-evidence'],
+    ['a source address or none', 'role', true, domain('aws:SourceIp', ['203.0.113.1'], { absent: true }), 'domain-against-evidence'],
     ['an issue time or none', 'session', true, domain('aws:TokenIssueTime', ['2026-11-30T00:00:00Z'], { absent: true }), 'domain-against-evidence'],
     ['paths or the empty set of them', 'role', true, domain('aws:PrincipalOrgPaths', [`${ORG}/r-ab12/`], { valued: 'multi', empty: true }), 'domain-against-evidence', member],
     ['an endpoint where there is none', 'role', true, domain('aws:SourceVpce', ['vpce-1']), 'domain-against-evidence'],
@@ -219,7 +219,7 @@ describe('a key that is said to vary', () => {
 
   // The grant is for a state that cannot occur: the outcome does not depend on the key.
   it.each([
-    ['aws:SourceIp', '10.0.0.1', 'role'],
+    ['aws:SourceIp', '203.0.113.1', 'role'],
     ['aws:TokenIssueTime', '2026-11-30T00:00:00Z', 'role'],
     ['aws:TokenIssueTime', '2026-11-30T00:00:00Z', 'session'],
   ] as const)('%s is not taken as missing where it is always there', async (key, value, who) => {
@@ -230,9 +230,9 @@ describe('a key that is said to vary', () => {
   });
 
   it('a source address still decides by its value', async () => {
-    const from = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+    const from = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
     expect(await outcome('role', from, varies('aws:SourceIp'))).toEqual(['CONDITIONAL', 'aws:sourceip', 'VERIFIED']);
-    expect(await outcome('role', from, { domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['10.0.0.1', '192.0.2.1'], assumptionId: 'd' }] })).toEqual(['CONDITIONAL', 'aws:sourceip', 'VERIFIED']);
+    expect(await outcome('role', from, { domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['203.0.113.1', '192.0.2.1'], assumptionId: 'd' }] })).toEqual(['CONDITIONAL', 'aws:sourceip', 'VERIFIED']);
   });
 
   it('a key of which a part is known, or that is not there, does not decide', async () => {
@@ -258,7 +258,7 @@ describe('a key that varies and is compared with what it never holds', () => {
 
   // The value of the policy is one that no request has: the grant is never given, and the key does not decide it.
   it.each<[string, string, string]>([
-    ['StringEquals', 'aws:SourceIp', '10.0.0.0/8'],
+    ['StringEquals', 'aws:SourceIp', '203.0.113.0/24'],
     ['StringLike', 'aws:SourceIp', '10.*'],
     ['NumericEquals', 'aws:SourceIp', '7'],
     ['StringEquals', 'aws:SourceIp', 'true'],
@@ -274,21 +274,21 @@ describe('a key that varies and is compared with what it never holds', () => {
     ['StringLike', 'aws:MultiFactorAuthPresent', 't*'],
     ['NumericEquals', 'AWS:MultiFactorAuthPresent', '1'],
     ['StringEquals', 'aws:SecureTransport', 'yes'],
-    ['StringNotEquals', 'aws:SourceIp', '10.0.0.0/8'],
+    ['StringNotEquals', 'aws:SourceIp', '203.0.113.0/24'],
   ])('%s on %s with %s', async (operator, key, value) => {
     expect(await outcome({ [operator]: { [key]: value } })).toEqual(OPEN);
   });
 
   it.each<[string, string, string]>([
-    ['IpAddress', 'aws:SourceIp', '10.0.0.0/8'],
+    ['IpAddress', 'aws:SourceIp', '203.0.113.0/24'],
     ['DateLessThan', 'aws:TokenIssueTime', '2026-11-30T00:00:00Z'],
     ['DateLessThan', 'aws:EpochTime', '2026-11-30T00:00:00Z'],
     ['NumericLessThan', 'aws:EpochTime', '1790000000'],
-    ['Bool', 'aws:SecureTransport', 'true'],
-    ['StringEquals', 'aws:SecureTransport', 'true'],
-    ['StringLike', 'aws:SecureTransport', 'true'],
-    ['StringEqualsIfExists', 'aws:SecureTransport', 'false'],
-    ['StringNotEquals', 'aws:SecureTransport', 'false'],
+    ['Bool', 'aws:ViaAWSService', 'true'],
+    ['StringEquals', 'aws:ViaAWSService', 'true'],
+    ['StringLike', 'aws:ViaAWSService', 'true'],
+    ['StringEqualsIfExists', 'aws:ViaAWSService', 'false'],
+    ['StringNotEquals', 'aws:ViaAWSService', 'false'],
     ['StringEquals', 'aws:SourceVpc', 'vpc-1'],
   ])('%s on %s with %s is a condition it can meet', async (operator, key, value) => {
     const r = await outcome({ [operator]: { [key]: value } });
@@ -296,17 +296,17 @@ describe('a key that varies and is compared with what it never holds', () => {
   });
 
   it('also when two conditions together name both booleans, or read the key in two ways', async () => {
-    const tls = 'aws:SecureTransport';
-    expect(await outcome({ StringEquals: { [tls]: ['true', 'false'] } })).toEqual(OPEN);
-    expect(await outcome({ StringEquals: { [tls]: 'true' } }, doc(allow(), deny({ StringEquals: { [tls]: 'false' } })))).toEqual(OPEN);
-    expect(await outcome({ StringEquals: { [tls]: 'true' } }, doc(allow(), deny({ StringNotEquals: { [tls]: 'true' } })))).toEqual(['VERIFIED', 'CONDITIONAL', tls.toLowerCase()]);
-    expect(await outcome({ StringEquals: { [tls]: 'true' }, Bool: { [tls]: 'true' } })).toEqual(OPEN);
+    const flag = 'aws:ViaAWSService';
+    expect(await outcome({ StringEquals: { [flag]: ['true', 'false'] } })).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [flag]: 'true' } }, doc(allow(), deny({ StringEquals: { [flag]: 'false' } })))).toEqual(OPEN);
+    expect(await outcome({ StringEquals: { [flag]: 'true' } }, doc(allow(), deny({ StringNotEquals: { [flag]: 'true' } })))).toEqual(['VERIFIED', 'CONDITIONAL', flag.toLowerCase()]);
+    expect(await outcome({ StringEquals: { [flag]: 'true' }, Bool: { [flag]: 'true' } })).toEqual(OPEN);
   });
 
   it('but a declared value and a declared domain are read as they are, and a sure outcome stands', async () => {
-    const block = { StringEquals: { 'aws:SourceIp': '10.0.0.0/8' } };
-    expect(await outcome(block, undefined, { declaredContext: [assumed('aws:SourceIp', '10.0.0.1')] })).toEqual(['VERIFIED', 'REJECTED', null]);
-    expect(await outcome(block, undefined, { declaredContext: [], domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['10.0.0.1', '10.0.0.2'], assumptionId: 'd' }] })).toEqual(['VERIFIED', 'REJECTED', null]);
+    const block = { StringEquals: { 'aws:SourceIp': '203.0.113.0/24' } };
+    expect(await outcome(block, undefined, { declaredContext: [assumed('aws:SourceIp', '203.0.113.1')] })).toEqual(['VERIFIED', 'REJECTED', null]);
+    expect(await outcome(block, undefined, { declaredContext: [], domains: [{ key: 'aws:SourceIp', valued: 'single', absent: false, empty: false, values: ['203.0.113.1', '203.0.113.2'], assumptionId: 'd' }] })).toEqual(['VERIFIED', 'REJECTED', null]);
     expect(await outcome(block, doc(deny()))).toEqual(['VERIFIED', 'REJECTED', null]);
   });
 });
@@ -363,6 +363,12 @@ describe('a supplied path', () => {
       // A role assumption can pass a code of its own.
       [says('aws:MultiFactorAuthPresent', 'true', 's1'), 's1', true],
       [{ domains: { s1: [domain('aws:MultiFactorAuthPresent')] } }, 's1', true],
+      // That none was used is not in a request with these credentials.
+      [says('aws:MultiFactorAuthPresent', 'false', 's1'), 's1', false],
+      [{ domains: { s1: [{ ...domain('aws:MultiFactorAuthPresent'), values: ['true', 'false'] }] } }, 's1', false],
+      [{ requests: { s1: { declaredContext: [environment('aws:MultiFactorAuthPresent')] } } }, 's1', false],
+      [says('aws:MultiFactorAuthPresent', null, 's1'), 's1', true],
+      [says('aws:MultiFactorAuthPresent', 'false', 's2'), 's2', true],
       [says('aws:TokenIssueTime', '2026-11-30T00:00:00Z', 's2'), 's2', true],
       // What is known does not vary.
       [{ requests: { s1: { declaredContext: [environment('aws:TokenIssueTime')] } } }, 's1', false],

@@ -148,7 +148,7 @@ describe('a history', () => {
   });
 
   it('names two positions that depend on context', async () => {
-    const ip = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+    const ip = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
     const varies = { declaredContext: [environment('aws:SourceIp', 'network')] };
     const r = await about(establishedCase({ steps: 2, trust: doc(trusts(ip)), back: ip, requests: { s2: varies, s3: varies } }, evaluator));
     expect([r.outcome, r.entries.map((e) => [e.code, e.class])]).toEqual(['UNKNOWN', [['several-positions-depend', 'context-gap'], ['several-positions-depend', 'context-gap']]]);
@@ -157,7 +157,7 @@ describe('a history', () => {
 
 describe('a dependence that is not a condition', () => {
   it('names the step whose decision depends on a key nobody declared', async () => {
-    const input = establishedCase({ steps: 1, trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })) }, evaluator);
+    const input = establishedCase({ steps: 1, trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } })) }, evaluator);
     const e = await expose(input);
     const r = historyUncertainty(e, input.snapshot);
     expect([e.classification.engineStatus, r.outcome]).toEqual(['depends-on-context', 'UNKNOWN']);

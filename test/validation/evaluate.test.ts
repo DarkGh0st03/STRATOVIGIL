@@ -111,7 +111,7 @@ describe('raw evaluator decisions are not conclusions', () => {
     const o = await run(standalone({ principals: [{ arn: APP, type: 'role', trust: TRUST, inline: { send: ALLOW_SEND, deny }, boundary: null }] }), { network: { state: 'unknown' } });
     expect(summary(o)).toBe('DENY:robust-explicit-deny');
     expect(o.conclusion.result).toMatchObject({ decisive: [{ policyName: 'identity:inline:deny', statementId: 'NoSend' }] });
-    const conditional = doc({ Sid: 'NoSendOffNet', Effect: 'Deny', Action: 'sqs:SendMessage', Resource: '*', Condition: { NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } } });
+    const conditional = doc({ Sid: 'NoSendOffNet', Effect: 'Deny', Action: 'sqs:SendMessage', Resource: '*', Condition: { NotIpAddress: { 'aws:SourceIp': '203.0.113.0/24' } } });
     const u = await run(standalone({ principals: [{ arn: APP, type: 'role', trust: TRUST, inline: { send: ALLOW_SEND, deny: conditional }, boundary: null }] }));
     expect(summary(u)).toBe('UNKNOWN');
   });
@@ -235,12 +235,12 @@ describe('acceptance obligations', () => {
     const send = (Effect: string, block: string): object => ({ Effect, Action: 'sqs:SendMessage', Resource: QUEUE, Condition: { IpAddress: { 'aws:SourceIp': block } } });
     const from = async (...inline: object[]): Promise<string> => {
       const o = await run(standalone({ principals: [{ arn: APP, type: 'role', trust: TRUST, inline: { send: doc(...inline) }, boundary: null }] }), {
-        declaredContext: [{ key: 'aws:SourceIp', value: { state: 'present', value: '10.0.0.1' }, justification: { kind: 'declared-assumption', assumptionId: 'ip' } }],
+        declaredContext: [{ key: 'aws:SourceIp', value: { state: 'present', value: '8.8.8.8' }, justification: { kind: 'declared-assumption', assumptionId: 'ip' } }],
       });
       return `${summary(o)} ${obligation(o, 'P5')}`;
     };
     const open = { Effect: 'Allow', Action: 'sqs:SendMessage', Resource: QUEUE };
-    // The block of every address holds 10.0.0.1: IAM denies the first request and allows the second.
+    // The block of every address holds 8.8.8.8: IAM denies the first request and allows the second.
     expect(await from(open, send('Deny', '0.0.0.0/0'))).toBe('UNKNOWN blocks-conclusion');
     expect(await from(send('Allow', '0.0.0.0/0'))).toBe('UNKNOWN blocks-conclusion');
     expect((await from(open, send('Deny', '0.0.0.0/1'))).startsWith('DENY')).toBe(true);

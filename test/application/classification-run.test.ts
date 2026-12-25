@@ -102,7 +102,7 @@ const add = (s: Stored, v: unknown): CanonicalRef => {
 const object = (s: Stored, ref: CanonicalRef): Record<string, unknown> => JSON.parse(new TextDecoder().decode(s.store.own.get(ref.sha256))) as Record<string, unknown>;
 
 describe('a stored request classification', () => {
-  const ip = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+  const ip = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
   const cases: Readonly<Record<string, Case>> = {
     VALIDATED: {},
     REJECTED: { inline: { a: doc(allow(), deny()) } },
@@ -149,7 +149,7 @@ describe('a stored request classification', () => {
   });
 
   it('is refused when an object is missing, replaced or not canonical', async () => {
-    const s = await publish({ spec: { declaredContext: [assumed('aws:SourceIp', '10.0.0.1')] } });
+    const s = await publish({ spec: { declaredContext: [assumed('aws:SourceIp', '203.0.113.1')] } });
     const { inputs } = s.manifest;
     if (inputs.scope !== 'request') throw new Error('scope');
     const refs = { manifest: s.ref, snapshot: inputs.snapshot, spec: inputs.spec, domains: inputs.domains, classification: s.manifest.classification, verification: s.manifest.verification, uncertainty: s.manifest.uncertainty };

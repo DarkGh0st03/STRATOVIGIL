@@ -60,7 +60,7 @@ const refused = async (said: Said, stepId: string, why: string, detail: string, 
 };
 
 const [DATE, EPOCH] = ['aws:CurrentTime', 'aws:EpochTime'];
-const [first, second] = ['2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'];
+const [first, second] = ['2026-12-01T23:30:00Z', '2026-12-02T00:00:00Z'];
 const seconds = (iso: string): string => String(Date.parse(iso) / 1000);
 const ISSUED = 'aws:TokenIssueTime';
 const [NOT_READ, NOT_ISSUED, NOT_THE_ACT] = ['the request declares a time that is not read', 'the credentials of the request cannot be issued at that time', 'the request is not the act of the step'];
@@ -104,11 +104,11 @@ describe('the requests of a history', () => {
 
   it('use credentials that are issued after the step that gives them and before their use', async () => {
     const [before, after] = ['aws:tokenissuetime is before the step that gives the credentials', 'aws:tokenissuetime is after a request that the credentials make'];
-    await accepted({ s2: [assumed(DATE, first)], s3: [assumed(ISSUED, first), assumed(DATE, first)], s4: [assumed(ISSUED, second), assumed(DATE, second)] });
+    await accepted({ s2: [assumed(DATE, first)], s3: [assumed(ISSUED, first), assumed(DATE, second)], s4: [assumed(ISSUED, second), assumed(DATE, second)] });
     await accepted({ s3: [assumed(ISSUED, first), assumed(EPOCH, seconds(second))] });
     // The time of an issue has whole seconds, and that of a request can have more.
-    await accepted({ s2: [assumed(DATE, '2026-12-01T00:00:00.900Z')], s3: [assumed(ISSUED, first)] });
-    await accepted({ s3: [assumed(ISSUED, '2026-12-01T00:00:00.900Z'), assumed(DATE, first)] });
+    await accepted({ s2: [assumed(DATE, '2026-12-01T23:30:00.900Z')], s3: [assumed(ISSUED, first)] });
+    await accepted({ s3: [assumed(ISSUED, '2026-12-01T23:30:00.900Z'), assumed(DATE, first)] });
     await refused({ s2: [assumed(DATE, second)], s3: [assumed(ISSUED, first)] }, 's3', before, NOT_ISSUED);
     await refused({ s3: [assumed(ISSUED, second)], s4: [assumed(ISSUED, first)] }, 's4', before, NOT_ISSUED);
     for (const now of [assumed(DATE, first), assumed(EPOCH, seconds(first))]) await refused({ s3: [assumed(ISSUED, second), now] }, 's3', after, NOT_ISSUED);
@@ -117,6 +117,46 @@ describe('the requests of a history', () => {
     // One value of a domain is enough.
     await refused({ s2: [assumed(DATE, second)] }, 's3', before, NOT_ISSUED, { s3: [{ ...domain(first, second), key: ISSUED }] });
     await refused({ s3: [assumed(ISSUED, second)] }, 's3', after, NOT_ISSUED, { s3: [domain(first, second)] });
+  });
+
+  it('use credentials that are issued by the step that gives them, once', async () => {
+    const [notThen, before] = ['aws:tokenissuetime is not the time of the step that gives the credentials', 'aws:tokenissuetime is before the step that gives the credentials'];
+    const AT = 'the credentials are not issued when the step gives them';
+    const next = '2026-12-01T23:30:01Z';
+    await refused({ s2: [assumed(DATE, first)], s3: [assumed(ISSUED, next)] }, 's3', notThen, AT);
+    await refused({ s2: [assumed(EPOCH, seconds(first))], s3: [assumed(ISSUED, second), assumed(DATE, second)] }, 's3', notThen, AT);
+    await refused({ s2: [assumed(DATE, first)] }, 's3', notThen, AT, { s3: [{ ...domain(first, next), key: ISSUED }] });
+    // One issue cannot be at two times.
+    await refused({}, 's3', notThen, AT, { s2: [domain(first, second)], s3: [{ ...domain(second), key: ISSUED }] });
+    await refused({ s3: [assumed(DATE, first)], s4: [assumed(ISSUED, second)] }, 's4', notThen, AT);
+    await refused({ s2: [assumed(DATE, second)], s3: [assumed(ISSUED, first)] }, 's3', before, NOT_ISSUED);
+    // A step that says no time leaves the issue open between what is known.
+    await accepted({ s3: [assumed(ISSUED, first)], s4: [assumed(ISSUED, second)] });
+    await accepted({ s2: [assumed(DATE, first)], s4: [assumed(ISSUED, second)] });
+  });
+
+  it('use credentials that can still be valid: 12 hours, and one hour when a session asked for them', async () => {
+    const [late, LATE] = ['it is not established that the credentials are still valid at the time of a request that they make', 'the credentials of the request may have ended'];
+    const at = (after: number): string => new Date(Date.parse(first) + after * 1000).toISOString();
+    const HOUR = 3600;
+    await accepted({ s2: [assumed(DATE, first)], s3: [assumed(DATE, at(12 * HOUR))] });
+    await refused({ s2: [assumed(DATE, first)], s3: [assumed(DATE, at(12 * HOUR + 1))] }, 's3', late, LATE);
+    await refused({ s2: [assumed(DATE, first)], s3: [assumed(EPOCH, seconds(at(19 * 24 * HOUR)))] }, 's3', late, LATE);
+    await refused({ s2: [assumed(DATE, first)] }, 's3', late, LATE, { s3: [domain(first, at(13 * HOUR))] });
+    await accepted({ s3: [assumed(DATE, first)], s4: [assumed(DATE, at(HOUR))] });
+    await refused({ s3: [assumed(DATE, first)], s4: [assumed(DATE, at(HOUR + 1))] }, 's4', late, LATE);
+    // From the issue, where the request says it.
+    await accepted({ s4: [assumed(ISSUED, first), assumed(DATE, at(HOUR))] });
+    await refused({ s4: [assumed(ISSUED, first), assumed(DATE, at(HOUR + 1))] }, 's4', late, LATE);
+    // Through a step that says no time: its call is in the 12 hours of its own credentials, and gives one hour more.
+    await accepted({ s2: [assumed(DATE, first)], s4: [assumed(DATE, at(13 * HOUR))] });
+    await refused({ s2: [assumed(DATE, first)], s4: [assumed(DATE, at(13 * HOUR + 1))] }, 's4', late, LATE);
+    await accepted({ s3: [assumed(ISSUED, first)], s4: [assumed(DATE, at(13 * HOUR))] });
+    await refused({ s3: [assumed(ISSUED, first)], s4: [assumed(DATE, at(13 * HOUR + 1))] }, 's4', late, LATE);
+    // The issue itself is in the time of the credentials that asked for it.
+    await refused({ s2: [assumed(DATE, first)], s4: [assumed(ISSUED, at(12 * HOUR + 1))] }, 's4', 'aws:tokenissuetime is not the time of the step that gives the credentials', 'the credentials are not issued when the step gives them');
+    // Nothing is known of when the first ones were given.
+    await accepted({ s3: [assumed(DATE, first)] });
   });
 
   it('have no second factor in the credentials of a role assumption', async () => {

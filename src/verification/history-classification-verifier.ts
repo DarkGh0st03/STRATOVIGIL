@@ -37,11 +37,12 @@ import { canonicalDigest } from '../foundation/index.js';
 import type { Evaluator } from '../ports/index.js';
 import { operationEntry, slotKeyOf } from '../transitions/index.js';
 import { foldKey, readInstant } from './condition-reading.js';
+import { HOURS } from './possible-values.js';
 import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.6.1';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.6.1']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.7.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.7.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -163,6 +164,31 @@ function instantsOf(requests: readonly PositionRequest[]): Instants {
 }
 const wholeSeconds = (at: number): number => at - (((at % 1000) + 1000) % 1000);
 
+type Between = readonly [least: number, most: number];
+const wholeSecondsOr = (at: number): number => (Number.isFinite(at) ? wholeSeconds(at) : at);
+
+/**
+ * When a step can have given its credentials, in whole seconds. That is one
+ * operation with its request: the instant is that of the request where it says
+ * one. Where it is silent the step still came after those before it, and
+ * before its own credentials ended. A domain of several instants leaves none
+ * that is right with all of them: the least is then above the most.
+ */
+function whenGiven(places: readonly Place[], giver: number, during: (from: number, to: number) => Instants): Between {
+  const { calls } = during(giver, giver + 1);
+  if (calls.length > 0) return [Math.max(...calls.map(wholeSeconds)), Math.min(...calls.map(wholeSeconds))];
+  const earlier = during(0, giver + 1);
+  return [wholeSecondsOr(Math.max(...earlier.calls, ...earlier.issues)), endOf(places, giver, giver + 1, during)];
+}
+
+/** The last instant at which the credentials that act at a place can be used, by what the places before `until` say of their issue. */
+function endOf(places: readonly Place[], at: number, until: number, during: (from: number, to: number) => Instants): number {
+  const giver = places.findIndex((p) => p.stepId === places[at]?.caller.session);
+  if (giver < 0) return Infinity;
+  const hours = places[giver]?.caller.session === null ? HOURS.ofRole : HOURS.ofRoleAskedByRole;
+  return Math.min(whenGiven(places, giver, during)[1], ...during(giver + 1, until).issues) + hours * 3_600_000;
+}
+
 /** Whether the request is the act of the position. */
 function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place, callerArn: string, targetArn: string | null): boolean {
   if (spec.principalArn !== callerArn || spec.action !== p.action || targetArn === null || spec.resourceArn !== targetArn) return false;
@@ -173,6 +199,10 @@ function isAct(spec: RequestSpec, domains: PositionRequest['domains'], p: Place,
   const byService = (key: string): boolean => p.kind === 'assume-role' && (foldKey(key) === 'aws:viaawsservice' || CALLED_VIA.test(foldKey(key)));
   // What the history says needs no domain, and a domain could leave it out.
   if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => p.fixes.has(foldKey(d.key)) || tagOf(d.key) !== null || byService(d.key) || FROM_A_PROVIDER.test(foldKey(d.key)))) return false;
+  // The call of a user can bring a second factor, but long-term credentials do not say that there was none.
+  const none = (d: { readonly key: string }): boolean => p.caller.session === null && callerArn.split(':')[5]?.startsWith('user/') === true && foldKey(d.key) === 'aws:multifactorauthpresent';
+  if (domains.flatMap((d) => DeclaredKeyDomain.safeParse(d).data ?? []).some((d) => none(d) && d.values.includes('false'))) return false;
+  if (spec.declaredContext.some((d) => none(d) && (d.justification.kind === 'environment' || (d.value.state === 'present' && [d.value.value].flat().includes('false'))))) return false;
   return spec.declaredContext.every((d) => {
     const tag = tagOf(d.key);
     if (p.tags !== null && p.handedOn.size > 0 && (['aws:tagkeys', 'sts:transitivetagkeys'].includes(foldKey(d.key)) || (tag !== null && p.handedOn.has(tag)))) return false;
@@ -291,6 +321,18 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
     if (Math.min(...now.issues) < Math.max(...[...until.calls, ...until.issues].map(wholeSeconds)) || Math.max(...now.issues) > Math.min(...uses.calls)) {
       at('FAILED', 'UNKNOWN', 'the credentials of the request cannot be issued at that time');
       continue;
+    }
+    if (next > 0) {
+      const [least, most] = whenGiven(walked.places, next - 1, during);
+      const others = during(next, i).issues;
+      if (now.issues.some((t) => t < least || t > most || others.some((x) => x !== t))) {
+        at('FAILED', 'UNKNOWN', 'the credentials are not issued when the step gives them');
+        continue;
+      }
+      if (Math.max(...uses.calls.map(wholeSeconds)) > endOf(walked.places, i, i + 1, during)) {
+        at('FAILED', 'UNKNOWN', 'the credentials of the request may have ended');
+        continue;
+      }
     }
     if (place.more && (c.engineStatus === 'allowed-in-every-region' || c.engineStatus === 'depends-on-context')) {
       at('FAILED', 'UNKNOWN', 'the call carries tags or a source identity and needs more than its action');

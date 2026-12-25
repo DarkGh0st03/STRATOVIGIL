@@ -382,7 +382,7 @@ describe('a history that begins with a user', () => {
     expect((await walk({ groups: groups({ ops: NO }) })).brief).toEqual(['denied-at-a-position', 's1', 'VERIFIED', 'REJECTED', null]);
     expect((await walk({ groups: groups({ ops: { no: doc(deny(undefined, { Resource: TARGET })) } }) })).brief).toEqual(['allowed-at-every-position', null, 'VERIFIED', 'VALIDATED', null]);
     const network = { s2: { declaredContext: [environment('aws:SourceIp', 'network')] } };
-    const inside = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+    const inside = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
     expect((await walk({ groups: groups({}), inline: { ask: doc(allow(inside)) }, trust: doc(trusts(inside)), requests: network })).brief).toEqual(['depends-on-context', 's2', 'VERIFIED', 'CONDITIONAL', 'aws:sourceip']);
     // The session writes a denial of its next step; the groups of the user do not matter to it.
     expect((await walk({ groups: groups({}), changes: [{ op: 'put', name: 'stop', document: doc(deny()) }] })).claim.decidedBy).toBe('s2');

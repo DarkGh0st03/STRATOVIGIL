@@ -165,7 +165,7 @@ describe('an element that needs a permission of its own', () => {
 
   it('what is declared absent or empty is not carried, and what looks similar is something else', async () => {
     const without = [assumed('aws:TagKeys', []), assumed('aws:RequestTag/team', null), assumed('sts:TransitiveTagKeys', []), assumed('sts:SourceIdentity', null), assumed('aws:SourceIdentity', null), assumed('sts:RequestContextProviders', null)];
-    const other = [assumed('aws:PrincipalTag/team', 'blue'), assumed('sts:ExternalId', 'x-1'), assumed('sts:RoleSessionName', 'job'), assumed('aws:SourceIp', '10.0.0.1')];
+    const other = [assumed('aws:PrincipalTag/team', 'blue'), assumed('sts:ExternalId', 'x-1'), assumed('sts:RoleSessionName', 'job'), assumed('aws:SourceIp', '203.0.113.1')];
     for (const c of [declares(...without), declares(...other)]) {
       const e = await run(c);
       expect([e.classification.engineStatus, e.verification.verificationStatus, e.outcome]).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
@@ -210,7 +210,7 @@ describe('an element that needs a permission of its own', () => {
 
   it('property: no combination of elements is ever allowed, and the engine and the verifier know the same ones', async () => {
     const element = fc.constantFrom(assumed('aws:TagKeys', ['a']), assumed('aws:RequestTag/a', 'x'), assumed('sts:TransitiveTagKeys', ['a']), assumed('sts:SourceIdentity', 'bob'), assumed('aws:SourceIdentity', 'bob'), assumed('sts:RequestContextProviders', [PROVIDER]));
-    const harmless = fc.constantFrom(assumed('aws:PrincipalTag/a', 'x'), assumed('sts:ExternalId', 'e-1'), assumed('aws:SourceIp', '10.0.0.1'), assumed('aws:RequestTag/b', null));
+    const harmless = fc.constantFrom(assumed('aws:PrincipalTag/a', 'x'), assumed('sts:ExternalId', 'e-1'), assumed('aws:SourceIp', '203.0.113.1'), assumed('aws:RequestTag/b', null));
     const some = <T extends { key: string }>(a: fc.Arbitrary<T>) => fc.uniqueArray(a, { selector: (d) => d.key, maxLength: 3 });
     await fc.assert(
       fc.asyncProperty(some(element), some(harmless), async (elements, rest) => {

@@ -54,7 +54,7 @@ const failing = (v: RequestVerification): string[] => [v.status, v.outcome, ...v
 
 /** One environmental key decides; another one, with a denial of its own, never does. */
 const CASE: Case = {
-  trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } })),
+  trust: doc(trusts({ IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } })),
   inline: { a: doc(allow({ Null: { 'aws:PrincipalTag/team': 'true' } }), allow({ Null: { 'aws:PrincipalTag/team': 'false' } })), b: doc(deny({ StringEquals: { 'aws:PrincipalAccount': OUTSIDE } })) },
   spec: { declaredContext: [environment('aws:SourceIp', 'network')] },
 };
@@ -69,7 +69,7 @@ const lying = (change: (o: Extract<EvaluatorObservation, { kind: 'evaluated' }>)
 });
 
 describe('a Deny that applies and that the evaluator does not name', () => {
-  const ELSEWHERE = { NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+  const ELSEWHERE = { NotIpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
   const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
   const at: Case = {
     inline: { no: doc(deny()), ask: doc(allow()) },
@@ -96,7 +96,7 @@ describe('a Deny asked about alone, when the evaluator gives no decision', () =>
     const root = { AWS: `arn:aws:iam::${MEMBER}:root` };
     const { input, claim } = await classify({
       inline: { no: doc(deny()), ask: doc(allow()) },
-      trust: doc(deny({ NotIpAddress: { 'aws:SourceIp': '10.0.0.0/8' } }, { Principal: '*', Resource: undefined }), trusts(), deny(undefined, { Principal: root, Resource: undefined })),
+      trust: doc(deny({ NotIpAddress: { 'aws:SourceIp': '203.0.113.0/24' } }, { Principal: '*', Resource: undefined }), trusts(), deny(undefined, { Principal: root, Resource: undefined })),
       spec: { declaredContext: [environment('aws:SourceIp', 'network')] },
     });
     const policy = claim.policies.findIndex((p) => p.policyClass === 'trust');
@@ -433,12 +433,12 @@ describe('the fragment of the verifier', () => {
 
 describe('concrete requests agree with the outcome', () => {
   // Every state of three small keys, written out; values the conditions name, near misses and absence.
-  const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:SecureTransport': [null, 'true', 'false'] } as const;
+  const universe = { 'aws:PrincipalTag/address': [null, '10.0.0.1', '10.200.0.1', '11.0.0.0', '192.0.2.7', '::1'], 'aws:PrincipalTag/team': [null, 'blue', 'bluer', 'red', '', 'blue*', 'r?d', '*'], 'aws:PrincipalTag/tls': [null, 'true', 'false'] } as const;
   type Key = keyof typeof universe;
   const condition = fc.oneof(
     fc.tuple(fc.constantFrom('IpAddress', 'NotIpAddressIfExists', 'IpAddressIfExists'), fc.constant<Key>('aws:PrincipalTag/address'), fc.constantFrom('10.0.0.0/8', '10.0.0.0/9', '::/0', '0.0.0.0/1')),
     fc.tuple(fc.constantFrom('StringEquals', 'StringNotEquals', 'StringLike', 'StringNotLike', 'StringEqualsIfExists'), fc.constant<Key>('aws:PrincipalTag/team'), fc.constantFrom('blue', 'blue*', 'r?d', '*')),
-    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:SecureTransport'), fc.constantFrom('true', 'false')),
+    fc.tuple(fc.constantFrom('Bool', 'BoolIfExists'), fc.constant<Key>('aws:PrincipalTag/tls'), fc.constantFrom('true', 'false')),
     fc.tuple(fc.constant('Null'), fc.constantFrom(...(Object.keys(universe) as Key[])), fc.constantFrom('true', 'false')),
   );
   const statement = fc.record({ effect: fc.constantFrom('Allow', 'Deny'), conditions: fc.array(condition, { minLength: 0, maxLength: 2 }), other: fc.boolean() });

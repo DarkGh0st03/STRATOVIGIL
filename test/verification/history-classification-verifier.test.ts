@@ -289,7 +289,7 @@ describe('an altered history classification is never VERIFIED', () => {
 });
 
 describe('what established positions give together', () => {
-  const ip = { IpAddress: { 'aws:SourceIp': '10.0.0.0/8' } };
+  const ip = { IpAddress: { 'aws:SourceIp': '203.0.113.0/24' } };
   const varies = { declaredContext: [environment('aws:SourceIp', 'network')] };
   /** The evaluator, without an answer about one principal. */
   const failingFor = (principal: string): Evaluator => ({ dispose: () => Promise.resolve(), evaluate: async (call) => ({ ...(await evaluator.evaluate(call)), ...(call.request.principal.includes(principal) ? { observation: { kind: 'operational-error', code: 'timeout', message: '' } as const } : {}) }) });

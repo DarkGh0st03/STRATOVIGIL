@@ -393,16 +393,16 @@ describe('the outcome of a path', () => {
     return [h.outcome, v.outcome, v.dependsOn];
   };
   const other = (): Candidate => ({ ...chain(), goal: { ...chain().goal, action: 's3:GetObject' } });
-  const tls: HistoryCase = {
-    inline: { ask: doc(allow({ Bool: { 'aws:SecureTransport': 'true' } })) },
-    requests: { s2: { declaredContext: [{ key: 'aws:SecureTransport', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'tls', scope: 'per-request' } }] } },
-    domains: { s2: [{ key: 'aws:SecureTransport', valued: 'single', absent: false, empty: false, values: ['true', 'false'], assumptionId: 'no-endpoint' }] },
+  const agent: HistoryCase = {
+    inline: { ask: doc(allow({ StringEquals: { 'aws:UserAgent': 'console' } })) },
+    requests: { s2: { declaredContext: [{ key: 'aws:UserAgent', value: { state: 'known-absent' }, justification: { kind: 'environment', variable: 'agent', scope: 'per-request' } }] } },
+    domains: { s2: [{ key: 'aws:UserAgent', valued: 'single', absent: false, empty: false, values: ['console', 'other'], assumptionId: 'no-endpoint' }] },
   };
 
   it.each([
     ['every step allowed', {}, 'VALIDATED', null],
     ['the second step denied', { inline: { ask: doc(allow(), deny()) } }, 'REJECTED', null],
-    ['the second step on one key', tls, 'CONDITIONAL', 'aws:securetransport'],
+    ['the second step on one key', agent, 'CONDITIONAL', 'aws:useragent'],
     ['a step without a known answer', { groups: groupsOf({ groupsTruncated: true }, 'AIDAEXAMPLEEXAMPLE01') }, 'UNKNOWN', null],
   ] as const)('%s: the outcome of the whole history, and only when the path is bound', async (_name, c, outcome, dependsOn) => {
     expect(await outcomeOf(c, chain())).toEqual([outcome, outcome, dependsOn]);

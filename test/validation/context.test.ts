@@ -91,11 +91,11 @@ describe('context entries (D/A/V/U with justifications)', () => {
   });
 
   it('FR41: network keys are U unless declared; a network key declared as an attacker choice stays U, never V (M2b-R3)', () => {
-    const doc = withCondition({ IpAddress: { 'aws:SourceIp': '10.0.0.0/8' }, StringEquals: { 'aws:SourceVpce': 'vpce-1' } });
+    const doc = withCondition({ IpAddress: { 'aws:SourceIp': '203.0.113.0/24' }, StringEquals: { 'aws:SourceVpce': 'vpce-1' } });
     const none = build(doc, false).built.context.entries;
     expect(entry(none, 'aws:SourceIp')).toMatchObject({ classification: 'U', justification: { reason: expect.stringContaining('FR41') as unknown } });
     const declared = build(doc, false, [
-      { key: 'aws:SourceIp', value: { state: 'present', value: '10.1.2.3' }, justification: { kind: 'declared-assumption', assumptionId: 'office' } },
+      { key: 'aws:SourceIp', value: { state: 'present', value: '203.0.113.7' }, justification: { kind: 'declared-assumption', assumptionId: 'office' } },
       { key: 'aws:SourceVpce', value: { state: 'present', value: 'vpce-1' }, justification: { kind: 'attacker-choice', variable: 'endpoint' } },
     ]).built.context.entries;
     expect(entry(declared, 'aws:SourceIp')?.classification).toBe('D');
