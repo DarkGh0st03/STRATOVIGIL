@@ -54,8 +54,9 @@ the product, and no credential exists for it.
 | Threat | Control | What is left |
 | --- | --- | --- |
 | evidence missing, old or contradictory is taken as absence | coverage and freshness for each class; a relevant gap gives `UNKNOWN` | a bundle that calls itself complete and is not gives a false outcome |
-| a request declares facts that cannot be true, or that contradict each other | values the evidence fixes, and the keys known to be about one thing, are compared by engine and verifier | every other value is an assumption, shown with the result; a contradiction between keys that are not listed is not found |
+| a request declares facts that cannot be true, or that contradict each other | engine and verifier each compare what is declared with the evidence, with what AWS documents that a key can hold, with the keys known to be about one thing, and, in a path, with the times and the session of the steps before; what cannot be true gives `UNKNOWN` | every other value is an assumption, shown with the result; the list of what a key can hold is written by hand, and a contradiction that it does not name is not found |
 | not every state of the context is considered | regions are complete or the outcome is `UNKNOWN`; the verifier builds them again | keys that depend on each other in a way the product does not know vary each on its own, so a state that cannot occur may count |
+| a request from a subnet is taken to use, or not to use, a VPC endpoint | engine and verifier each derive it from the evidence; what may lead elsewhere, such as an interface endpoint, a DNS override or a more specific route, gives `UNKNOWN` | the subnet is what the request declares, and that a list is complete is what the evidence says; whether security groups or network ACLs let the request pass is not evaluated |
 | a bound is reached and taken as a refutation | reaching a bound gives `UNKNOWN` or an error | – |
 | engine and verifier share an error | separate reasoning, conformance vectors that cite AWS documentation | the shared parts, and a wrong reading of the documentation in both |
 | the evaluator differs from IAM | constructs known to be compared otherwise are refused ([EVALUATOR_CONDITION_LIMITS.md](phase-08/m2b/EVALUATOR_CONDITION_LIMITS.md)) | differences not yet known; nothing was compared with a real account |
@@ -84,7 +85,7 @@ Digests show that nothing changed since they were made. Nothing is signed.
 
 | Threat | Control | What is left |
 | --- | --- | --- |
-| a report shows more than needed | no policy documents, condition values or context values | it shows ARNs, account ids and policy names, and the digest of a domain with few values does not hide them: treat it as confidential |
+| a report shows more than needed | no policy documents, condition values or context values | it shows ARNs, account ids and policy names, and parts of a network, such as ids, address blocks or DNS names, when they are why the outcome is `UNKNOWN`; the digest of a domain with few values does not hide them: treat it as confidential |
 | a secret enters the repository | the whole history is scanned in continuous integration; only synthetic data | what the scanner does not recognise |
 | the product contacts a cloud | no AWS client and no collector exist; tests look for a connection in the source of every module and in the commands while they run | the client of the container engine talks to that engine; in a native run the delivered packages could open a connection, and the tests saw only that they did not in the runs tried |
 
@@ -94,6 +95,7 @@ Digests show that nothing changed since they were made. Nothing is signed.
 | --- | --- | --- |
 | the product sees the labels | only one module reads them; the confined profile refuses them for every other command | labels are recognised by the names of their files and of their directory, so others pass; and people: whoever wrote the rules may know the cases |
 | a run is repeated until it looks good | digests anchored in a repository before and after the run | the anchor does not show runs that nobody recorded |
+| the baseline is asked less than the product, so that the product looks better | the baseline asks the same requests, each step alone; the evidence that a path needs is asked for one by one before a run counts | both share the classifier, the verifier and the rules for one step, and an error there does not show in the comparison |
 | incomplete runs count as results | a gate decides validity before any label is opened | – |
 
 No benchmark was run, so these controls were tried on invented data only.
@@ -123,6 +125,7 @@ reviewed for distribution.
 | coverage, freshness, contradictions | `test/evidence/` |
 | altered claims and certificates | `test/verification/` |
 | evaluator against documented behaviour | `test/conformance/`, `test/normative/` |
+| way of a request from a subnet | `test/verification/network-derivation.test.ts`, `test/verification/derived-endpoint.test.ts` |
 | reports | `test/reporting/` |
 | confined profile | `test/confinement/`; on a real engine `tools/confined/acceptance.mjs` |
 | benchmark without labels, anchor | `test/benchmark/`, `test/scoring/` |

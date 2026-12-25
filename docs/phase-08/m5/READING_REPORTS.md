@@ -45,7 +45,8 @@ another build: run `verify` again.
 3. **What is assumed** has what was declared and not shown. When one of these
    is false, the outcome is about another situation.
 4. **What is missing or not known** has the gaps, and which of them prevent a
-   conclusion.
+   conclusion. A table has, for each request, the declared network path and what
+   is known of each network key, without its value.
 5. **Where it comes from** has the digests of every input and output.
 
 ## The same again
@@ -62,6 +63,9 @@ report is equal byte for byte. A copy of the workspace is enough to run
 
 A report shows account ids, ARNs, IAM unique ids, session names, the names of
 policies, of statements (`Sid`) and of context keys, and the words of the
-assumptions. It holds no policy document, no value of a condition and no value
-of the request context. The workspace holds the documents: treat it as the
-evidence itself.
+assumptions. When the way of a request from a subnet, or the policy of its
+endpoint, was not established, the reason can name ids of a network, an address
+block or a DNS name. Such an id can be equal to a value of a condition or of the
+request context. Apart from that a report holds no policy document, no value of
+a condition and no value of the request context. The workspace holds the
+documents: treat it as the evidence itself.

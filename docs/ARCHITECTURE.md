@@ -14,8 +14,9 @@ evidence support the path, refute it, or not suffice?
 
 Four rules shape the design:
 
-1. **Missing evidence is never a decision.** A policy that was not read could
-   deny or allow. The outcome is then `UNKNOWN`, with what is missing.
+1. **Missing evidence is never a decision.** Where a policy that was not read
+   could change the decision, the outcome is `UNKNOWN`, with what is missing. A
+   denial stands when what is missing could only limit further.
 2. **An outcome is a claim until it is verified.** A second implementation has
    to obtain it again from the stored evidence.
 3. **Nothing is searched for or executed.** Paths, requests and assumptions come
@@ -58,10 +59,16 @@ each context key into regions on which every condition has one truth value, and
 asks the evaluator for a decision in each combination. All combinations allow,
 all deny, or the decision depends on the context.
 
+A request to read an object can declare the subnet that it comes from. The
+engine then derives from the evidence whether a gateway endpoint takes part, and
+with which policy ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet)).
+It reads one subnet, its route table, and the DNS settings and endpoints of its
+VPC, and follows no path through a network.
+
 The verifier reads the stored claim as input that it does not trust. It builds
-the policy set, the context and the regions again with code of its own, and
-compares. Only what it obtains again is exposed as `VALIDATED`, `REJECTED` or
-`CONDITIONAL`.
+the policy set, the way from a subnet, the context and the regions again with
+code of its own, and compares. Only what it obtains again is exposed as
+`VALIDATED`, `REJECTED` or `CONDITIONAL`.
 
 | Verification status | Shown for a classification |
 | --- | --- |
@@ -140,4 +147,7 @@ A stopped or failed run gives no outcome in either of them.
   no output of Prowler.
 - **Benchmark harness:** a protocol fixed before the run, a confined run, a
   gate that does not see the labels, and a score that needs an anchor
-  ([BENCHMARK_RUN.md](phase-08/m7b/BENCHMARK_RUN.md)). No benchmark was run.
+  ([BENCHMARK_RUN.md](phase-08/m7b/BENCHMARK_RUN.md)). The product is compared
+  with a baseline that asks each step alone, in the initial snapshot
+  ([ISOLATED_STEP_BASELINE.md](phase-08/m7b/ISOLATED_STEP_BASELINE.md)). No
+  benchmark was run.

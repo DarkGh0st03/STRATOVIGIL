@@ -101,7 +101,11 @@ section, and nothing is contacted.
   digest. A digest of few or guessable values does not hide them.
 - The text of an uncertainty, unless its code is on a closed list of codes
   whose text names only classes, places, keys, statements and bounds. The text
-  of any other code may repeat a value, so only the code is shown.
+  of any other code may repeat a value, so only the code is shown. One code on
+  the list names more: for a request [from a subnet](../m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet)
+  `source-not-complete` says why its way or the policy of its endpoint is not
+  established. It can name ids of the network, an address block or a DNS name,
+  and such an id can be equal to a value of a condition or of the context.
 - The details of preconditions and checks. They are in the records that the
   provenance names.
 - For a decision that depends on the context, which statements decide. Their

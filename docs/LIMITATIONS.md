@@ -70,9 +70,12 @@ documents named here have the details; each of them ends with its own limits.
   action it can declare its subnet instead: the evidence then gives a gateway
   endpoint or a way out by an internet gateway, or the outcome is `UNKNOWN`
   ([OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet)).
-  An interface endpoint is never derived.
-- **Network:** no path through a network is followed, and nobody says whether
-  security groups, network ACLs or a firewall let a request pass.
+  An interface endpoint is never derived. That the caller is in that subnet
+  stays an assumption, and that the lists of routes, endpoints and DNS overrides
+  are complete is what the evidence says of itself.
+- **Network:** beyond the route table of that one subnet no path through a
+  network is followed. Whether security groups, network ACLs or a firewall let a
+  request pass is not evaluated.
 - **Internet exposure** is not analysed. What another tool reported can be
   imported and repeated in a report. It is not validated and changes no outcome
   ([IMPORTED_EXPOSURE_MODEL.md](phase-08/network/IMPORTED_EXPOSURE_MODEL.md)).
@@ -85,7 +88,8 @@ What is outside these lines gives `UNKNOWN` or a refusal. It is not guessed.
   no sandbox. For input that you do not trust use the confined profile, which
   needs Docker and has limits of its own
   ([CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md)).
-- A report names accounts, ARNs and policies, and a workspace holds the policy
+- A report names accounts, ARNs and policies, and can name parts of a network
+  when they are why an outcome is `UNKNOWN`. A workspace holds the policy
   documents. Treat both as confidential when the data is
   ([READING_REPORTS.md](phase-08/m5/READING_REPORTS.md)).
 - The checks run on Linux. Windows and macOS are not tested in the public

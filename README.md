@@ -70,11 +70,16 @@ how to do the same by hand.
   and the reading of an object of Amazon S3
   ([OBJECT_ACCESS_MODEL.md](docs/phase-08/m4d/OBJECT_ACCESS_MODEL.md))
   can be concluded; the other transition families stay `UNKNOWN`.
+- **Network:** a request declares how it reaches AWS. Only one to read an object
+  can declare its subnet instead: whether a gateway endpoint takes part is then
+  derived from the evidence, or the outcome is `UNKNOWN`
+  ([OBJECT_ACCESS_MODEL.md](docs/phase-08/m4d/OBJECT_ACCESS_MODEL.md#from-a-subnet)).
+  Nothing is contacted.
 - **Outcomes:** `VALIDATED`, `REJECTED`, `UNKNOWN` (with blockers) or
   `INPUT_ERROR`; a classified request may also be `CONDITIONAL` on one
-  context key. A result counts only with its verification status; missing,
-  stale or conflicting evidence and evaluator errors give `UNKNOWN` or an
-  error, never a permissive default.
+  context key. A result counts only with its verification status. Evaluator errors,
+  and missing, stale or conflicting evidence that could change the decision,
+  give `UNKNOWN` or an error, never a permissive default.
 
 An outcome is a statement about the supplied evidence under the documented
 model. It is not a guarantee about a real AWS account.

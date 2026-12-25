@@ -31,7 +31,7 @@ the normative vectors in `test/normative/vectors/`.
 | session policy | declaration in the request (`none` or a declared document with raw bytes) | declared | fallback (SES2-02); a declared document missing from the store is an error (SES2-06) |
 | SCP | Organizations evidence: membership, account role, policy-type status, path root → OUs → account, attachment listings, policy type and documents | member account with complete path and listings | not applicable for standalone and management accounts and service-linked roles (ORG-04, ORG-05, ORG-19); fallback for unknown membership, status, listings or documents (ORG-06..09) |
 | RCP | as SCP, for the resource account; AWS managed `RCPFullAWSAccess` recognised by provenance and verified by content at every level | as SCP, plus the managed RCP at every level | not applicable for unsupported services, management-account resources, service-linked roles, AWS managed KMS keys (ORG-18); fallback for unknown provenance or contradicting content (ORG-16, ORG-17) |
-| VPC endpoint | none in M1 | only with a declared `not-via-vpc-endpoint` | fallback (VPCE-01..03) |
+| VPC endpoint | the request, or for a request to read an object that declares its subnet the evidence ([OBJECT_ACCESS_MODEL.md](../m4d/OBJECT_ACCESS_MODEL.md#through-a-vpc-endpoint)) | declared `not-via-vpc-endpoint`; for `s3:GetObject` also a declared endpoint with its policy, or a way that the evidence gives | fallback (VPCE-01..03) |
 
 ## 3. Principals
 

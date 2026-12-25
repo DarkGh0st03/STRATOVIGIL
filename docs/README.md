@@ -179,8 +179,8 @@ these. `validate`, for one candidate of one step, does not use them.
   the requests of a launch: `iam:PassRole` and `ec2:RunInstances` on one
   resource.
 - [OBJECT_ACCESS_MODEL.md](phase-08/m4d/OBJECT_ACCESS_MODEL.md):
-  who decides a request to read an object of Amazon S3, and what the request
-  has to declare about its owner.
+  who decides a request to read an object of Amazon S3, what the request has to
+  declare about its owner and its network, and when a VPC endpoint is derived.
 - [KEY_USE_MODEL.md](phase-08/m4d/KEY_USE_MODEL.md):
   who decides a request to decrypt with a key of AWS KMS, by the caller or by
   Amazon S3 for the caller.
