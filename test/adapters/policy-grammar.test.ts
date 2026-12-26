@@ -155,6 +155,20 @@ describe('whole calls', () => {
       ['ArnEquals', 'arn:aws:iam::1:role/*', 'arn:aws:iam::1:role/a\n', D],
       ['ArnNotEquals', 'arn:aws:iam::1:role/a', 'arn:aws:iam::1:role/b', []],
       ['Null', 'true', '9007199254740993', []],
+      ['DateGreaterThan', '2026-11-01T00:00:00Z', '1796083200', D],
+      ['DateLessThanIfExists', '1796083200', '2026-11-01T00:00:00Z', D],
+      ['ForAnyValue:DateEquals', '2026-11-01', ['2026-12-01', '1796083200'], D],
+      ['DateGreaterThan', '1793491200', '1796083200', D],
+      ['DateLessThan', '2030', '1796083200', D],
+      ['DateLessThan', ['2026-11-01', '2030'], '2026-12-01T00:00:00Z', D],
+      ['DateGreaterThan', '2026-11-01', '2026-12-01T00:00:00Z', []],
+      ['DateGreaterThan', '1793491200', null, []],
+      ['NumericGreaterThan', '1793491200', '1796083200', []],
+      ['Null', 'true', [], D],
+      ['Null', 'false', [], D],
+      ['Null', 'true', ['a'], []],
+      ['Null', 'true', null, []],
+      ['ForAllValues:StringEquals', 'a', [], []],
     ];
     for (const [operator, value, requested, expected] of table) expect(codes(operator, value, requested), JSON.stringify([operator, value, requested])).toEqual(expected);
   });

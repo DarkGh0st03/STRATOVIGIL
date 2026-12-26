@@ -159,6 +159,8 @@ function significantDigits(text: string): number {
   return digits.replace(/0+$/u, '').length;
 }
 
+const WHOLE = /^\d+$/u;
+
 /**
  * Why the evaluator would decide a comparison otherwise than IAM, or null.
  * `requested` holds the values of the request for the key; none when absent,
@@ -174,6 +176,8 @@ function divergence(base: string, value: string, requested: readonly string[]): 
     return base === 'NotIpAddress' && requested.some((r) => isIPv4(r) !== isIPv4(value)) ? 'a single address and an address of the other family' : null;
   }
   if (base.startsWith('Numeric')) return requested.length > 0 && [value, ...requested].some((x) => significantDigits(x) > 15) ? 'a number of more than 15 significant digits' : null;
+  // It reads whole digits as milliseconds. They can be seconds since 1970, or a year.
+  if (base.startsWith('Date')) return requested.length > 0 && [value, ...requested].some((x) => WHOLE.test(x)) ? 'a date in whole digits' : null;
   if (base.startsWith('Arn') && requested.some((r) => !r.startsWith('arn:'))) return 'an ARN operator on a value that is not an ARN';
   // Its wildcards match neither a line break nor a character outside the basic plane.
   if (/Like$/u.test(base) || base.startsWith('Arn')) return /[*?]/u.test(value) && requested.some((r) => /[\n\r\u2028\u2029\ud800-\udfff]/.test(r)) ? 'a wildcard on a line break or a supplementary character' : null;
@@ -211,6 +215,8 @@ function checkCondition(ctx: Ctx, condition: unknown, path: string): void {
       seen.add(lower);
       if (hasPolicyVariable(key)) add(ctx, 'unsupported', 'policy-variable', kat, 'policy variables are not modelled (IAM-VARS)');
       const list = listOf(values);
+      // It takes a key with an empty list for one that is there; AWS does not say that `Null` does.
+      if (base === 'Null' && ctx.context.get(lower)?.length === 0) add(ctx, 'unsupported', 'evaluator-condition', kat, 'AWS does not say whether a key with an empty list of values is there for Null');
       if (list.length === 0) add(ctx, 'invalid', 'condition-value', kat, 'empty condition value list');
       if (list.length > EVALUATION_LIMITS.maxConditionValues) add(ctx, 'unsupported', 'condition-value-bound', kat, 'too many condition values for the application bound');
       for (const v of list) {
