@@ -8,19 +8,21 @@ documents named here have the details; each of them ends with its own limits.
 - The version is 0.0.0. File formats and commands can change, and a result of
   one build is not accepted by another: verify it again.
 - The data and expected outcomes of the tests were written by the developers.
-- Earlier builds, not this one, were compared with labels from outside for 19
-  cases. An AI assistant that already knew the project wrote them, so they are
-  not independent, and none of them says `VALIDATED` or `CONDITIONAL`. No outcome
-  contradicted a label, and no case got a definite one.
+- The product was compared with labels from outside for 19 cases. An AI assistant
+  that already knew the project wrote them, so they are not independent, and none
+  of them says `VALIDATED` or `CONDITIONAL`. No outcome contradicted a label. The
+  last comparison was of a build shortly before this one, with the same rules.
   - Of the 13 labelled `UNKNOWN` 11 agree. The other two have no outcome: their
     path begins with a role that the evidence does not show, and is refused. They
     were let through as a written exception and do not count as agreement.
-  - None of the 6 labelled `REJECTED` was recognised. The rules for denials were
-    changed afterwards, with that result known. So a comparison made after the
-    change is no test of it.
+  - Of the 6 labelled `REJECTED` the first three comparisons recognised none.
+    The rules for denials were changed afterwards, with the labels and that
+    result known. Since then 5 are recognised, and the sixth is `UNKNOWN`. That
+    is no blind test and does not show that the rules are right.
 
-  A tool that always answers `UNKNOWN` would have done as well. The comparison
-  does not show that a path that holds, or one that does not, is recognised.
+  In the first three comparisons no case got a definite outcome: a tool that
+  always answers `UNKNOWN` would have done as well. Nothing here shows that a path
+  that holds is recognised.
 - No independent benchmark was run, so nothing is known about how often a
   conclusion agrees with AWS. The public requirements are `NOT_RUN`
   ([TRACEABILITY.md](TRACEABILITY.md)).
