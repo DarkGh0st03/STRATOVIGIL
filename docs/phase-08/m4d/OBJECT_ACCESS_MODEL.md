@@ -86,6 +86,8 @@ assumption.
 | `aws:SourceVpce` | the declared endpoint |
 | `aws:SourceIp` | absent. `NotIpAddress` holds for a key that is absent, and `IpAddress` does not |
 | `aws:SourceVpc`, `aws:VpcSourceIp` | present, with a value to be declared |
+| `aws:ViaAWSService` | `false`. A call that a service makes for the caller [does not keep the VPC of the first one](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html) |
+| `aws:CalledVia`, `aws:CalledViaFirst`, `aws:CalledViaLast` | absent, for the same reason |
 | `aws:SourceVpcArn`, `aws:VpceAccount`, `aws:VpceOrgID`, `aws:VpceOrgPaths` | nothing is known: AWS gives them for some services only |
 
 Every statement has to have the principal `"*"`. Another one leaves the

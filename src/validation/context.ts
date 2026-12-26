@@ -140,6 +140,8 @@ function derivedKeys(resolution: PolicyResolution, network: RequestSpec['network
     const refs = [`assumption:${network.assumptionId}`];
     put({ key: 'aws:SourceVpce', value: { state: 'present', value: network.endpointId }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'the endpoint that the request is declared to go through' } });
     put(absentFor('aws:SourceIp', refs, 'a request through a VPC endpoint has no public source address (IAM-KEYS)'));
+    put({ key: 'aws:ViaAWSService', value: { state: 'present', value: 'false' }, classification: 'D', justification: { kind: 'evidence', refs, rule: 'a call that a service makes for the caller does not go through the endpoint of the caller (IAM-FAS)' } });
+    for (const key of ['aws:CalledVia', 'aws:CalledViaFirst', 'aws:CalledViaLast']) put(absentFor(key, refs, 'only a call that a service makes for the caller has the key (IAM-KEYS)'));
   }
   if (network.state === 'not-via-vpc-endpoint') {
     for (const key of VPC_ENDPOINT_KEYS) put(absentFor(key, [`assumption:${network.assumptionId}`], 'the request is declared to go through no VPC endpoint, and only one that does has the key (IAM-KEYS)'));

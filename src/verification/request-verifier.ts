@@ -523,6 +523,11 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
     if (key === 'aws:viaawsservice') return single('D', 'false');
     if (ONLY_FROM_A_SERVICE.test(key)) return single('D', null);
   }
+  // A call that a service makes for the caller does not go through the endpoint of the caller.
+  if (spec.network.state === 'via-vpc-endpoint') {
+    if (key === 'aws:viaawsservice') return single('D', 'false');
+    if (CALLED_VIA.test(key)) return single('D', null);
+  }
   if (a.way?.kind === 'endpoint') {
     if (key === 'aws:sourcevpce') return single('D', a.way.id);
     if (key === 'aws:sourcevpc') return single('D', a.way.vpc);

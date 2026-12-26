@@ -296,6 +296,21 @@ describe('an object read through a VPC endpoint', () => {
     expect(claim.coverage).toContainEqual({ policyClass: 'vpc-endpoint', applicability: 'applicable', completeness: 'complete' });
   });
 
+  it('is asked by the caller itself: a call that a service makes for it uses no endpoint of the caller', async () => {
+    const asks = (condition: object): object => doc(on('Allow', condition));
+    const byService = { Bool: { 'aws:ViaAWSService': 'true' } };
+    const named = { 'ForAnyValue:StringEquals': { 'aws:CalledVia': 'athena.amazonaws.com' } };
+    const first = { StringEquals: { 'aws:CalledViaFirst': 'athena.amazonaws.com' } };
+    const last = { StringEquals: { 'aws:CalledViaLast': 'athena.amazonaws.com' } };
+    // A set operator is not read on a key that has no list here.
+    expect((await outcome({ own: asks(named), owner: ENFORCED, spec: through() })).outcome).toBe('UNKNOWN');
+    for (const condition of [byService, first, last]) expect(await short({ own: asks(condition), owner: ENFORCED, spec: through() }), JSON.stringify(condition)).toEqual(REJECTED);
+    expect(await short({ own: asks({ Bool: { 'aws:ViaAWSService': 'false' }, Null: { 'aws:CalledVia': 'true', 'aws:CalledViaFirst': 'true', 'aws:CalledViaLast': 'true' } }), spec: through() })).toEqual(VALIDATED);
+    for (const [condition, said] of [[byService, assumed('aws:ViaAWSService', 'true')], [named, assumed('aws:CalledVia', ['athena.amazonaws.com'])], [first, assumed('aws:CalledViaFirst', 'athena.amazonaws.com')], [last, assumed('aws:CalledViaLast', 'athena.amazonaws.com')]] as const) {
+      expect((await outcome({ own: asks(condition), spec: { ...through(), declaredContext: [said] } })).outcome, said.key).toBe('UNKNOWN');
+    }
+  });
+
   it('has the keys of such a request', async () => {
     expect(await short({ bucket: UNLESS(ENDPOINT), spec: through() })).toEqual(VALIDATED);
     expect(await short({ bucket: UNLESS('vpce-0c'), spec: through() })).toEqual(REJECTED);
