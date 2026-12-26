@@ -106,6 +106,7 @@ separate commit after it.
 | `evidence/18ab09c2ab0d07e0a900f081ad5e15b35a41f288/` | final source commit of the runs of a classification and of the view of a stored run | evidence of that change |
 | `evidence/fcee7a6515e2fbd108e1cdfe2080866c5f455c78/` | final source commit of two corrections of the verification and of the reports of a stored run | evidence of that change |
 | `evidence/03f346b0f99e9f3d40f7ff953e73728379c22884/` | final source commit of the comparison of what a view shows, of the acceptance of the reports and of the layers of a store | evidence of that change |
+| `evidence/eb9577d96a517dc765cbf40e14140418ab561735/` | final source commit of the command that classifies a declared path, of the reading of large snapshots and of the printing of visible JSON | evidence of that change |
 | `evidence/7d8a815fc19bc77ccbc1f7a37bdd872a289f70a6/` | final source commit of the refusal of impossible context declarations, the demonstration with its guide, and the records of operations | evidence of that change |
 | `evidence/8f8c5874c34aa6242479f0ff004ef6940f8a5f33/` | final source commit of the baseline that asks each step of a path on its own, and of the metrics apart from labels | evidence of that change |
 | `evidence/be34e98e592b76ea3590ad97e2acccbdd572949b/` | final source commit of the confined profile over a read-only base | evidence of that change |
@@ -117,6 +118,10 @@ separate commit after it.
 | `evidence/c6d6d2566d6387d12f413d35e5369302c37b5272/` | final source commit of the refusal of a request that says one thing in two ways | evidence of that change |
 | `evidence/ec87c1e42e642b98f315d5f782f8b9a12a5f7ab0/` | final source commit of the refusal of a key that needs another one where the other is not true | evidence of that change |
 | `evidence/aa700b1c97c68fb1cd3db874849f35af2d7e5562/` | final source commit of the imported internet exposure, of the tests that the product stands alone, and of the pages on architecture and threats | evidence of that change |
+| `evidence/e1669d48e34f3278ec9d8cc40dcc77907c1d9c3b/` | final source commit of the refusal of times and second factors that the steps of a history rule out | evidence of that change |
+| `evidence/770da06603cfeff7de65082ce59bf0f9bdceac3e/` | final source commit of the refusal of declared values that no such request has | evidence of that change |
+| `evidence/4c16c1131c3d2e35d28f95d9b3b3fd611bbf9d83/` | final source commit of the steps that change policies, launch an instance, read an object and use a key | evidence of that change |
+| `evidence/7963ccf4e9aa9db009acfed1e090fc71d82a8b1f/` | final source commit of the way of a request to Amazon S3 derived from evidence, of the network of each request in views, and of the benchmark for these steps | evidence of that change |
 
 The evidence of a branch's last source commit is identified in the commit that
 adds it and in the change request of the branch; a directory added after this
