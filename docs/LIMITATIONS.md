@@ -8,7 +8,20 @@ documents named here have the details; each of them ends with its own limits.
 - The version is 0.0.0. File formats and commands can change, and a result of
   one build is not accepted by another: verify it again.
 - The data and expected outcomes of the tests were written by the developers.
-  No independent benchmark was run, so nothing is known about how often a
+- Earlier builds, not this one, were compared with labels from outside for 19
+  cases. An AI assistant that already knew the project wrote them, so they are
+  not independent, and none of them says `VALIDATED` or `CONDITIONAL`. No outcome
+  contradicted a label, and no case got a definite one.
+  - Of the 13 labelled `UNKNOWN` 11 agree. The other two have no outcome: their
+    path begins with a role that the evidence does not show, and is refused. They
+    were let through as a written exception and do not count as agreement.
+  - None of the 6 labelled `REJECTED` was recognised. The rules for denials were
+    changed afterwards, with that result known. So a comparison made after the
+    change is no test of it.
+
+  A tool that always answers `UNKNOWN` would have done as well. The comparison
+  does not show that a path that holds, or one that does not, is recognised.
+- No independent benchmark was run, so nothing is known about how often a
   conclusion agrees with AWS. The public requirements are `NOT_RUN`
   ([TRACEABILITY.md](TRACEABILITY.md)).
 - Engine and verifier are separate code, and share the evaluator, the parsers
@@ -65,6 +78,25 @@ documents named here have the details; each of them ends with its own limits.
   [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context)
   says. A value that cannot be true gives `UNKNOWN`. One that can is an
   assumption, and an outcome is as good as that assumption.
+- **Values that are not filled in:** a key that a condition reads and that the
+  evidence does not fix has to be declared, also where the rest of the input
+  leaves it one value. A step that passes a source identity has it in
+  `sts:SourceIdentity`; as long as the request does not say so too, an outcome
+  that depends on the key is `UNKNOWN`. The keys of a VPC endpoint are the
+  exception: a request that is declared to use none does not have them.
+- **Denials with a source not known:** a denial is confirmed also when a policy
+  that can only limit is not known, such as a permissions boundary or a policy of
+  the organization. It stays `UNKNOWN`
+  - when a policy that can grant is not known: one of the caller, of its groups or
+    of the resource;
+  - when the request does not say how it reaches AWS, and declares `aws:SourceIp`
+    or a key of a VPC endpoint;
+  - when a policy names `aws:PrincipalOrgID` or `aws:ResourceOrgID`, and the
+    evidence does not say whether the account is in an organization;
+  - when a session policy is declared: it is not read
+    ([REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#from-regions-to-a-decision)).
+- **Where a path begins:** a principal that the evidence does not show as one
+  current identity is refused. Such a path has no outcome, not `UNKNOWN`.
 - **VPC endpoints:** a request has to declare that it does not pass through
   one or, for `s3:GetObject` only, which one and with what policy. For that
   action it can declare its subnet instead: the evidence then gives a gateway
