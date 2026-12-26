@@ -5,7 +5,7 @@ documents named here have the details; each of them ends with its own limits.
 
 ## Maturity
 
-- The version is 0.0.0. File formats and commands can change, and a result of
+- The version is 0.1.0-alpha.1. File formats and commands can change, and a result of
   one build is not accepted by another: verify it again.
 - The data and expected outcomes of the tests were written by the developers.
 - The product was compared with labels from outside for 19 cases. An AI assistant

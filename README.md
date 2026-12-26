@@ -8,7 +8,7 @@ decides whether the evidence supports it, refutes it, or is not enough to say.
 It is a defensive analysis tool: it reads evidence, it never executes the
 actions it models, and it never contacts AWS.
 
-**Status: pre-release (version 0.0.0), under construction.** The current
+**Status: pre-release (version 0.1.0-alpha.1), under construction.** The current
 scope is narrow and deliberately conservative. Read it and the
 [known limitations](docs/LIMITATIONS.md) before relying on any output.
 

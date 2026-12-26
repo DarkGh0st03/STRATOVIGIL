@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-STRATOVIGIL is pre-release (version 0.0.0). Only the latest commit of `main`
+STRATOVIGIL is pre-release (version 0.1.0-alpha.1). Only the latest commit of `main`
 is supported; there are no maintained release branches yet.
 
 ## Reporting a vulnerability
