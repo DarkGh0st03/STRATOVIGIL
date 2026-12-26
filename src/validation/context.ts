@@ -28,13 +28,13 @@
  * No environmental domain is explored and no partition is built (M4).
  */
 import type { ContextEntry, DeclaredContextEntry, DeclaredKeyDomain, EvaluationBlocker, RequestContext, RequestSpec } from '../domain/index.js';
-import { EVALUATION_LIMITS, LAUNCHED_SESSION_NAME } from '../domain/index.js';
+import { ContextKey, EVALUATION_LIMITS, LAUNCHED_SESSION_NAME } from '../domain/index.js';
 import { attackerChoiceRule, inChoiceDomain, keyApplicability, launchedResource, unreliableKey, type KeyApplicability } from '../transitions/index.js';
 import { inBlocks, isPublicAddress } from './network.js';
 import { certain, documentedBounds, holdsOne, limitEachOther, secondOf, type Bounds } from './request-values.js';
 import type { AccountFacts, PolicyResolution } from './resolver.js';
 
-export const CONTEXT_BUILDER_VERSION = '0.11.0';
+export const CONTEXT_BUILDER_VERSION = '0.12.0';
 
 /** Keys describing the network path: only what the request declares, or what the evidence says of its subnet, may determine them (FR41). */
 export const NETWORK_KEYS: ReadonlySet<string> = new Set(['aws:sourceip', 'aws:sourcevpc', 'aws:sourcevpce', 'aws:vpcsourceip', 'aws:sourcevpcarn']);
@@ -582,6 +582,12 @@ export function buildRequestContext(input: ContextInput): BuiltContext {
             : `no evidence or declaration for this key; ${applicability.rule}`,
       ),
     );
+  }
+  // The key of a tag may hold a space or a letter outside ASCII, or be very long: such a name has no place in the context, and nothing is said of the rest.
+  const formless = [...entries.values()].filter((e) => !ContextKey.safeParse(e.key).success).length;
+  if (formless > 0) {
+    blockers.push({ code: 'context-key-form', message: `${String(formless)} condition keys are empty, too long or not printable ASCII without spaces`, evidence: [] });
+    return { context: { entries: [] }, blockers, referencedKeys: new Set(referenced.keys()) };
   }
   const list = [...entries.values()].sort((a, b) => (a.key.toLowerCase() < b.key.toLowerCase() ? -1 : a.key.toLowerCase() > b.key.toLowerCase() ? 1 : 0));
   if (list.length > EVALUATION_LIMITS.maxContextEntries) {

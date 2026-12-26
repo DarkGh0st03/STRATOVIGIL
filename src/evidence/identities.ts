@@ -93,6 +93,10 @@ interface AliasState {
   readonly ordered: readonly Span[] | null;
   readonly superseded: readonly string[];
   readonly existenceReason: string;
+  /** The times of the usable absences, in order of observation. */
+  readonly absences: readonly number[];
+  /** The identities of the alias by unique id. */
+  readonly byUniqueId: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface Resolved {
@@ -186,6 +190,12 @@ export class IdentityRegistry<E extends string = EntityType> {
     const evidence = new Set<string>(entry.absences.map((a) => a.observationId));
     for (const id of ids) for (const e of this.drafts.get(id)?.events ?? []) evidence.add(e.observationId);
     const base = { alias, identities: ids, evidence: [...evidence].sort(compare) };
+    const absences = entry.absences.filter(inTime).map((a) => ms(a.at));
+    const byUniqueId = new Map<string, string[]>();
+    for (const id of ids) {
+      const uniqueId = this.drafts.get(id)?.uniqueId ?? 'unknown';
+      byUniqueId.set(uniqueId, [...(byUniqueId.get(uniqueId) ?? []), id]);
+    }
     const state = (
       resolution: AliasResolution['resolution'],
       identified: string | null,
@@ -199,8 +209,9 @@ export class IdentityRegistry<E extends string = EntityType> {
       ordered,
       superseded,
       existenceReason,
+      absences,
+      byUniqueId,
     });
-    const absences = entry.absences.filter(inTime).map((a) => ms(a.at));
 
     if (ids.length === 0) {
       const fresh = entry.absences.some((a) => a.freshness === 'fresh');
@@ -308,7 +319,7 @@ export class IdentityRegistry<E extends string = EntityType> {
     const s = this.allStates().get(alias);
     const existenceOf = (id: string): IdentityExistence => this.existenceById().get(id)?.existence ?? 'unknown';
     if (pinnedUniqueId !== null && pinnedUniqueId !== 'unknown') {
-      const matches = (s?.resolution.identities ?? []).filter((id) => this.drafts.get(id)?.uniqueId === pinnedUniqueId);
+      const matches = s?.byUniqueId.get(pinnedUniqueId) ?? [];
       const only = matches.length === 1 ? matches[0] : undefined;
       return only === undefined ? { resolution: 'unresolved', identity: null, existence: 'unresolved' } : { resolution: 'resolved', identity: only, existence: existenceOf(only) };
     }
@@ -327,11 +338,11 @@ export class IdentityRegistry<E extends string = EntityType> {
       return { resolution: 'unresolved', identity: null, existence: 'unresolved' };
     }
     const t = ms(at);
-    const absences = (this.aliases.get(alias)?.absences ?? []).filter(inTime).map((a) => ms(a.at));
+    const { absences } = s;
     const within = ordered.find((o) => t >= o.min && t <= o.max);
     let chosen: Span | undefined = within;
     if (chosen === undefined) {
-      const prev = [...ordered].reverse().find((o) => o.max < t);
+      const prev = ordered.findLast((o) => o.max < t);
       const next = ordered.find((o) => o.min > t);
       if (prev !== undefined) {
         // After an incarnation: still that one unless a deletion intervened (then a gap: unresolved).

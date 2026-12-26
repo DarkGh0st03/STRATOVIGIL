@@ -87,8 +87,8 @@ describe('the semantic profile', () => {
     expect(digestOf(tight)).not.toBe(digestOf(p));
   });
 
-  it('has the digest it had when its constants were part of the engine, for the engine and for a verifier', () => {
-    expect(digestOf(fragmentProfile())).toBe('beb0f5a7727adb4754ec226dfe2e53e6bd8500ad62cd1344d7d3626fd3e1c943');
+  it('has the digest written here, for the engine and for a verifier', () => {
+    expect(digestOf(fragmentProfile())).toBe('83c7f819ec366df3910a71bfd5b6e75942aa8727ca22e265f75b17a469fdc176');
     expect(currentFragmentProfileDigest()).toBe(digestOf(fragmentProfile()));
   });
 

@@ -124,8 +124,14 @@ function checkCandidate(candidate: CandidatePath, scope: Snapshot['scope'], issu
   }
 }
 
-function references(candidate: CandidatePath, snapshot: Snapshot): ReferenceRecord[] {
-  const aliases = new Map(snapshot.aliases.map((a) => [a.alias, a]));
+/** What a reference is looked up in, built once for the whole set. */
+interface Known {
+  readonly partition: string;
+  readonly aliases: ReadonlyMap<string, Snapshot['aliases'][number]>;
+  readonly existence: ReadonlyMap<string, Snapshot['identities'][number]['existence']>;
+}
+
+function references(candidate: CandidatePath, { partition, aliases, existence }: Known): ReferenceRecord[] {
   const refs: [string, EntityRef][] = [
     ['/initialState/foothold', candidate.initialState.foothold],
     ['/goal/resource', candidate.goal.resource],
@@ -134,9 +140,8 @@ function references(candidate: CandidatePath, snapshot: Snapshot): ReferenceReco
       [`/transitions/${String(i)}/target`, t.target],
     ]),
   ];
-  const existence = new Map(snapshot.identities.map((i) => [i.identityId, i.existence] as const));
   return refs.map(([path, ref]): ReferenceRecord => {
-    const alias = aliasOf(snapshot.scope.partition, ref);
+    const alias = aliasOf(partition, ref);
     const resolution = aliases.get(alias);
     if (resolution === undefined) return { path, alias, resolution: 'unresolved', identity: null, existence: 'unresolved' };
     const identity = resolution.identified;
@@ -156,6 +161,11 @@ export function validateCandidates(decoded: JsonValue, snapshot: Snapshot, snaps
   const records: CandidateRecord[] = [];
   const canonicalValues: unknown[] = [];
   const seenIds = new Set<string>();
+  const known: Known = {
+    partition: snapshot.scope.partition,
+    aliases: new Map(snapshot.aliases.map((a) => [a.alias, a])),
+    existence: new Map(snapshot.identities.map((i) => [i.identityId, i.existence])),
+  };
   set.data.candidates.forEach((raw, index) => {
     const parsed = CandidatePath.safeParse(raw);
     const issues: StructuralIssue[] = [];
@@ -183,7 +193,7 @@ export function validateCandidates(decoded: JsonValue, snapshot: Snapshot, snaps
       records.push({ index, candidateId: candidate.candidateId, structure: 'input-error', issues, references: [], transitions: [], outcome: 'INPUT_ERROR', blockers: ['malformed-candidate'], canonical: null });
       return;
     }
-    const refs = references(candidate, snapshot);
+    const refs = references(candidate, known);
     const transitions = candidate.transitions.map((t) =>
       FAMILIES.has(t.family)
         ? { step: t.step, family: t.family, status: 'not-evaluated' as const, blocker: 'no-transition-catalog-in-m1' }

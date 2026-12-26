@@ -210,7 +210,9 @@ class SnapshotIndex {
     for (const e of snapshot.effective) this.effectiveValues.set(`${e.subject}\u0000${e.predicate}`, e);
     for (const s of snapshot.policySlots) {
       const key = `${s.owner}\u0000${s.slotClass}`;
-      this.slots.set(key, [...(this.slots.get(key) ?? []), s]);
+      const own = this.slots.get(key);
+      if (own === undefined) this.slots.set(key, [s]);
+      else own.push(s);
     }
     for (const l of snapshot.listings) this.listings.set(`${l.owner}\u0000${l.slotClass}`, l);
     for (const o of snapshot.observations) {
@@ -526,12 +528,17 @@ export function resolvePolicies(snapshot: Snapshot, spec: RequestSpec, groups?: 
     if (list.length > limit) inputErrors.push(blocker('policy-count-bound', `${String(list.length)} ${policyClass} policies exceed the application bound ${String(limit)}`));
   }
   const targetBoundary = entry.changesTarget === true && resourceOwner.id !== null ? boundaryOf(ix, resourceOwner.id) : undefined;
-  return { facts, registryEntry: entry, policies, network, endpointAccount: network?.state === 'gateway' ? accountFacts(ix, network.accountId) : null, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, targetBoundary, awsManagedRcps, orgLevels };
+  // Above a bound the request is an input error: the list of its policies is cut to what a record of it holds.
+  return { facts, registryEntry: entry, policies: policies.slice(0, EVALUATION_LIMITS.maxPoliciesPerClass * 8), network, endpointAccount: network?.state === 'gateway' ? accountFacts(ix, network.accountId) : null, given, coverage, blockers, inputErrors, principalAccount, resourceAccount, principalIdentity, principalUniqueId, principalEvidence, targetBoundary, awsManagedRcps, orgLevels };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
-  for (const item of items) out.set(key(item), [...(out.get(key(item)) ?? []), item]);
+  for (const item of items) {
+    const group = out.get(key(item));
+    if (group === undefined) out.set(key(item), [item]);
+    else group.push(item);
+  }
   return out;
 }
 

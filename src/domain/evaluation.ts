@@ -68,7 +68,7 @@ export const EVALUATION_LIMITS = Object.freeze({
 });
 
 const Message = z.string().max(EVALUATION_LIMITS.maxMessageLength);
-const ContextKey = z
+export const ContextKey = z
   .string()
   .min(1)
   .max(EVALUATION_LIMITS.maxContextKeyLength)

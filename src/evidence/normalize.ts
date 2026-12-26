@@ -473,7 +473,9 @@ function computeEffective(ctx: Context, conflicts: Conflict[]): EffectiveValue[]
     const byValue = new Map<string, EvidenceAssertion[]>();
     for (const a of fresh) {
       const text = canonicalText(a.value);
-      byValue.set(text, [...(byValue.get(text) ?? []), a]);
+      const same = byValue.get(text);
+      if (same === undefined) byValue.set(text, [a]);
+      else same.push(a);
     }
     if (byValue.size === 1) {
       effective.push({
@@ -777,39 +779,53 @@ function buildSlots(
     draft.entries.push({ obs, content });
     drafts.set(key, draft);
   }
+  // The slots and the listing of one owner and class are found by name: a bundle may hold many of each.
+  const groupOf = (x: { readonly owner: string; readonly slotClass: SlotClass }): string => `${x.owner}\u0000${x.slotClass}`;
+  const observedSlots = new Map<string, Draft[]>();
+  for (const d of drafts.values()) {
+    const group = observedSlots.get(groupOf(d));
+    if (group === undefined) observedSlots.set(groupOf(d), [d]);
+    else group.push(d);
+  }
   const listings = observedListings.map((listing): ListingCoverage => {
     if (listing.completeness !== 'complete') return listing;
     const listedKeys = new Set(listing.items.map((i) => slotKeyText(i)));
-    const contradicting = [...drafts.values()]
-      .filter((d) => d.owner === listing.owner && d.slotClass === listing.slotClass && !listedKeys.has(slotKeyText(d.slotKey)))
+    const contradicting = (observedSlots.get(groupOf(listing)) ?? [])
+      .filter((d) => !listedKeys.has(slotKeyText(d.slotKey)))
       .flatMap((d) => d.entries.filter((e) => e.obs.status === 'ok' && e.obs.freshness === 'fresh').map((e) => ({ key: slotKeyText(d.slotKey), obs: e.obs })))
       .sort((a, b) => compare(a.obs.observationId, b.obs.observationId));
     if (contradicting.length === 0) return listing;
     const completeParts = listing.parts.filter((p) => p.usable && p.completeness === 'complete').map((p) => p.observationId);
+    const byKey = new Map<string, typeof contradicting>();
+    for (const c of contradicting) {
+      const same = byKey.get(c.key);
+      if (same === undefined) byKey.set(c.key, [c]);
+      else same.push(c);
+    }
     conflicts.push({
       subject: listing.listingId,
       predicate: 'listing.completeness',
       material: true,
       values: [
         { value: present('complete'), assertions: completeParts, sources: [...new Set(completeParts.map((o) => ctx.sourceOf.get(o) ?? ''))].sort(compare) },
-        ...[...new Set(contradicting.map((c) => c.key))].map((key) => {
-          const list = contradicting.filter((c) => c.key === key);
-          return {
-            value: present(`unlisted slot observed present: ${key}`),
-            assertions: list.map((c) => c.obs.observationId),
-            sources: [...new Set(list.map((c) => c.obs.sourceId))].sort(compare),
-          };
-        }),
+        ...[...byKey].map(([key, list]) => ({
+          value: present(`unlisted slot observed present: ${key}`),
+          assertions: list.map((c) => c.obs.observationId),
+          sources: [...new Set(list.map((c) => c.obs.sourceId))].sort(compare),
+        })),
       ],
       resolution: { state: 'unresolved', reason: 'direct slot evidence contradicts a complete listing' },
     });
     return { ...listing, completeness: 'unknown', reasons: [...listing.reasons, 'contradicted by direct slot evidence'] };
   });
   const completeListings = new Map<string, ListingCoverage>();
+  /** The first usable listing of each owner and class, with the keys that it lists. */
+  const usableListings = new Map<string, { readonly listing: ListingCoverage; readonly keys: ReadonlySet<string> }>();
   for (const listing of listings) {
-    if (listing.completeness === 'complete') completeListings.set(`${listing.owner}\u0000${listing.slotClass}`, listing);
+    if (listing.completeness === 'complete') completeListings.set(groupOf(listing), listing);
     // Listed slots exist even when no slot observation was collected.
     if (listing.status === 'ok') {
+      if (!usableListings.has(groupOf(listing))) usableListings.set(groupOf(listing), { listing, keys: new Set(listing.items.map((i) => slotKeyText(i))) });
       for (const item of listing.items) {
         const key = keyOf(listing.owner, listing.slotClass, item);
         if (!drafts.has(key)) {
@@ -828,9 +844,10 @@ function buildSlots(
     const push = (slot: Omit<PolicySlot, 'applicability'>): void => {
       slots.push({ ...slot, applicability: applicabilityOf(ownerExistence, slot.freshness) });
     };
-    const listing = completeListings.get(`${draft.owner}\u0000${draft.slotClass}`);
-    const anyListing = listings.find((l) => l.owner === draft.owner && l.slotClass === draft.slotClass && l.status === 'ok');
-    const listed = anyListing?.items.some((i) => slotKeyText(i) === slotKeyText(draft.slotKey)) ?? false;
+    const listing = completeListings.get(groupOf(draft));
+    const usable = usableListings.get(groupOf(draft));
+    const anyListing = usable?.listing;
+    const listed = usable?.keys.has(slotKeyText(draft.slotKey)) ?? false;
     const fresh = draft.entries.filter((e) => e.obs.freshness === 'fresh');
     const presentEntries = fresh.filter((e) => e.obs.status === 'ok');
     const absentEntries = fresh.filter((e) => e.obs.status === 'evidenced-absent');
@@ -859,7 +876,13 @@ function buildSlots(
       freshness: slotFreshness,
       evidence,
     };
-    const contents = [...new Set(presentEntries.map((e) => canonicalText(e.content)))];
+    const byContent = new Map<string, typeof presentEntries>();
+    for (const e of presentEntries) {
+      const text = canonicalText(e.content);
+      const same = byContent.get(text);
+      if (same === undefined) byContent.set(text, [e]);
+      else same.push(e);
+    }
     const content: SlotDocument = presentEntries[0]?.content ?? draft.entries.find((e) => e.content !== null)?.content ?? { state: 'none', reason: 'no content observed' };
     const presentSignals = presentEntries.length > 0 || listed;
     const absentSignals = absentEntries.length > 0 || (listing !== undefined && !listed);
@@ -878,19 +901,16 @@ function buildSlots(
       continue;
     }
     if (presentSignals) {
-      if (contents.length > 1) {
+      if (byContent.size > 1) {
         conflicts.push({
           subject: base.slotId,
           predicate: 'slot.content',
           material: true,
-          values: contents.map((text) => {
-            const matching = presentEntries.filter((e) => canonicalText(e.content) === text);
-            return {
-              value: { state: 'present' as const, value: text },
-              assertions: matching.map((e) => e.obs.observationId).sort(compare),
-              sources: [...new Set(matching.map((e) => e.obs.sourceId))].sort(compare),
-            };
-          }),
+          values: [...byContent].map(([text, matching]) => ({
+            value: { state: 'present' as const, value: text },
+            assertions: matching.map((e) => e.obs.observationId).sort(compare),
+            sources: [...new Set(matching.map((e) => e.obs.sourceId))].sort(compare),
+          })),
           resolution: { state: 'unresolved', reason: 'different contents observed for one slot' },
         });
         push({ ...base, status: 'present-content-unknown', reason: 'conflicting slot contents', content: { state: 'none', reason: 'conflicting contents' }, absenceJustification: null });
@@ -926,8 +946,12 @@ function buildCoverage(ctx: Context, listings: readonly ListingCoverage[]): Cove
   const analysed = [...ctx.observations.values()].filter((o) => o.scope.state === 'in-scope');
   for (const obs of analysed) {
     const key = canonicalText([obs.evidenceClass, obs.request.partition, obs.request.accountId, obs.request.region, obs.subjectKey]);
-    cells.set(key, [...(cells.get(key) ?? []), obs]);
+    const cell = cells.get(key);
+    if (cell === undefined) cells.set(key, [obs]);
+    else cell.push(obs);
   }
+  const listingOf = new Map<string, ListingCoverage>();
+  for (const listing of listings) for (const id of listing.evidence) if (!listingOf.has(id)) listingOf.set(id, listing);
   const entries: CoverageEntry[] = [];
   for (const key of [...cells.keys()].sort(compare)) {
     const list = cells.get(key) ?? [];
@@ -937,7 +961,7 @@ function buildCoverage(ctx: Context, listings: readonly ListingCoverage[]): Cove
     const pick = fresh.find((o) => o.status === 'ok') ?? fresh.find((o) => o.status === 'evidenced-absent') ?? [...list].sort(byRecency)[0] ?? first;
     let completeness: CoverageEntry['completeness'] = 'not-applicable';
     if (first.evidenceClass === 'slot-listing') {
-      const listing = listings.find((l) => l.evidence.includes(first.observationId));
+      const listing = listingOf.get(first.observationId);
       // Coverage reports the completeness that applies at the analysis time.
       completeness = listing === undefined ? 'unknown' : currentListingCompleteness(listing);
     }

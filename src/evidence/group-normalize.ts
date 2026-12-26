@@ -218,13 +218,13 @@ interface Draft<T> {
 }
 
 /** M1-R2 listing rule: complete parts must agree and no usable part may list an item outside them. */
-function listingCompleteness<T>(d: Draft<T>, conflicts: Map<string, GroupConflict>, predicate: GroupConflict['predicate']): void {
+function listingCompleteness<T>(d: Draft<T>, conflicts: Conflicts, predicate: GroupConflict['predicate']): void {
   const usable = d.parts.filter((p) => p.part.usable);
   const complete = usable.filter((p) => p.part.completeness === 'complete');
   const keysOf = (p: ListingPart<T>): string => JSON.stringify(uniqSorted(p.items.map((i) => i.key)));
   if (complete.length > 0) {
     const sets = new Map<string, string[]>();
-    for (const p of complete) sets.set(keysOf(p), [...(sets.get(keysOf(p)) ?? []), p.obs.rec.observationId]);
+    for (const p of complete) addTo(sets, keysOf(p), p.obs.rec.observationId);
     const listed = new Set(complete.flatMap((p) => p.items.map((i) => i.key)));
     const extra = usable.filter((p) => p.items.some((i) => !listed.has(i.key)));
     if (sets.size > 1 || extra.length > 0) {
@@ -240,17 +240,36 @@ function listingCompleteness<T>(d: Draft<T>, conflicts: Map<string, GroupConflic
   d.completeness = usable.some((p) => p.part.completeness === 'incomplete') ? 'incomplete' : 'unknown';
 }
 
-function addConflict(conflicts: Map<string, GroupConflict>, predicate: GroupConflict['predicate'], subject: string, values: { value: string; evidence: string[] }[]): void {
+/** The conflicts found so far, by id: a bundle may add thousands of values to one. */
+type Conflicts = Map<string, { readonly predicate: GroupConflict['predicate']; readonly subject: string; readonly values: Map<string, Set<string>> }>;
+
+function addConflict(conflicts: Conflicts, predicate: GroupConflict['predicate'], subject: string, values: { value: string; evidence: string[] }[]): void {
   const conflictId = `${predicate}:${subject}`;
-  const existing = conflicts.get(conflictId);
-  const merged = new Map<string, Set<string>>();
-  for (const v of [...(existing?.values ?? []), ...values]) {
-    const set = merged.get(v.value) ?? new Set<string>();
-    for (const e of v.evidence) set.add(e);
-    merged.set(v.value, set);
+  const conflict = conflicts.get(conflictId) ?? { predicate, subject, values: new Map<string, Set<string>>() };
+  for (const v of values) {
+    const evidence = conflict.values.get(v.value);
+    if (evidence === undefined) conflict.values.set(v.value, new Set(v.evidence));
+    else for (const e of v.evidence) evidence.add(e);
   }
-  const all = [...merged.entries()].map(([value, evidence]) => ({ value, evidence: uniqSorted(evidence) })).sort((a, b) => compare(a.value, b.value));
-  if (all.length >= 2) conflicts.set(conflictId, { conflictId, predicate, subject, values: all, resolution: 'unresolved' });
+  if (conflict.values.size >= 2) conflicts.set(conflictId, conflict);
+}
+
+const recordedConflicts = (conflicts: Conflicts): GroupConflict[] =>
+  [...conflicts]
+    .map(([conflictId, { predicate, subject, values }]) => ({
+      conflictId,
+      predicate,
+      subject,
+      values: [...values].map(([value, evidence]) => ({ value, evidence: uniqSorted(evidence) })).sort((a, b) => compare(a.value, b.value)),
+      resolution: 'unresolved' as const,
+    }))
+    .sort((a, b) => compare(a.conflictId, b.conflictId));
+
+/** Adds to the list of a key, made when it is not there. */
+function addTo<K, T>(map: Map<K, T[]>, key: K, item: T): void {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [item]);
+  else list.push(item);
 }
 
 /**
@@ -359,7 +378,7 @@ function documentObservation(o: Obs, d: DocumentDisposition | null): DocumentObs
  * only when every fresh, successful observation is accepted with one
  * canonical content.
  */
-function documentFromDispositions(observed: readonly Obs[], disposition: (o: Obs) => DocumentDisposition | null, conflicts: Map<string, GroupConflict>, predicate: GroupConflict['predicate'], subject: string): DocumentEvidence {
+function documentFromDispositions(observed: readonly Obs[], disposition: (o: Obs) => DocumentDisposition | null, conflicts: Conflicts, predicate: GroupConflict['predicate'], subject: string): DocumentEvidence {
   const sorted = [...observed].sort((a, b) => compare(a.rec.observationId, b.rec.observationId));
   const observations = sorted.map((o) => documentObservation(o, disposition(o)));
   const fresh = observations.filter((x) => x.freshness === 'fresh');
@@ -386,13 +405,13 @@ function documentFromDispositions(observed: readonly Obs[], disposition: (o: Obs
   if (freshOk.length > 0) {
     const evidence = ids(freshOk);
     const digests = new Map<string, string[]>();
-    for (const x of freshOk) if (x.canonical !== null) digests.set(x.canonical.sha256, [...(digests.get(x.canonical.sha256) ?? []), x.observationId]);
+    for (const x of freshOk) if (x.canonical !== null) addTo(digests, x.canonical.sha256, x.observationId);
     if (digests.size > 1) {
       addConflict(conflicts, predicate, subject, [...digests.entries()].map(([value, ev]) => ({ value: `canonical ${value}`, evidence: ev })));
       return { ...base, state: 'conflicting', reason: 'fresh evidence carries different canonical documents', evidence };
     }
     const kinds = new Map<string, string[]>();
-    for (const x of freshOk) kinds.set(x.disposition, [...(kinds.get(x.disposition) ?? []), x.observationId]);
+    for (const x of freshOk) addTo(kinds, x.disposition, x.observationId);
     if (kinds.size > 1) {
       const detail = [...kinds.entries()].sort((a, b) => compare(a[0], b[0])).map(([k, ev]) => `${k} (${uniqSorted(ev).join(', ')})`).join('; ');
       return { ...base, state: 'mixed', reason: `fresh observations disagree on the document disposition: ${detail}`, evidence };
@@ -514,7 +533,7 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     const i = identityById.get(id);
     return { alias: aliasOf(partition, 'group', i?.arn ?? ''), arn: i?.arn ?? '', pinnedUniqueId: null, resolution: 'resolved', identity: id, existence: i?.existence ?? 'unknown', reason: 'the group identity itself' };
   };
-  const conflicts = new Map<string, GroupConflict>();
+  const conflicts: Conflicts = new Map();
 
   // 3. Membership inventories (GetGroup users) and user group inventories (ListGroupsForUser).
   type Member = { readonly arn: string; readonly listedId: string };
@@ -609,7 +628,7 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
       const unattributed = new Map<string, (string | null)[]>();
       for (const { ref, evidence } of entries.values()) {
         if (ref.identity === null) {
-          unattributed.set(ref.alias, [...(unattributed.get(ref.alias) ?? []), ref.pinnedUniqueId]);
+          addTo(unattributed, ref.alias, ref.pinnedUniqueId);
           continue;
         }
         const ids = named.get(ref.identity) ?? new Set<string>();
@@ -658,7 +677,8 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
   type PolicyItem = { readonly name: string | null; readonly policyArn: string | null };
   const policies = new Map<string, Draft<PolicyItem>>();
   const pathPrefixes = new Map<string, (string | null)[]>();
-  const inlineDirect = new Map<string, Obs[]>();
+  /** Direct observations of inline policies, by owner and then by name. */
+  const inlineDirect = new Map<string, Map<string, Obs[]>>();
   const managedMeta = new Map<string, Obs[]>();
   /** Fresh, in-scope NoSuchEntity responses of GetPolicy, by policy ARN (pre-M4 R-2). */
   const managedAbsent = new Map<string, Obs[]>();
@@ -673,16 +693,17 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
       const part = partOf(o, listing?.pagination ?? null, items.length, listing?.pathPrefix ?? null);
       const d = draftFor(policies, `policy:${s.policyClass}`, owner);
       d.parts.push({ obs: o, part, owner, items: part.usable ? items : [] });
-      if (part.usable) pathPrefixes.set(d.inventoryId, [...(pathPrefixes.get(d.inventoryId) ?? []), listing?.pathPrefix ?? null]);
+      if (part.usable) addTo(pathPrefixes, d.inventoryId, listing?.pathPrefix ?? null);
     } else if (s.kind === 'group-inline-policy') {
       const owner = resolve('group', s.group.arn, s.group.groupId, o);
-      const key = `${ownerKey(owner)}|${s.policyName}`;
-      inlineDirect.set(key, [...(inlineDirect.get(key) ?? []), o]);
+      const own = inlineDirect.get(ownerKey(owner)) ?? new Map<string, Obs[]>();
+      addTo(own, s.policyName, o);
+      inlineDirect.set(ownerKey(owner), own);
     } else if (s.kind === 'managed-policy' && o.rec.status === 'evidenced-absent' && o.rec.freshness === 'fresh') {
-      managedAbsent.set(s.arn, [...(managedAbsent.get(s.arn) ?? []), o]);
+      addTo(managedAbsent, s.arn, o);
     } else if (s.kind === 'managed-policy' && c?.kind === 'managed-policy') {
       const id = observedIdentity.get(o.rec.observationId);
-      if (id !== undefined) managedMeta.set(id, [...(managedMeta.get(id) ?? []), o]);
+      if (id !== undefined) addTo(managedMeta, id, o);
     } else if (s.kind === 'managed-policy-version') {
       versions.push({ o, ref: resolve('managed-policy', s.policyArn, null, o), versionId: s.versionId });
     }
@@ -697,13 +718,13 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
   for (const d of policies.values()) {
     if (!d.inventoryId.startsWith('policy:group-inline:') || d.completeness !== 'complete') continue;
     const listed = new Set(d.parts.flatMap((p) => p.items.map((i) => i.item.name)));
-    for (const [key, os] of inlineDirect) {
-      const [owner, name] = key.split('|') as [string, string];
-      if (owner !== ownerKey(d.owner) || listed.has(name)) continue;
+    const complete = d.parts.filter((p) => p.part.completeness === 'complete').map((p) => p.obs.rec.observationId);
+    for (const [name, os] of inlineDirect.get(ownerKey(d.owner)) ?? []) {
+      if (listed.has(name)) continue;
       const direct = os.filter((o) => o.usable);
       if (direct.length === 0) continue;
       addConflict(conflicts, 'policy-listing', d.inventoryId, [
-        { value: `complete listing without ${name}`, evidence: d.parts.filter((p) => p.part.completeness === 'complete').map((p) => p.obs.rec.observationId) },
+        { value: `complete listing without ${name}`, evidence: complete },
         { value: `inline policy ${name} observed directly`, evidence: direct.map((o) => o.rec.observationId) },
       ]);
       d.completeness = 'contradicted';
@@ -711,7 +732,17 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
   }
 
   const dispositionOf = (o: Obs): DocumentDisposition | null => o.rec.documents[0] ?? null;
-  const defaultVersionOf = (policy: ReferenceResolution): { dv: DefaultVersion; awsManaged: boolean | 'unknown' } => {
+  const versionsOf = new Map<string | null, typeof versions>();
+  for (const v of versions) addTo(versionsOf, v.ref.identity, v);
+  interface PolicyDefault { readonly dv: DefaultVersion; readonly awsManaged: boolean | 'unknown' }
+  /** One policy may be attached to thousands of groups: what is known of it is worked out once. */
+  const defaults = new Map<string | null, PolicyDefault>();
+  const defaultVersionOf = (policy: ReferenceResolution): PolicyDefault => {
+    const known = defaults.get(policy.identity) ?? defaultVersionFrom(policy);
+    defaults.set(policy.identity, known);
+    return known;
+  };
+  const defaultVersionFrom = (policy: ReferenceResolution): PolicyDefault => {
     if (policy.identity === null) return { dv: { state: 'unknown', versionId: null, reason: 'managed policy not attributable', evidence: [] }, awsManaged: 'unknown' };
     const meta = managedMeta.get(policy.identity) ?? [];
     const fresh = meta.filter((o) => o.rec.freshness === 'fresh');
@@ -728,8 +759,8 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
       const v = o.v.content?.kind === 'managed-policy' ? o.v.content.value.defaultVersionId : 'unknown';
       if (v !== 'unknown') claim(positive, v, o.rec.observationId);
     }
-    for (const v of versions) {
-      if (v.ref.identity !== policy.identity || !v.o.usable || v.o.v.content?.kind !== 'managed-policy-version') continue;
+    for (const v of versionsOf.get(policy.identity) ?? []) {
+      if (!v.o.usable || v.o.v.content?.kind !== 'managed-policy-version') continue;
       const isDefault = v.o.v.content.value.isDefaultVersion;
       if (isDefault === true) claim(positive, v.versionId, v.o.rec.observationId);
       else if (isDefault === false) claim(negative, v.versionId, v.o.rec.observationId);
@@ -751,6 +782,13 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     return { dv: { state: 'unknown', versionId: null, reason: meta.length === 0 && negative.size === 0 ? 'no GetPolicy observation' : 'no fresh evidence names the default version', evidence: allEvidence }, awsManaged };
   };
 
+  const versionDocuments = new Map<string, DocumentEvidence>();
+  const versionDocument = (identity: string | null, policyArn: string, versionId: string): DocumentEvidence => {
+    const subject = `${identity ?? policyArn}|${versionId}`;
+    const known = versionDocuments.get(subject) ?? documentFromDispositions((versionsOf.get(identity) ?? []).filter((v) => v.versionId === versionId).map((v) => v.o), dispositionOf, conflicts, 'version-document', subject);
+    versionDocuments.set(subject, known);
+    return known;
+  };
   const policyInventories: PolicyInventory[] = [];
   for (const d of [...policies.values()].sort((a, b) => compare(a.inventoryId, b.inventoryId))) {
     const policyClass = d.inventoryId.startsWith('policy:group-inline:') ? 'group-inline' : 'group-managed-attachment';
@@ -758,15 +796,22 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     const inline: InlinePolicyEntry[] = [];
     const managed: ManagedAttachmentEntry[] = [];
     if (policyClass === 'group-inline') {
-      const names = new Map<string, { listed: boolean; evidence: string[] }>();
-      for (const p of usable) for (const { item } of p.items) if (item.name !== null) names.set(item.name, { listed: true, evidence: [...(names.get(item.name)?.evidence ?? []), p.obs.rec.observationId] });
-      for (const [key, os] of inlineDirect) {
-        const [owner, name] = key.split('|') as [string, string];
+      const names = new Map<string, { readonly listed: boolean; readonly evidence: string[] }>();
+      for (const p of usable) {
+        for (const { item } of p.items) {
+          if (item.name === null) continue;
+          const listed = names.get(item.name);
+          if (listed === undefined) names.set(item.name, { listed: true, evidence: [p.obs.rec.observationId] });
+          else listed.evidence.push(p.obs.rec.observationId);
+        }
+      }
+      const own = inlineDirect.get(ownerKey(d.owner)) ?? new Map<string, Obs[]>();
+      for (const [name, os] of own) {
         const okDirect = os.filter((o) => o.usable);
-        if (owner === ownerKey(d.owner) && okDirect.length > 0 && !names.has(name)) names.set(name, { listed: false, evidence: okDirect.map((o) => o.rec.observationId) });
+        if (okDirect.length > 0 && !names.has(name)) names.set(name, { listed: false, evidence: okDirect.map((o) => o.rec.observationId) });
       }
       for (const [name, e] of [...names.entries()].sort((a, b) => compare(a[0], b[0]))) {
-        const direct = inlineDirect.get(`${ownerKey(d.owner)}|${name}`) ?? [];
+        const direct = own.get(name) ?? [];
         const document = documentFromDispositions(direct, dispositionOf, conflicts, 'inline-document', `${d.inventoryId}|${name}`);
         if (document.state === 'conflicting') d.completeness = 'contradicted';
         // Pre-M4 R-2 (as M1 slot.presence): a current listing that names the policy and a fresh NoSuchEntity of
@@ -781,16 +826,20 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
         inline.push({ policyName: name, listed: e.listed, evidence: uniqSorted([...e.evidence, ...document.evidence]), document });
       }
     } else {
-      const arns = new Map<string, { evidence: string[]; part: ListingPart<PolicyItem> }>();
-      for (const p of usable) for (const { item } of p.items) if (item.policyArn !== null) arns.set(item.policyArn, { evidence: [...(arns.get(item.policyArn)?.evidence ?? []), p.obs.rec.observationId], part: arns.get(item.policyArn)?.part ?? p });
+      const arns = new Map<string, { readonly evidence: string[]; readonly part: ListingPart<PolicyItem> }>();
+      for (const p of usable) {
+        for (const { item } of p.items) {
+          if (item.policyArn === null) continue;
+          const attached = arns.get(item.policyArn);
+          if (attached === undefined) arns.set(item.policyArn, { evidence: [p.obs.rec.observationId], part: p });
+          else attached.evidence.push(p.obs.rec.observationId);
+        }
+      }
       for (const [policyArn, e] of [...arns.entries()].sort((a, b) => compare(a[0], b[0]))) {
         const policy = resolve('managed-policy', policyArn, null, e.part.obs);
         const { dv, awsManaged } = defaultVersionOf(policy);
         let document: DocumentEvidence = { state: 'not-observed', canonical: null, canonicalEvidence: [], raw: [], observations: [], reason: `default version ${dv.state}`, evidence: [] };
-        if (dv.state === 'known' && dv.versionId !== null) {
-          const vs = versions.filter((v) => v.ref.identity === policy.identity && v.versionId === dv.versionId).map((v) => v.o);
-          document = documentFromDispositions(vs, dispositionOf, conflicts, 'version-document', `${policy.identity ?? policyArn}|${dv.versionId}`);
-        }
+        if (dv.state === 'known' && dv.versionId !== null) document = versionDocument(policy.identity, policyArn, dv.versionId);
         // Pre-M4 R-2: a current listing that attaches the policy and fresh evidence that it does not exist contradict
         // each other (a managed policy must be detached before it can be deleted); both observations are kept.
         const absent = managedAbsent.get(policyArn) ?? [];
@@ -892,7 +941,7 @@ export function normalizeGroupEvidence(input: GroupNormalizeInput): GroupEvidenc
     userGroups: userGroups_,
     policyInventories,
     policyVersions,
-    conflicts: [...conflicts.values()].sort((a, b) => compare(a.conflictId, b.conflictId)),
+    conflicts: recordedConflicts(conflicts),
     blockers,
   };
 }

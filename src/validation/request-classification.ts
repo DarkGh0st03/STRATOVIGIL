@@ -71,7 +71,7 @@ import { classSubject } from './network.js';
 import { proveConditionRegions } from './region-proof.js';
 import { RESOLVER_VERSION, digestOf } from './resolver.js';
 
-export const REQUEST_CLASSIFIER_VERSION = '0.13.0';
+export const REQUEST_CLASSIFIER_VERSION = '0.14.0';
 
 export interface ClassifyRequestInput {
   /** A snapshot read from a verified run. */
@@ -348,12 +348,18 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
   // A key that no cell decides, and that by its declared domain may hold a value.
   const mayCarry = isRoleAssumption(prepared.spec.action) ? domains.data.filter((d) => d.values.length > 0 && permissionFor(d.key) !== null && input.apart?.includes(permissionFor(d.key) ?? '') !== true && !split.some((k) => k.key === normalizeKey(d.key))) : [];
 
+  // One cell without a decision leaves the request unknown: after a call that got no reply in time the other cells are not asked, each for as long.
+  let late = false;
   for (let n = 0; n < cellCount; n++) {
     const at: number[] = [];
     let rest = n;
     for (const k of [...split].reverse()) {
       at.unshift(rest % k.regions.length);
       rest = Math.floor(rest / k.regions.length);
+    }
+    if (late) {
+      parts.cells.push({ regions: at, decision: 'unknown', basis: null, decisive: [] });
+      continue;
     }
     const witness = new Map(split.map((k, i) => [k.key, k.regions[at[i] ?? 0]?.witness]));
     const cell: ResolvedRequest = {
@@ -367,6 +373,7 @@ export async function classifyRequest(input: ClassifyRequestInput): Promise<Clas
     };
     const call = buildEvaluatorCall(cell, prepared.documents);
     const run: EvaluatorRun | null = call.ok ? await input.evaluator.evaluate(call.call) : null;
+    late = run?.observation.kind === 'operational-error' && run.observation.code === 'timeout';
     if (run !== null) evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
     const conclusion = concludeRequest({ ...(input.apart === undefined ? {} : { apart: input.apart }), resolved: cell, run, documents: prepared.documents, ...(call.ok ? {} : { preEvaluationError: { code: call.code, message: call.message } }) });
     const decided = decide(conclusion, resolved, unread, reasons);

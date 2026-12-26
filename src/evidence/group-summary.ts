@@ -52,6 +52,15 @@ export function accessReviewSummary(evidence: GroupEvidence, ref: CanonicalRef):
   const policyOf = new Map<string, PolicyInventory>();
   for (const p of evidence.policyInventories) if (p.owner.identity !== null) policyOf.set(`${p.policyClass}|${p.owner.identity}`, p);
 
+  const uniqueIds = new Map(evidence.identities.map((i) => [i.identityId, i.uniqueId]));
+  const blockersOf = new Map<string, GroupEvidence['blockers']>();
+  for (const b of evidence.blockers) {
+    const inventory = b.subject.split('|')[0] ?? '';
+    const own = blockersOf.get(inventory);
+    if (own === undefined) blockersOf.set(inventory, [b]);
+    else own.push(b);
+  }
+
   const groups: GroupReview[] = evidence.identities
     .filter((i) => i.entityType === 'group')
     .sort((a, b) => compare(a.identityId, b.identityId))
@@ -60,8 +69,8 @@ export function accessReviewSummary(evidence: GroupEvidence, ref: CanonicalRef):
       const inline = policyOf.get(`group-inline|${g.identityId}`);
       const managed = policyOf.get(`group-managed-attachment|${g.identityId}`);
       const inventories = new Set([m?.inventoryId, inline?.inventoryId, managed?.inventoryId].filter((x): x is string => x !== undefined));
-      const blockers = evidence.blockers
-        .filter((b) => inventories.has(b.subject.split('|')[0] ?? ''))
+      const blockers = [...inventories]
+        .flatMap((id) => blockersOf.get(id) ?? [])
         .map((b) => ({ code: b.code, message: `${b.subject.includes('|') ? `${b.subject.split('|').slice(1).join('|')}: ` : ''}${b.message}` }));
       const members = (m?.members ?? []).map((e) => ({ arn: e.user.arn, userId: e.listedUserId, attribution: e.attribution }));
       const membershipState = m === undefined ? missing() : { state: m.state, reason: m.stateReason };
@@ -88,7 +97,7 @@ export function accessReviewSummary(evidence: GroupEvidence, ref: CanonicalRef):
             ...managedState,
             items: (managed?.managed ?? []).map((x) => ({
               policyArn: x.policyArn,
-              policyId: x.policy.identity === null ? 'unresolved' : (evidence.identities.find((i) => i.identityId === x.policy.identity)?.uniqueId ?? 'unknown'),
+              policyId: x.policy.identity === null ? 'unresolved' : (uniqueIds.get(x.policy.identity) ?? 'unknown'),
               defaultVersionId: x.defaultVersion.versionId,
               document: x.document.state,
               canonical: x.document.canonical?.sha256 ?? null,

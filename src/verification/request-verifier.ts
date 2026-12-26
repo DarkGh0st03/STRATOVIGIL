@@ -75,9 +75,9 @@ import { localAddress, publicAddress, wayFrom, type Way } from './network-readin
 import { accountOf, membership, policySet, type LimitingClass, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.22.0';
+export const REQUEST_VERIFIER_VERSION = '0.23.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.13.0', resolver: '0.12.0', contextBuilder: '0.11.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.14.0', resolver: '0.12.0', contextBuilder: '0.12.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -1044,10 +1044,13 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   // Every cell, asked again; cells on which the same statements apply are one question.
   const asked = new Map<string, Rebuilt>();
   let evaluator = '';
+  // After a call that got no reply in time nothing more is asked: what is left stays without a decision.
+  const asking = { late: false };
   const ask = async (held: ReadonlySet<string>): Promise<EvaluatorRun> => {
     evaluatorCalls += 1;
     const run = await input.evaluator.evaluate(callOf(spec.data, scene.set, order, held));
     evaluator = `${run.evaluator.name}@${run.evaluator.version} ${run.adapter.name}@${run.adapter.version}`;
+    asking.late ||= run.observation.kind === 'operational-error' && run.observation.code === 'timeout';
     return run;
   };
   // Whether a Deny is about this request, asked with no other Deny. Its condition holds already; null: the evaluator gives no decision.
@@ -1057,6 +1060,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     const question = [...only].join();
     let mine = denying.get(question);
     if (mine === undefined) {
+      if (asking.late) return null;
       const { observation } = await ask(only);
       mine = observation.kind === 'evaluated' ? observation.decision === 'ExplicitlyDenied' : null;
       denying.set(question, mine);
@@ -1070,7 +1074,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     const question = [...held].join();
     let mine = asked.get(question);
     if (mine === undefined) {
-      mine = decide(await ask(held), scene, held);
+      mine = asking.late ? { decision: 'unknown', why: 'not asked: an earlier question got no reply in time' } : decide(await ask(held), scene, held);
       asked.set(question, mine);
     }
     if (mine.decision === 'allow' && (carries || keys.some((k, i) => whole && needsMore(k.key, input.apart) && k.regions[cell.regions[i] ?? -1]?.presence === 'present'))) mine = { decision: 'unknown', why: 'the call needs a permission beside sts:AssumeRole' };

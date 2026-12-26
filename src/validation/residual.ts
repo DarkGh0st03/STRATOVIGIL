@@ -25,6 +25,7 @@ import { canonicalDigest } from '../foundation/index.js';
 import { DEFAULT_ATOM_LIMITS, extractAtoms, normalizeKey, type AtomLimits } from './atoms.js';
 import { RESIDUAL_VERSION } from '../domain/index.js';
 import { fragmentProfile, fragmentProfileDigest } from './fragment-profile.js';
+import { withinWork } from './string-automata.js';
 import { DEFAULT_PARTITION_LIMITS, partitionRequest, type KeyClassification, type KeyContext, type KeyPartition, type PartitionLimits } from './partitions.js';
 
 export { RESIDUAL_VERSION };
@@ -112,7 +113,7 @@ export function residualsOf(policy: unknown, context: Readonly<Record<string, Ke
   const statements: readonly unknown[] = Array.isArray(raw) ? raw : [raw];
   const extraction = extractAtoms(policy, limits.atoms);
   const profileDigest = fragmentProfileDigest(fragmentProfile(limits.atoms, limits.partitions));
-  const residuals = statements.map((st, i): StatementResidual => {
+  const residuals = withinWork(() => statements.map((st, i): StatementResidual => {
     const pointer = Array.isArray(raw) ? `/Statement/${String(i)}` : '/Statement';
     const written = isObject(st) ? st['Effect'] : undefined;
     const effect = written === 'Allow' || written === 'Deny' ? written : null;
@@ -144,6 +145,6 @@ export function residualsOf(policy: unknown, context: Readonly<Record<string, Ke
       missing,
       notEvaluated: NOT_EVALUATED,
     };
-  });
+  }));
   return deepFreeze({ ok: true, residuals });
 }

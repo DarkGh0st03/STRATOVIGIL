@@ -11,7 +11,7 @@ import { FRAGMENT_PROFILE_SCHEMA } from './fragment-profile.js';
 
 export const ATOM_EXTRACTION_VERSION = '0.8.0';
 export const FRAGMENT_ALGEBRA_VERSION = '0.2.0';
-export const PARTITION_VERSION = '0.4.0';
+export const PARTITION_VERSION = '0.5.0';
 export const RESIDUAL_VERSION = '0.1.0';
 export const ENVIRONMENT_PARTITION_VERSION = '0.3.0';
 
@@ -34,6 +34,11 @@ export const DEFAULT_PARTITION_LIMITS: PartitionLimits = Object.freeze({ maxAtom
 export const AUTOMATON_STATE_BUDGET = 4096;
 /** The states of all automata kept while one key is split: a bound on the work, since each automaton has its own. */
 export const KEY_AUTOMATON_STATE_BUDGET = 8192;
+/**
+ * The work of all automata built while the keys of one request, or of one policy, are split: entries of their tables, and positions of patterns
+ * looked at. The values of conditions have no other bound on their length.
+ */
+export const AUTOMATON_WORK_BUDGET = 32_000_000;
 /** Cells of the value space of one multivalued key: the combinations are 2^n. */
 export const MAX_ELEMENT_CELLS = 10;
 /** Values of one known set. */
@@ -67,7 +72,7 @@ export const FRAGMENT_ASSUMPTIONS: readonly string[] = Object.freeze([
   'numeric: decimals of at most 31 integer and 30 fractional digits, exact',
   'patterns: StringLike glob, * any sequence (empty included), ? one character, no escape, case sensitive; without wildcards an exact match',
   'arn patterns: six colon-delimited components matched separately, a wildcard never matches a colon; other component counts unsupported',
-  'automata: at most 4096 states per construction and 8192 kept while one key is split; past either the key is incomplete',
+  `automata: at most 4096 states per construction, 8192 kept while one key is split and ${String(AUTOMATON_WORK_BUDGET)} units of work for the keys of a request or a policy; past any of them the key is incomplete`,
   'set operators: ForAnyValue some value (false on absent and empty), ForAllValues every value (true on absent and empty), negated operators per value',
   'multivalued keys: declared by the caller; absent, empty and sets of values distinct; at most 10 cells of values and 256 values of a known set',
   'unsupported: set operators with IfExists or on a key not declared multivalued, plain operators on a multivalued key, Null where the empty set is possible',

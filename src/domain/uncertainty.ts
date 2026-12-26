@@ -108,6 +108,7 @@ export const UNCERTAINTY_CODES: Readonly<Record<string, UncertaintyClass>> = Obj
   'reasons-truncated': 'budget-exhausted',
   'policy-count-bound': 'budget-exhausted',
   'context-bound': 'budget-exhausted',
+  'context-key-form': 'unsupported-semantics',
   'not-evaluated': 'evaluator-failure',
   'evaluator-attribution-inconsistent': 'evaluator-failure',
   'grant-attribution-unverified': 'evaluator-failure',

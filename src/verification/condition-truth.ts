@@ -40,17 +40,14 @@ export type Vector = string;
 
 /** Positions of a pattern reached without reading anything: a run may be left at once. */
 function reach(pattern: readonly PatternUnit[], from: readonly number[]): number[] {
-  const out: number[] = [];
+  const out = new Set<number>();
   for (const start of from) {
-    let i = start;
-    for (;;) {
-      if (out.includes(i)) break;
-      out.push(i);
+    for (let i = start; !out.has(i); i++) {
+      out.add(i);
       if (pattern[i]?.unit !== 'run') break;
-      i += 1;
     }
   }
-  return out.sort((a, b) => a - b);
+  return [...out].sort((a, b) => a - b);
 }
 
 /** What is left of a pattern after one character; `null` is a character no pattern names. */
@@ -66,13 +63,25 @@ function derive(pattern: readonly PatternUnit[], left: readonly number[], char: 
   return reach(pattern, next);
 }
 
+/** Whether a pattern matches a text: a run takes as little as it can, and only the last one is ever tried again, one character longer. */
 function matches(pattern: readonly PatternUnit[], text: string): boolean {
-  let left = reach(pattern, [0]);
-  for (const c of text) {
-    left = derive(pattern, left, c);
-    if (left.length === 0) return false;
+  const chars = Array.from(text);
+  let [i, at, run, from] = [0, 0, -1, 0];
+  while (at < chars.length) {
+    const u = pattern[i];
+    if (u?.unit === 'run') {
+      [run, from] = [i, at];
+      i += 1;
+    } else if (u?.unit === 'one' || (u?.unit === 'char' && u.char === chars[at])) {
+      i += 1;
+      at += 1;
+    } else if (run >= 0) {
+      from += 1;
+      [i, at] = [run + 1, from];
+    } else return false;
   }
-  return left.includes(pattern.length);
+  while (pattern[i]?.unit === 'run') i += 1;
+  return i === pattern.length;
 }
 
 // Truth on one state ---------------------------------------------------------------------

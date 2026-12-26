@@ -134,11 +134,20 @@ export function buildGraph(snapshot: Snapshot, snapshotRef: CanonicalRef): Graph
   }
 
   // Documents of managed and Organizations policies.
+  const carriers = new Map<string, Snapshot['identities']>();
+  for (const identity of snapshot.identities) {
+    for (const id of identity.evidence) {
+      const key = `${identity.entityType}\u0000${id}`;
+      const others = carriers.get(key);
+      if (others === undefined) carriers.set(key, [identity]);
+      else others.push(identity);
+    }
+  }
   for (const observation of snapshot.observations) {
     if (observation.status !== 'ok' || observation.scope.state !== 'in-scope') continue;
     if (observation.evidenceClass !== 'managed-policy' && observation.evidenceClass !== 'org-policy') continue;
     // Exactly one identity of the observed class must carry this observation.
-    const owners = snapshot.identities.filter((i) => i.entityType === observation.evidenceClass && i.evidence.includes(observation.observationId));
+    const owners = carriers.get(`${observation.evidenceClass}\u0000${observation.observationId}`) ?? [];
     const owner = owners.length === 1 ? owners[0] : undefined;
     if (owner === undefined) continue;
     for (const document of observation.documents) {

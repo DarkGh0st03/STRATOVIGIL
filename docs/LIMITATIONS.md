@@ -74,7 +74,9 @@ documents named here have the details; each of them ends with its own limits.
 - **Conditions:** policy variables, operators that ignore case and
   `BinaryEquals` are not read
   ([EVALUATOR_CONDITION_LIMITS.md](phase-08/m2b/EVALUATOR_CONDITION_LIMITS.md)).
-  `CONDITIONAL` names one key; more than one gives `UNKNOWN`.
+  `CONDITIONAL` names one key; more than one gives `UNKNOWN`. So does a policy
+  with a condition key that has a space or a letter outside ASCII, such as the
+  key of a tag may have, or that is longer than 256 characters.
 - **Declared context values** are compared with the evidence, and with what AWS
   documents of the key, only as
   [REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#states-of-the-context)
@@ -97,6 +99,9 @@ documents named here have the details; each of them ends with its own limits.
     evidence does not say whether the account is in an organization;
   - when a session policy is declared: it is not read
     ([REQUEST_CLASSIFICATION_MODEL.md](phase-08/m4c/REQUEST_CLASSIFICATION_MODEL.md#from-regions-to-a-decision)).
+
+  It can stay `UNKNOWN` too when the policies of an organization were read only in
+  part, for example because the list of one level is missing or not complete.
 - **Where a path begins:** a principal that the evidence does not show as one
   current identity is refused. Such a path has no outcome, not `UNKNOWN`.
 - **VPC endpoints:** a request has to declare that it does not pass through
@@ -122,6 +127,12 @@ What is outside these lines gives `UNKNOWN` or a refusal. It is not guessed.
   no sandbox. For input that you do not trust use the confined profile, which
   needs Docker and has limits of its own
   ([CONFINED_PROFILE.md](phase-08/m6/CONFINED_PROFILE.md)).
+- A file made for the purpose can keep the product busy for minutes, or stop it
+  without an outcome. The size of every input is bounded, and so is the work on
+  the values of its conditions, but one request may need up to 256 questions to
+  the evaluator, each with up to 15 seconds, and a record of evidence can become
+  much larger than the file it comes from. Give a run over files that you do not
+  trust a limit of time; the confined profile has one.
 - A report names accounts, ARNs and policies, and can name parts of a network
   when they are why an outcome is `UNKNOWN`. A workspace holds the policy
   documents. Treat both as confidential when the data is

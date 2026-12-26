@@ -231,7 +231,8 @@ export function concludeRequest(input: Input): RequestConclusion {
     const out = {
       schema: REQUEST_CONCLUSION_SCHEMA,
       result,
-      blockers: blockers.slice(0, 256),
+      // A policy may name any number of keys: a list of them is cut, never refused.
+      blockers: blockers.slice(0, 256).map((b) => ({ ...b, message: clip(b.message) })),
       obligations: [...obligations.values()].sort((a, b) => (a.obligation < b.obligation ? -1 : 1)),
       conditions: conditionsOf(resolved, referencedAll),
       scope: scopeOf(entry),

@@ -12,16 +12,42 @@
  * and one more symbol standing for every other character. Automata are
  * minimized and numbered canonically, so two automata of the same language
  * over the same named characters are equal. Every construction is bounded by
- * a number of states; past it `AutomatonBudgetExceeded` is thrown and the
+ * a number of states, and all those of one call by the work they take
+ * (`withinWork`); past either `AutomatonBudgetExceeded` is thrown and the
  * caller reports the result as incomplete. Nothing is approximated.
  *
  * Characters are Unicode code points. Pure.
  */
-import { AUTOMATON_STATE_BUDGET } from '../domain/index.js';
+import { AUTOMATON_STATE_BUDGET, AUTOMATON_WORK_BUDGET } from '../domain/index.js';
 
-export { AUTOMATON_STATE_BUDGET };
+export { AUTOMATON_STATE_BUDGET, AUTOMATON_WORK_BUDGET };
 
 export class AutomatonBudgetExceeded extends Error {}
+
+/** The work left to the automata of the running call, or null outside of one. */
+let left: number | null = null;
+
+/**
+ * Runs `f` with a bound on the work of all the automata it builds. The work is
+ * counted, never timed, so that every machine stops at the same place. A call
+ * within another one takes from what the outer one has left.
+ */
+export function withinWork<T>(f: () => T, budget = AUTOMATON_WORK_BUDGET): T {
+  if (left !== null) return f();
+  left = budget;
+  try {
+    return f();
+  } finally {
+    left = null;
+  }
+}
+
+/** Counts entries of tables, or positions of patterns looked at. */
+function spend(work: number): void {
+  if (left === null) return;
+  left -= work;
+  if (left < 0) throw new AutomatonBudgetExceeded('more work than the budget');
+}
 
 /**
  * A complete deterministic automaton with start state 0. `symbols` are the
@@ -107,6 +133,7 @@ function subsetConstruction(symbols: readonly string[], start: readonly number[]
   const next: number[][] = [];
   for (let q = 0; q < sets.length; q++) {
     const set = sets[q] as readonly number[];
+    spend((symbols.length + 1) * (set.length + 1));
     next.push([...symbols.map((c) => add(step(set, c))), add(step(set, null))]);
   }
   return minimize({ symbols, accept: sets.map(accepting), next });
@@ -141,6 +168,7 @@ export function finiteAutomaton(values: readonly string[], complemented = false,
   const next: number[][] = [];
   const accept: boolean[] = [];
   for (let q = 0; q < dead; q++) {
+    spend(symbols.length + 1);
     const e = edges.get(q) ?? new Map<string, number>();
     next.push([...symbols.map((c) => e.get(c) ?? dead), dead]);
     accept.push(ends.has(q) !== complemented);
@@ -176,9 +204,77 @@ export function productAutomaton(a: Dfa, b: Dfa, op: (x: boolean, y: boolean) =>
   const next: number[][] = [];
   for (let s = 0; s < pairs.length; s++) {
     const [p, q] = pairs[s] as [number, number];
+    spend(columns.length);
     next.push(columns.map(([ca, cb]) => add((a.next[p] as readonly number[])[ca] as number, (b.next[q] as readonly number[])[cb] as number)));
   }
   return minimize({ symbols, accept: pairs.map(([p, q]) => op(a.accept[p] as boolean, b.accept[q] as boolean)), next });
+}
+
+/**
+ * The class of every state, two states being in one class when no text tells
+ * them apart (Hopcroft): `next` has `width` columns for each of the `n`
+ * states. The work is the size of the table times a logarithm, where a
+ * refinement in rounds takes as many rounds as a pattern has characters.
+ */
+function classesOf(n: number, width: number, next: Int32Array, accept: readonly boolean[]): Int32Array {
+  // For every state and column, the states that lead to it there.
+  const add = (counts: Int32Array | number[], i: number, by: number): void => {
+    counts[i] = (counts[i] as number) + by;
+  };
+  const from = new Int32Array(n * width + 1);
+  for (let i = 0; i < next.length; i++) add(from, (next[i] as number) * width + (i % width) + 1, 1);
+  for (let i = 1; i < from.length; i++) add(from, i, from[i - 1] as number);
+  const sources = new Int32Array(n * width);
+  const filled = from.slice();
+  for (let i = 0; i < next.length; i++) {
+    const at = (next[i] as number) * width + (i % width);
+    sources[filled[at] as number] = Math.floor(i / width);
+    add(filled, at, 1);
+  }
+  // The states in the order of their classes; those found to lead into the splitter are moved to the front of their class.
+  const members = Int32Array.from([...accept.keys()].sort((x, y) => Number(accept[x]) - Number(accept[y])));
+  const place = new Int32Array(n);
+  members.forEach((q, i) => (place[q] = i));
+  const rejecting = accept.filter((x) => !x).length;
+  const cls = Int32Array.from(accept, (x) => (x && rejecting > 0 ? 1 : 0));
+  const first = rejecting > 0 && rejecting < n ? [0, rejecting] : [0];
+  const end = rejecting > 0 && rejecting < n ? [rejecting, n] : [n];
+  const found = first.map(() => 0);
+  const work = first.flatMap((_, c) => Array.from({ length: width }, (_x, column) => c * width + column));
+  while (work.length > 0) {
+    const splitter = work.pop() as number;
+    const c = Math.floor(splitter / width);
+    const into: number[] = [];
+    for (let i = first[c] as number; i < (end[c] as number); i++) {
+      const at = (members[i] as number) * width + (splitter % width);
+      for (let j = from[at] as number; j < (from[at + 1] as number); j++) into.push(sources[j] as number);
+    }
+    const touched: number[] = [];
+    for (const q of into) {
+      const d = cls[q] as number;
+      if (found[d] === 0) touched.push(d);
+      const [i, j] = [place[q] as number, (first[d] as number) + (found[d] as number)];
+      const other = members[j] as number;
+      [members[i], members[j], place[other], place[q]] = [other, q, i, j];
+      add(found, d, 1);
+    }
+    for (const d of touched) {
+      const [start, stop, k] = [first[d] as number, end[d] as number, found[d] as number];
+      found[d] = 0;
+      if (k === stop - start) continue;
+      // The smaller part is the new class: it alone has to be asked again.
+      const e = first.length;
+      const [low, high] = k <= stop - start - k ? [start, start + k] : [start + k, stop];
+      if (low === start) first[d] = high;
+      else end[d] = low;
+      first.push(low);
+      end.push(high);
+      found.push(0);
+      for (let i = low; i < high; i++) cls[members[i] as number] = e;
+      for (let column = 0; column < width; column++) work.push(e * width + column);
+    }
+  }
+  return cls;
 }
 
 /**
@@ -187,62 +283,40 @@ export function productAutomaton(a: Dfa, b: Dfa, op: (x: boolean, y: boolean) =>
  * the named characters that behave as every other character.
  */
 function minimize(a: Dfa): Dfa {
+  const width = a.symbols.length + 1;
   // Reachable states.
   const order: number[] = [0];
-  const seen = new Set([0]);
+  const at = new Map([[0, 0]]);
   for (let i = 0; i < order.length; i++) {
+    spend(width);
     for (const r of a.next[order[i] as number] as readonly number[]) {
-      if (seen.has(r)) continue;
-      seen.add(r);
+      if (at.has(r)) continue;
+      at.set(r, order.length);
       order.push(r);
     }
   }
-  // Moore refinement.
-  let cls = new Map(order.map((q) => [q, a.accept[q] ? 1 : 0]));
-  for (;;) {
-    const sig = new Map<string, number>();
-    const refined = new Map<number, number>();
-    for (const q of order) {
-      const key = [cls.get(q), ...(a.next[q] as readonly number[]).map((r) => cls.get(r))].join(',');
-      let c = sig.get(key);
-      if (c === undefined) {
-        c = sig.size;
-        sig.set(key, c);
-      }
-      refined.set(q, c);
-    }
-    const stable = sig.size === new Set(cls.values()).size;
-    cls = refined;
-    if (stable) break;
-  }
+  const next = Int32Array.from({ length: order.length * width }, (_, i) => at.get((a.next[order[Math.floor(i / width)] as number] as readonly number[])[i % width] as number) as number);
+  const cls = classesOf(order.length, width, next, order.map((q) => a.accept[q] as boolean));
+  const classAt = (state: number, column: number): number => cls[next[state * width + column] as number] as number;
   // Columns that behave as the column of every other character are dropped.
-  const other = a.symbols.length;
-  const keep = a.symbols.map((_, i) => order.some((q) => cls.get((a.next[q] as readonly number[])[i] as number) !== cls.get((a.next[q] as readonly number[])[other] as number)));
-  const symbols = a.symbols.filter((_, i) => keep[i]);
-  const columns = [...a.symbols.map((_, i) => i).filter((i) => keep[i]), other];
-  // Canonical numbering of the classes.
-  const rep = new Map<number, number>();
-  for (const q of order) if (!rep.has(cls.get(q) as number)) rep.set(cls.get(q) as number, q);
-  const number = new Map<number, number>();
-  const queue = [cls.get(0) as number];
-  number.set(queue[0] as number, 0);
+  const columns = Array.from({ length: width }, (_, i) => i).filter((c) => c === width - 1 || order.some((_, q) => classAt(q, c) !== classAt(q, width - 1)));
+  // Canonical numbering of the classes, each with a state that stands for it.
+  const number = new Map([[cls[0] as number, 0]]);
+  const queue = [0];
   for (let i = 0; i < queue.length; i++) {
-    const q = rep.get(queue[i] as number) as number;
-    for (const col of columns) {
-      const c = cls.get((a.next[q] as readonly number[])[col] as number) as number;
-      if (number.has(c)) continue;
-      number.set(c, number.size);
-      queue.push(c);
+    for (const c of columns) {
+      const to = next[(queue[i] as number) * width + c] as number;
+      const d = cls[to] as number;
+      if (number.has(d)) continue;
+      number.set(d, number.size);
+      queue.push(to);
     }
   }
-  const next: number[][] = [];
-  const accept: boolean[] = [];
-  for (const c of queue) {
-    const q = rep.get(c) as number;
-    accept.push(a.accept[q] as boolean);
-    next.push(columns.map((col) => number.get(cls.get((a.next[q] as readonly number[])[col] as number) as number) as number));
-  }
-  return deepFreeze({ symbols, accept, next });
+  return deepFreeze({
+    symbols: columns.slice(0, -1).map((c) => a.symbols[c] as string),
+    accept: queue.map((q) => a.accept[order[q] as number] as boolean),
+    next: queue.map((q) => columns.map((c) => number.get(classAt(q, c)) as number)),
+  });
 }
 
 /** Whether the automaton accepts nothing (a minimal automaton: one rejecting state). */

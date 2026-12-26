@@ -132,7 +132,7 @@ Completeness is stated per key and for the request:
 | Status | When |
 | --- | --- |
 | `unsupported` | a construct on the key is outside the fragment, the atoms of the key mix families, a known value is not of the family, an ARN pattern tests a key that may take a value of other than six components, an exact ARN tests a key that may take a value that is no ARN (from partitions 0.4.0), or a construct names no key |
-| `incomplete` | a budget stops the enumeration (atoms per key, regions per key, keys, automaton states: 4096 for one construction, 8192 kept while one key is split; 10 cells of values of a multivalued key; 256 values of a known set), or the extraction was truncated |
+| `incomplete` | a budget stops the enumeration (atoms per key, regions per key, keys, automaton states: 4096 for one construction, 8192 kept while one key is split; from partitions 0.5.0 the work on the automata of one request or policy: 32,000,000 table entries and pattern positions; 10 cells of values of a multivalued key; 256 values of a known set), or the extraction was truncated |
 | `complete` | otherwise |
 
 An incomplete or unsupported key lists no regions; it is never read as a key

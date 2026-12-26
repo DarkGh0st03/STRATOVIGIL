@@ -22,8 +22,8 @@
  *   atoms mix families;
  * - `incomplete` when a budget stops the enumeration, or the automata of
  *   wildcard patterns exceed their number of states, one by one or together
- *   for the key (the regions are then not listed, and the result says which
- *   budget);
+ *   for the key, or their work for the request (version 0.5.0); the regions
+ *   are then not listed, and the result says which budget;
  * - a key tested by an ARN pattern is `unsupported` (`arn-components`) unless
  *   every state it may take is absent or has six colon-delimited components,
  *   and one tested by an exact ARN unless every state is absent or an ARN
@@ -36,7 +36,7 @@ import { DEFAULT_PARTITION_LIMITS, KEY_AUTOMATON_STATE_BUDGET, PARTITION_VERSION
 import { normalizeKey, type Atom, type AtomExtraction } from './atoms.js';
 import { EVERYTHING, FamilyMismatch, complement, contains, fragmentOf, intersect, isEmpty, pointOf, unionSets, witness, type Fragment, type IntervalFamily, type RequestValue, type ValueSet } from './fragment-algebra.js';
 import { MAX_SET_SIZE, splitSets, type SetRegion, type SetStates, type SetValue } from './multivalued.js';
-import { ARN_DOMAIN, AutomatonBudgetExceeded, globAutomaton, hasWildcard } from './string-automata.js';
+import { ARN_DOMAIN, AutomatonBudgetExceeded, globAutomaton, hasWildcard, withinWork } from './string-automata.js';
 
 export { DEFAULT_PARTITION_LIMITS, KEY_AUTOMATON_STATE_BUDGET, PARTITION_VERSION, type PartitionLimits };
 
@@ -217,14 +217,14 @@ export function partitionRequest(extractions: readonly AtomExtraction[], context
     }
   }
   const keys = [...new Set([...byKey.keys(), ...unsupportedByKey.keys()])].sort();
-  const out: KeyPartition[] = keys.map((key, i): KeyPartition => {
+  const out: KeyPartition[] = withinWork(() => keys.map((key, i): KeyPartition => {
     const atoms = byKey.get(key) ?? [];
     const ctx: KeyContext = Object.hasOwn(context, key) ? (context[key] ?? { classification: 'U' }) : { classification: 'U' };
     const reasons = unsupportedByKey.get(key);
     if (reasons !== undefined) return { key, status: 'unsupported', classification: ctx.classification, atoms: atoms.map((a) => a.pointer), reasons: [...new Set(reasons)].sort() };
     if (i >= limits.maxKeys) return { key, status: 'incomplete', classification: ctx.classification, atoms: atoms.map((a) => a.pointer), budget: 'keys' };
     return partitionKey(key, atoms, ctx, limits);
-  });
+  }));
   const completeness = unattributed.length > 0 || out.some((k) => k.status === 'unsupported') ? 'unsupported' : truncatedExtraction || out.some((k) => k.status === 'incomplete') ? 'incomplete' : 'complete';
   return deepFreeze({ version: PARTITION_VERSION, keys: out, completeness, unattributed });
 }

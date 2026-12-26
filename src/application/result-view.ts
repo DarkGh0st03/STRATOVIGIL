@@ -253,6 +253,7 @@ const PLAIN_TEXT_CODES: ReadonlySet<string> = new Set([
   'reasons-truncated',
   'policy-count-bound',
   'context-bound',
+  'context-key-form',
   'not-evaluated',
   'no-request',
 ]);

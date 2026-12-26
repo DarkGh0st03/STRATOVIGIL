@@ -1,8 +1,8 @@
 # Classification of one supplied request
 
 Contracts: `stratovigil.request-classification/v0.2` and
-`stratovigil.classification-verification/v0.2`. Classifier 0.13.0, context
-builder 0.11.0, verifier 0.22.0.
+`stratovigil.classification-verification/v0.2`. Classifier 0.14.0, context
+builder 0.12.0, verifier 0.23.0.
 
 ## What it answers
 
