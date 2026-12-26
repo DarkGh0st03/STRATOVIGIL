@@ -77,7 +77,7 @@ import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.j
 
 export const REQUEST_VERIFIER_VERSION = '0.22.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.13.0', resolver: '0.12.0', contextBuilder: '0.10.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.13.0', resolver: '0.12.0', contextBuilder: '0.11.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -528,7 +528,7 @@ function evidenced(key: string, a: Actors, spec: RequestSpec, ev: EvidenceView):
     if (key === 'aws:sourcevpc') return single('D', a.way.vpc);
   }
   if (throughOne(a, spec) && key === 'aws:sourceip') return single('D', null);
-  if (a.way?.kind === 'internet' && THROUGH_ENDPOINT.test(key)) return single('D', null);
+  if ((a.way?.kind === 'internet' || spec.network.state === 'not-via-vpc-endpoint') && THROUGH_ENDPOINT.test(key)) return single('D', null);
   switch (key) {
     case 'aws:principalaccount':
       return single('D', accountOf(a.callerArn));

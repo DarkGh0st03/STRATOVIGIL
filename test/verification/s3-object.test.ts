@@ -120,7 +120,7 @@ describe('an object of a bucket of the account of the caller', () => {
 
   it('is read through a key that a policy names', async () => {
     const other = { StringNotEquals: { 'aws:SourceVpce': 'vpce-1' } };
-    expect(await short({ bucket: doc(says('Deny', '*', other)) })).toEqual(open());
+    expect(await short({ bucket: doc(says('Deny', '*', other)) })).toEqual(REJECTED);
     expect(await short({ bucket: doc(says('Deny', '*', { IpAddress: { 'aws:SourceIp': '198.51.100.0/24' } })), spec: { declaredContext: [assumed('aws:SourceIp', '198.51.100.7')] } })).toEqual(REJECTED);
     const varies = await outcome({ bucket: doc(says('Deny', '*', { IpAddress: { 'aws:SourceIp': '198.51.100.0/24' } })), spec: { declaredContext: [environment('aws:SourceIp')] } });
     expect([varies.outcome, varies.dependsOn]).toEqual(['CONDITIONAL', 'aws:sourceip']);

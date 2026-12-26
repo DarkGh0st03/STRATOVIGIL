@@ -73,13 +73,14 @@ describe('a classified request', () => {
   });
 
   const present = { spec: { declaredContext: [said('aws:SourceIp', '203.0.113.9')] as never } };
-  it.each<[string, Case]>([
-    ['a condition was not read', asks({ StringEqualsIgnoreCase: { 'aws:SourceVpce': 'vpce-1' } }, { trust: doc(trusts(IP)), ...present })],
+  it.each<[string, Case, object?]>([
+    // The request goes through no endpoint, so that key is absent whatever the condition says.
+    ['a condition was not read', asks({ StringEqualsIgnoreCase: { 'aws:SourceVpce': 'vpce-1' } }, { trust: doc(trusts(IP)), ...present }), { 'aws:SourceVpce': 'absent' }],
     ['a resource holds a policy variable', { inline: { ask: doc(allow(IP)), other: doc({ ...allow(), Resource: `arn:aws:iam::${MEMBER}:role/\${aws:SourceVpc}` }) }, ...present }],
     ['a denied resource holds a policy variable', { inline: { ask: doc(allow(IP)), other: doc(deny(undefined, { Resource: `arn:aws:iam::${MEMBER}:role/\${aws:SourceVpc}` })) }, ...present }],
     ['a class of policies may be missing', { inline: { ask: doc(allow(IP)) }, ...present, ...UNPLACED }],
-  ])('is not said to compare no other key when %s', async (_name, c) => {
-    expect(but('unknown', networkOfClassification(null, asked(DIRECT), await claimed(c), true))).toEqual({ 'aws:SourceIp': 'present' });
+  ])('is not said to compare no other key when %s', async (_name, c, more = {}) => {
+    expect(but('unknown', networkOfClassification(null, asked(DIRECT), await claimed(c), true))).toEqual({ 'aws:SourceIp': 'present', ...more });
   });
 
   it('is not said to compare no other key by any one of the signs that something was not read', async () => {

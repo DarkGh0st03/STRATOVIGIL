@@ -187,8 +187,8 @@ describe('a declared domain', () => {
     ['a source address or none', 'role', true, domain('aws:SourceIp', ['203.0.113.1'], { absent: true }), 'domain-against-evidence'],
     ['an issue time or none', 'session', true, domain('aws:TokenIssueTime', ['2026-11-30T00:00:00Z'], { absent: true }), 'domain-against-evidence'],
     ['paths or the empty set of them', 'role', true, domain('aws:PrincipalOrgPaths', [`${ORG}/r-ab12/`], { valued: 'multi', empty: true }), 'domain-against-evidence', member],
-    ['an endpoint where there is none', 'role', true, domain('aws:SourceVpce', ['vpce-1']), 'domain-against-evidence'],
-    ['an endpoint or none', 'role', true, domain('aws:SourceVpce', ['vpce-1'], { absent: true }), 'domain-against-evidence'],
+    ['an endpoint where there is none', 'role', true, domain('aws:SourceVpce', ['vpce-1']), 'domain-for-determined-key'],
+    ['an endpoint or none', 'role', true, domain('aws:SourceVpce', ['vpce-1'], { absent: true }), 'domain-for-determined-key'],
     ['no source address', 'role', true, domain('aws:SourceIp', [], { absent: true }), 'domain-against-evidence'],
     ['only the empty set of paths', 'role', true, domain('aws:PrincipalOrgPaths', [], { valued: 'multi', empty: true }), 'domain-against-evidence', member],
   ];
@@ -241,7 +241,8 @@ describe('a key that is said to vary', () => {
     // Engine and verifier each call it unknown: the claim is verified, and it does not say that the key decides.
     const open = ['UNKNOWN', null, 'VERIFIED'];
     expect(await outcome('role', other, varies('aws:userid'))).toEqual(open);
-    expect(await outcome('role', { StringEquals: { 'aws:SourceVpce': 'vpce-1' } }, varies('aws:SourceVpce'))).toEqual(open);
+    // A request that goes through no endpoint never has the key of one, so the grant is never there.
+    expect(await outcome('role', { StringEquals: { 'aws:SourceVpce': 'vpce-1' } }, varies('aws:SourceVpce'))).toEqual(['REJECTED', null, 'VERIFIED']);
     for (const key of ['aws:PrincipalOrgPaths', 'aws:ResourceOrgPaths']) expect([key, ...(await outcome('role', { 'ForAnyValue:StringLike': { [key]: 'o-other/*' } }, varies(key), member))]).toEqual([key, ...open]);
     expect((await outcome('role', other, { domains: [{ key: 'aws:userid', valued: 'single', absent: false, empty: false, values: [`${ROLE_ID}:good`, `${OTHER_ID}:x`], assumptionId: 'd' }] })).slice(0, 2)).toEqual(['UNKNOWN', null]);
     expect((await outcome('role', { StringEquals: { 'aws:SourceVpce': 'vpce-1' } }, absentOr('aws:SourceVpce', 'vpce-1'))).slice(0, 2)).toEqual(['UNKNOWN', null]);
@@ -296,7 +297,7 @@ describe('a key that varies and is compared with what it never holds', () => {
     ['StringEquals', 'aws:SourceVpc', 'vpc-1'],
   ])('%s on %s with %s is a condition it can meet', async (operator, key, value) => {
     const r = await outcome({ [operator]: { [key]: value } });
-    expect(r).toEqual(key === 'aws:SourceVpc' ? OPEN : ['VERIFIED', 'CONDITIONAL', key.toLowerCase()]);
+    expect(r).toEqual(key === 'aws:SourceVpc' ? ['VERIFIED', 'REJECTED', null] : ['VERIFIED', 'CONDITIONAL', key.toLowerCase()]);
   });
 
   it('a condition on whether the key is there reads no value, and a set of a key that is always there is not empty', async () => {
