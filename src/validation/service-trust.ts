@@ -25,9 +25,22 @@ const texts = (v: unknown): string[] | null => {
   const list: unknown[] = Array.isArray(v) ? v : [v];
   return list.every((x) => typeof x === 'string') ? list : null;
 };
-/** Whether an action element with `*` and `?` covers the assumption of a role. */
-const covers = (pattern: string): boolean =>
-  new RegExp(`^${pattern.toLowerCase().replace(/[.+^${}()|[\]\\]/gu, '\\$&').replace(/\*/gu, '.*').replace(/\?/gu, '.')}$`, 'u').test(ACTION);
+/**
+ * Whether an action element with `*` and `?` covers the assumption of a role.
+ * It keeps the places of the name that the element can have reached so far: a
+ * regular expression made from a policy can take hours on one written for that.
+ */
+function covers(pattern: string): boolean {
+  let ends = new Set([0]);
+  for (const c of pattern.toLowerCase()) {
+    const next = new Set<number>();
+    if (c === '*') for (let i = Math.min(...ends); i <= ACTION.length; i++) next.add(i);
+    else for (const i of ends) if (i < ACTION.length && (c === '?' || ACTION[i] === c)) next.add(i + 1);
+    if (next.size === 0) return false;
+    ends = next;
+  }
+  return ends.has(ACTION.length);
+}
 
 /** A statement that allows the service to assume the role, whatever the request. */
 function allows(s: Rec): boolean {

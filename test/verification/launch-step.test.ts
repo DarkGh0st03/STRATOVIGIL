@@ -247,6 +247,7 @@ describe('the trust policy of the role of a launch', () => {
     ['names everyone', doc(trusting('*')), false],
     ['allows another call', doc(trusting(EC2, { Action: 'sts:TagSession' })), false],
     ['allows a longer name', doc(trusting(EC2, { Action: 'sts:AssumeRole?' })), false],
+    ...([['*role', true], ['*s:*s?me*e', true], ['?ts:assumerole', true], ['sts:assumerole**', true], ['**', true], ['*s*s*s*s*', true], ['*s*s*s*s*s*', false], ['sts:assume*x', false], ['sts:assumerol', false], ['ts:assumerole', false], ['*??:assumerole', true], ['*sts:assumerole?', false], ['*:*:*', false]] as const).map(([Action, open]) => [`allows ${Action}`, doc(trusting(EC2, { Action })), open] as const),
     ['has a condition', doc(trusting(EC2, { Condition: { StringEquals: { 'aws:SourceAccount': MEMBER } } })), false],
     ['allows all calls but one', doc(trusting(EC2, { Action: undefined, NotAction: 'sts:TagSession' })), false],
     ['denies the service', doc(trusting(), trusting(EC2, { Effect: 'Deny' })), false],
@@ -274,6 +275,18 @@ describe('the trust policy of the role of a launch', () => {
 
   it.each([[null], [[]], ['x'], [{}], [{ Statement: 'x' }], [{ Statement: [trusting(), null] }], [{ Statement: [trusting(), { ...trusting(), Effect: 'Maybe' }] }], [{ Statement: [trusting(), trusting({ Service: 7 }, { Effect: 'Deny' })] }]])('is not read into %j', (document) => {
     expect(trustsService(document)).toBe(false);
+  });
+
+  it('is read in a short time, whatever its wildcards', async () => {
+    // Read with a regular expression this takes some ten seconds for each of the two, and four times as long for every two wildcards more.
+    const trust = doc(trusting(), trusting(EC2, { Effect: 'Deny', Action: `s${'*'.repeat(18)}x` }));
+    const began = performance.now();
+    expect(trustsService(trust)).toBe(true);
+    expect(performance.now() - began).toBeLessThan(2000);
+    const { input, claim } = await classify({ ...base, trust });
+    const asked = performance.now();
+    expect((await verify(claim, input)).outcome).toBe('VALIDATED');
+    expect(performance.now() - asked).toBeLessThan(5000);
   });
 
   it('is not enough with a resource control policy of the customer', async () => {

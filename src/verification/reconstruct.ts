@@ -364,11 +364,28 @@ async function resourcePolicy(ev: EvidenceView, read: Reader, resource: ScopedId
   return { ok: true, policies: [{ policyClass: 'resource', level: null, name: 'v:resource', entry: 'resource', document, sha256: canonical.sha256 }] };
 }
 
-/** Whether a text of a policy that names an action can mean `sts:AssumeRole`. */
+/**
+ * Whether a text of a policy that names an action can mean `sts:AssumeRole`.
+ * Only the last run is ever tried again, one character further on, so the work
+ * is at most the length of the text times that of the name.
+ */
 function meansAssuming(named: unknown): boolean {
   if (typeof named !== 'string') return true;
-  const parts = named.toLowerCase().split(/([*?])/u).map((p) => (p === '*' ? '[^]*' : p === '?' ? '[^]' : p.replace(/[^a-z0-9:]/gu, (c) => `\\${c}`)));
-  return new RegExp(`^(?:${parts.join('')})$`).test('sts:assumerole');
+  const [text, name] = [named.toLowerCase(), 'sts:assumerole'];
+  let [i, at, run, from] = [0, 0, -1, 0];
+  while (at < name.length) {
+    if (text[i] === '*') {
+      [run, from] = [i, at];
+      i += 1;
+    } else if (text[i] === '?' || text[i] === name[at]) {
+      i += 1;
+      at += 1;
+    } else if (run >= 0) {
+      from += 1;
+      [i, at] = [run + 1, from];
+    } else return false;
+  }
+  return !/[^*]/u.test(text.slice(i));
 }
 
 /**
