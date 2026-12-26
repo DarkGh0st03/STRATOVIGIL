@@ -18,7 +18,8 @@
  * builder or the classifier of the engine, the verifier
  *
  * - establishes the participating policies (`reconstruct.ts`): all of them, or
- *   it stops;
+ *   it stops. A class that only denies or limits may stay unknown: then only a
+ *   denial that the known policies give is confirmed;
  * - establishes the possible states of every key a condition names, and
  *   verifies the regions over them (`region-verifier.ts`);
  * - requires the cells to be exactly the combinations of the regions;
@@ -71,10 +72,10 @@ import { EvidenceView } from './evidence-view.js';
 import { contradictsManaged, groupPolicies } from './group-policies.js';
 import { matchesRef } from './structure.js';
 import { localAddress, publicAddress, wayFrom, type Way } from './network-reading.js';
-import { accountOf, membership, policySet, type PolicySet, type VPolicy } from './reconstruct.js';
+import { accountOf, membership, policySet, type LimitingClass, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.21.0';
+export const REQUEST_VERIFIER_VERSION = '0.22.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
 const RULES = { classifier: '0.13.0', resolver: '0.12.0', contextBuilder: '0.10.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
@@ -141,6 +142,8 @@ interface Actors {
   readonly target: ScopedIdentity | null;
   /** The way of a request that declares its subnet, as the evidence has it; else null. */
   readonly way: Exclude<Way, { kind: 'none' }> | null;
+  /** What the request does not say of its session policy and of its way through the network. */
+  readonly unsettled: ReadonlyMap<LimitingClass, string>;
 }
 
 /** Whether the request goes through a VPC endpoint, declared or in the evidence. */
@@ -249,8 +252,11 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   const user = USER_ARN.test(callerArn);
   if (!user && !ROLE_ARN.test(callerArn)) return no('the principal is not a role, a role session or an IAM user');
   if (callerArn.includes(':role/aws-service-role/')) return no('service-linked roles are outside the fragment');
-  if (session !== null && spec.sessionPolicy.state !== 'none') return no('the session policy is not declared absent');
-  if (spec.network.state === 'unknown' || ((spec.network.state === 'via-vpc-endpoint' || spec.network.state === 'from-vpc-subnet') && act !== READ_OBJECT)) return no('a VPC endpoint policy may take part');
+  const unsettled = new Map<LimitingClass, string>();
+  if (session !== null && spec.sessionPolicy.state === 'declared') return no('the session policy is not declared absent');
+  if (session !== null && spec.sessionPolicy.state === 'unknown') unsettled.set('session', 'the session policy is not declared absent');
+  if (spec.network.state === 'unknown') unsettled.set('vpc-endpoint', 'a VPC endpoint policy may take part');
+  if ((spec.network.state === 'via-vpc-endpoint' || spec.network.state === 'from-vpc-subnet') && act !== READ_OBJECT) return no('a VPC endpoint policy may take part');
   if (spec.network.state === 'by-amazon-s3' && act !== DECRYPT) return no('Amazon S3 is said to make a call that is not one with a key');
   const partition = ev.snapshot.scope.partition;
   if (!spec.resourceArn.startsWith(`arn:${partition}:`) || !callerArn.startsWith(`arn:${partition}:`)) return no('another partition');
@@ -261,7 +267,7 @@ function actorsOf(spec: RequestSpec, ev: EvidenceView): Get<Actors> {
   if (act === READ_OBJECT && target?.accountId !== spec.resourceAccountId) return no('the bucket is not evidenced in the account of the request');
   const way = spec.network.state === 'from-vpc-subnet' ? wayFrom(ev, spec.network.subnetArn, spec.resourceArn) : null;
   if (way?.kind === 'none') return no(`the way of the request: ${way.why}`);
-  return { ok: true, value: { act, caller, callerArn, session: session !== null, user, target, way } };
+  return { ok: true, value: { act, caller, callerArn, session: session !== null, user, target, way, unsettled } };
 }
 
 /**
@@ -594,6 +600,9 @@ function statesOf(keys: readonly string[], tests: readonly ConditionTest[], quan
   }
   const given = new Map(domains.map((d) => [foldKey(d.key), d]));
   if (given.size !== domains.length) return no('two domains for one key');
+  // Which of these can be there together depends on the way, and nobody says it.
+  const ofTheWay = spec.network.state === 'unknown' ? [...declarations.keys(), ...given.keys()].find((key) => key === 'aws:sourceip' || THROUGH_ENDPOINT.test(key)) : undefined;
+  if (ofTheWay !== undefined) return no(`${ofTheWay} is declared, and the way of the request through the network is not`);
   const all = new Map<string, PossibleStates>();
   const fixed = new Set<string>();
   const assumptions = new Set<string>();
@@ -749,28 +758,32 @@ interface Scene {
   readonly through: boolean;
   /** The statements with a condition whose truth is not established. */
   readonly unread: ReadonlySet<string>;
+  /** The classes that only deny or limit and are not established. A denial stands whatever they hold, and nothing else does. */
+  readonly unsettled: ReadonlyMap<LimitingClass, string>;
 }
 type Rebuilt = { readonly decision: 'allow' | 'deny'; readonly basis: ClassificationCell['basis']; readonly named: ReadonlySet<string> } | { readonly decision: 'unknown'; readonly why: string };
 
 /**
- * The sources of the fragment, all of which are established here. Only a user
+ * The sources of the fragment, all of which are established here but the
+ * `unsettled` ones, of which nothing is known. Only a user
  * has groups, a boundary takes part when one is set, the policy of an endpoint
  * when the request goes through one, and no session policy does, or the
  * verification stopped before.
  */
-function sourcesOf(set: PolicySet, user: boolean, act: Act, through: boolean): RequestClassification['coverage'] {
+function sourcesOf(set: PolicySet, user: boolean, act: Act, through: boolean, unsettled: ReadonlyMap<string, string>): RequestClassification['coverage'] {
   const applies = new Set<string>(['identity', ...(act.side === null ? [] : [act.side]), ...(user ? ['identity-group'] : []), ...(set.policies.some((p) => p.policyClass === 'permissions-boundary') ? ['permissions-boundary'] : []), ...(set.scpLevels.length > 0 ? ['scp'] : []), ...(set.rcpLevels.length > 0 ? ['rcp'] : []), ...(through ? ['vpc-endpoint'] : [])]);
   return (['identity', 'identity-group', 'trust', 'resource', 'permissions-boundary', 'session', 'scp', 'rcp', 'vpc-endpoint'] as const).filter((policyClass) => (policyClass !== 'trust' && policyClass !== 'resource') || act.side === policyClass).map((policyClass) =>
-    applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
+    unsettled.has(policyClass) ? { policyClass, applicability: 'unknown', completeness: 'unknown' } : applies.has(policyClass) ? { policyClass, applicability: 'applicable', completeness: 'complete' } : { policyClass, applicability: 'not-applicable', completeness: 'not-applicable' },
   );
 }
 
 /** Why no Allow is left: a filter without one, then the trust policy without one, else all sources together. */
 function missingGrant(denials: readonly string[], scene: Scene): ClassificationCell['basis'] {
-  const complete = new Set<string>(sourcesOf(scene.set, scene.user, scene.act, scene.through).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
+  const complete = new Set<string>(sourcesOf(scene.set, scene.user, scene.act, scene.through, scene.unsettled).flatMap((c) => (c.completeness === 'complete' ? [c.policyClass] : [])));
   const by = new Set<string>();
   for (const d of denials) {
     const [policyClass = '', qualifier] = d.split(':');
+    if ([...scene.unsettled.keys()].some((k) => k === policyClass)) return null;
     if (qualifier !== undefined && (qualifier !== 'no-policy' || scene.order.some((p) => (p.policyClass === 'identity-group' ? 'identity' : p.policyClass) === policyClass))) return null;
     if (complete.has(policyClass)) by.add(policyClass);
   }
@@ -802,7 +815,7 @@ function withinBoundary(by: ReadonlySet<string>, scene: Scene): boolean {
   );
 }
 
-/** The decision where exactly the statements of `held` apply. All sources are complete here, or the verification stopped before. */
+/** The decision where exactly the statements of `held` apply. Every source is complete here or is one of `unsettled`, or the verification stopped before. */
 function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Rebuilt {
   const unknown = (why: string): Rebuilt => ({ decision: 'unknown', why });
   const obs = run.observation;
@@ -827,6 +840,8 @@ function decide(run: EvaluatorRun, scene: Scene, held: ReadonlySet<string>): Reb
     const basis = missingGrant(obs.implicitDenials, scene);
     return basis === null ? unknown('the evaluator names a missing policy that is there, or an ACL or a grant of the key may allow') : { decision: 'deny', basis, named: new Set() };
   }
+  const [limit] = scene.unsettled.values();
+  if (limit !== undefined) return unknown(limit);
   if (scene.act === READ_OBJECT && scene.spec.objectOwner === undefined) return unknown('nobody says who owns the object');
   const by = named(obs.grants.filter((g) => !(g.policyClass === 'rcp' && g.policyName === EVALUATOR_MANAGED_RCP && scene.set.rcpLevels.some((l) => l.target === g.level))), 'Allow');
   if (by !== null && !withinBoundary(by, scene)) return unknown('nothing the evaluator names allows within the boundary of the caller');
@@ -898,7 +913,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   }
   // An organisation does not limit a key that AWS manages (ORG-RCP).
   const keyManager = actors.value.act === DECRYPT && actors.value.target !== null ? ev.text(actors.value.target.identityId, 'resource.attr.KeyManager') : 'CUSTOMER';
-  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.side === 'trust', resource: actors.value.act === DECRYPT ? 'key' : actors.value.act.side === 'resource' ? 'bucket' : null, rcp: actors.value.act.side !== null && keyManager !== 'AWS', unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
+  const set = await policySet(ev, input.read, actors.value.caller, actors.value.target, accountOf(actors.value.callerArn), spec.data.resourceAccountId, 'read', { trust: actors.value.act.side === 'trust', resource: actors.value.act === DECRYPT ? 'key' : actors.value.act.side === 'resource' ? 'bucket' : null, rcp: actors.value.act.side !== null && keyManager !== 'AWS', unsettled: true, unnamed: actors.value.session && sessionNameOf(spec.data) === LAUNCHED_SESSION_NAME });
   if (!set.ok) {
     checks.add('policies', 'inconclusive', set.reason);
     return verdict();
@@ -926,6 +941,15 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     return verdict();
   }
   if (endpoint.value !== null) own.push(endpoint.value);
+  // The claim has to leave open what is not established here. A policy of such a class that it knows is one that nobody can confirm.
+  const unsettled = new Map([...actors.value.unsettled, ...set.value.unsettled]);
+  const settled = (c: RequestClassification['coverage'][number]): boolean => !(c.completeness === 'unknown' ? c.applicability !== 'not-applicable' : c.applicability === 'applicable' && c.completeness === 'incomplete');
+  const claimed = [...unsettled].find(([policyClass]) => claim.policies.some((p) => p.policyClass === policyClass) || claim.coverage.some((c) => c.policyClass === policyClass && settled(c)));
+  if (claimed !== undefined) {
+    checks.add('policies', 'inconclusive', claimed[1]);
+    return verdict();
+  }
+  const coverage = claim.coverage.map((c) => (unsettled.has(c.policyClass as LimitingClass) ? { ...c, applicability: 'unknown', completeness: 'unknown' } : c));
   // The same policies under their own names, in the order of the claim.
   const inherited = own.filter((p) => p.policyClass === 'identity-group').length;
   const numbers = new Set<string>();
@@ -936,7 +960,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     if (i >= 0) order.push(...left.splice(i, 1));
   }
   checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies, and their names, are those the evidence establishes');
-  checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user, actors.value.act, endpoint.value !== null)) === digest(claim.coverage), 'the sources, and what is known of each, are those established here');
+  checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user, actors.value.act, endpoint.value !== null, unsettled)) === digest(coverage), 'the sources, and what is known of each, are those established here');
   if (!checks.clean()) return verdict();
 
   const documents = order.map((p) => p.document);
@@ -1005,7 +1029,7 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   const carries = whole && (
     spec.data.declaredContext.some((d) => needsMore(d.key, input.apart) && !inCells(d.key) && (d.justification.kind === 'environment' || (d.value.state === 'present' && (typeof d.value.value === 'string' || d.value.value.length > 0)))) ||
     domains.data.some((d) => needsMore(d.key, input.apart) && !inCells(d.key) && d.values.length > 0));
-  const scene: Scene = { order, set: set.value, spec: spec.data, sameAccount: accountOf(actors.value.callerArn) === spec.data.resourceAccountId, user: actors.value.user, act: actors.value.act, through: endpoint.value !== null, unread };
+  const scene: Scene = { order, set: set.value, spec: spec.data, sameAccount: accountOf(actors.value.callerArn) === spec.data.resourceAccountId, user: actors.value.user, act: actors.value.act, through: endpoint.value !== null, unread, unsettled };
 
   const isDeny = (name: string): boolean => {
     const [p, s] = name.split(':').map(Number);
@@ -1066,10 +1090,11 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
     // What the conclusion does not need and leaves open is said, and nothing else.
     const split = claim.reasons.filter((r) => r.code === 'key-not-split');
     const why = new Map(claim.regions?.keys.map((k) => [k.key, k.status === 'unsplit' ? k.reason : null]));
-    const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split');
+    const sources = claim.reasons.filter((r) => r.stage === 'sources');
+    const conditions = claim.reasons.filter((r) => r.code !== 'key-not-split' && r.stage !== 'sources');
     const places = conditions.map((r) => (r.code !== 'condition-not-read' ? undefined : claim.regions?.unread.find((u) => (u.pointer === '' ? 'the whole policy' : u.pointer) === r.subject && claim.policies[u.policy]?.entryId === r.source)));
     const hidden = regions.unread.some((u) => (u.key === null || u.why === NO_SET_OPERATOR || !fixed.has(foldKey(u.key))) && !places.some((n) => n !== undefined && covers(n, u)));
-    checks.equal('reasons', !hidden && !places.includes(undefined) && sameList(split.map((r) => r.subject), regions.unsplit.filter(open)) && split.every((r) => r.source === why.get(r.subject)) && claim.reasons.every((r) => r.stage === 'regions') && !repeats(conditions.map((r) => JSON.stringify([r.subject, r.source]))), 'the conclusion lists what it leaves open');
+    checks.equal('reasons', !hidden && !places.includes(undefined) && sameList(split.map((r) => r.subject), regions.unsplit.filter(open)) && split.every((r) => r.source === why.get(r.subject)) && claim.reasons.every((r) => r.stage === 'regions' || r.code === 'source-not-complete') && sameList(sources.map((r) => r.subject), unsettled.keys()) && !repeats(conditions.map((r) => JSON.stringify([r.subject, r.source]))), 'the conclusion lists what it leaves open');
   }
 
   // Every declaration the conclusion rests on is listed, and no other.

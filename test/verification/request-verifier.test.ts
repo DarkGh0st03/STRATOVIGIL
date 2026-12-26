@@ -15,7 +15,7 @@ import type { EvaluatorObservation, EvaluatorRun, ExposedOutcome, RequestClassif
 import type { Evaluator } from '../../src/ports/index.js';
 import { classifyRequest, evaluateRequest, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyRequestClassification, type RequestVerification } from '../../src/verification/index.js';
-import { MEMBER, MGMT, OUTSIDE, standardAttachments } from '../validation/world.js';
+import { MEMBER, MGMT, OUTSIDE, standardAttachments, standardOrg } from '../validation/world.js';
 import { CALLER, TARGET, allow, asSession, assumed, deny, doc, environment, inOrganization, supplied, trusts, type Case } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -87,6 +87,51 @@ describe('a Deny that applies and that the evaluator does not name', () => {
     for (const statement of [1, 0]) {
       if (cell !== undefined) cell.decisive = [{ policy, statement }];
       expect((await verify(claim, input)).status).toBe('FAILED');
+    }
+  });
+});
+
+/** A denial by the known policies, while nothing says of the SCPs and of the network. */
+describe('a denial with a class of limits that is not known', () => {
+  const at: Case = { inline: { ask: doc(allow()), no: doc(deny({ StringEquals: { 'aws:PrincipalAccount': MEMBER } }), deny({ StringEqualsIgnoreCase: { 'aws:PrincipalTag/site': 'x' } })) }, world: { ...inOrganization(), org: standardOrg({ scp: 'unknown' }) }, spec: { network: { state: 'unknown' } } };
+  const POLICIES = ['INCONCLUSIVE', 'UNKNOWN', 'policies'];
+  const REASONS = ['FAILED', 'UNKNOWN', 'reasons'];
+
+  it('is confirmed only for a claim that knows no more of that class', async () => {
+    const { input, claim } = await classify(at);
+    expect(claim.reasons.map((r) => [r.stage, r.subject])).toEqual([['sources', 'scp'], ['sources', 'vpc-endpoint'], ['regions', '/Statement/1/Condition/StringEqualsIgnoreCase']]);
+    expect(failing(await verify(claim, input))).toEqual(['VERIFIED', 'REJECTED']);
+    for (const policyClass of ['scp', 'vpc-endpoint']) {
+      for (const applicability of ['applicable', 'not-applicable', 'unknown']) {
+        for (const completeness of ['complete', 'incomplete', 'unknown', 'not-applicable']) {
+          // What a reader of the evidence can say of a source that it could not establish.
+          const open = ['unknown/unknown', 'applicable/unknown', 'applicable/incomplete'].includes(`${applicability}/${completeness}`);
+          const coverage = claim.coverage.map((c) => (c.policyClass === policyClass ? { ...c, applicability, completeness } : c));
+          expect(failing(await verify({ ...claim, coverage }, input)), `${policyClass} ${applicability}/${completeness}`).toEqual(open ? ['VERIFIED', 'REJECTED'] : POLICIES);
+        }
+      }
+      expect(failing(await verify({ ...claim, policies: [...claim.policies, { ...claim.policies[0], policyClass }] }, input)), policyClass).toEqual(POLICIES);
+    }
+  });
+
+  it('is confirmed only for a claim that lists the class, and nothing that is not so', async () => {
+    const { input, claim } = await classify(at);
+    const [scp, endpoint, unread] = claim.reasons;
+    if (scp === undefined || endpoint === undefined || unread === undefined) throw new Error('unreachable');
+    for (const reasons of [
+      [scp, unread],
+      [scp, endpoint, endpoint, unread],
+      [scp, endpoint, { ...endpoint, subject: 'rcp' }, unread],
+      [scp, { ...endpoint, code: 'budget-exceeded' }, unread],
+      [scp, endpoint, { ...unread, stage: 'evaluation' }],
+    ]) expect(failing(await verify({ ...claim, reasons }, input))).toEqual(REASONS);
+  });
+
+  it('is not confirmed when the evaluator says that the unknown class denies', async () => {
+    const { input, claim } = await classify({ ...at, inline: {} });
+    expect(failing(await verify(claim, input))).toEqual(['VERIFIED', 'REJECTED']);
+    for (const implicitDenials of [['identity', 'scp'], ['vpc-endpoint', 'identity']]) {
+      expect(failing(await verify(claim, input, { evaluator: lying((o) => ({ ...o, implicitDenials })) }))).toEqual(['INCONCLUSIVE', 'UNKNOWN', 'cell:0']);
     }
   });
 });
@@ -418,17 +463,18 @@ describe('the fragment of the verifier', () => {
     };
     const named = (value: string, kind: 'attacker-choice' | 'environment' = 'attacker-choice') => ({ key: 'sts:RoleSessionName', value: { state: 'present', value }, justification: kind === 'environment' ? { kind, variable: 'n', scope: 'per-request' } : { kind, variable: 'n' } }) as RequestSpec['declaredContext'][number];
     const conditioned = { inline: { a: doc(allow({ StringEquals: { 'aws:PrincipalAccount': MEMBER, 'sts:RoleSessionName': 'job', 's3:prefix': 'x' } })) } };
-    expect(await why({ spec: { network: { state: 'unknown' } } })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
+    // A class that never grants leaves an Allow open: the cell is not the denial that is claimed.
+    expect(await why({ spec: { network: { state: 'unknown' } } })).toEqual(['UNKNOWN', 'cell:0', 'inconclusive']);
     const session = asSession({ sessionPolicy: { state: 'unknown' } });
-    expect(await why(session)).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
+    expect(await why(session)).toEqual(['UNKNOWN', 'cell:0', 'inconclusive']);
     expect(await why({ ...session, spec: { ...session.spec, sessionPolicy: { state: 'none', assumptionId: 'n' } }, world: {} })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
     expect(await why({ spec: { principalArn: `arn:aws:iam::${MEMBER}:role/nobody` } })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
     expect(await why({ spec: { resourceAccountId: OUTSIDE } })).toEqual(['UNKNOWN', 'fragment', 'inconclusive']);
-    // A boundary whose policy is not in the evidence stops the verification, it is not left out.
+    // A boundary whose policy is not in the evidence is not left out: with it unknown, nothing is allowed.
     const bounded = supplied({}, evaluator);
     expect(bounded.snapshot.policySlots.some((s) => s.slotClass === 'permissions-boundary' && s.status === 'known-absent')).toBe(true);
-    expect(await why({ world: { principals: [{ arn: CALLER, type: 'role', inline: { a: doc(allow()) }, boundary: `arn:aws:iam::${MEMBER}:policy/limit` }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }] } })).toEqual(['UNKNOWN', 'policies', 'inconclusive']);
-    expect(await why({ world: { accounts: [{ id: MEMBER, membership: 'unknown' }] } })).toEqual(['UNKNOWN', 'policies', 'inconclusive']);
+    expect(await why({ world: { principals: [{ arn: CALLER, type: 'role', inline: { a: doc(allow()) }, boundary: `arn:aws:iam::${MEMBER}:policy/limit` }, { arn: TARGET, type: 'role', trust: doc(trusts()), boundary: null }] } })).toEqual(['UNKNOWN', 'cell:0', 'inconclusive']);
+    expect(await why({ world: { accounts: [{ id: MEMBER, membership: 'unknown' }] } })).toEqual(['UNKNOWN', 'cell:0', 'inconclusive']);
     expect(await why({ ...conditioned, spec: { declaredContext: [assumed('aws:PrincipalAccount', OUTSIDE)] } })).toEqual(['UNKNOWN', 'states', 'inconclusive']);
     expect(await why({ ...conditioned, spec: { declaredContext: [named('not a session name')] } })).toEqual(['UNKNOWN', 'states', 'inconclusive']);
     expect(await why({ ...conditioned, spec: { declaredContext: [named('job'), named('job', 'environment')] } })).toEqual(['UNKNOWN', 'states', 'inconclusive']);

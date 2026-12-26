@@ -117,11 +117,16 @@ export interface VPolicy {
   readonly policyArn?: string;
 }
 
+/** The classes of policies that never grant: each of them can only deny, or limit what others grant. */
+export type LimitingClass = 'permissions-boundary' | 'session' | 'scp' | 'rcp' | 'vpc-endpoint';
+
 export interface PolicySet {
   readonly policies: readonly VPolicy[];
   /** Organisation levels (root first) of the applicable SCP class, including levels without policies. */
   readonly scpLevels: readonly OrgLevel[];
   readonly rcpLevels: readonly OrgLevel[];
+  /** The limiting classes that are not established, with the reason; none of their policies is in the set. */
+  readonly unsettled: ReadonlyMap<LimitingClass, string>;
 }
 
 /** RCPFullAWSAccess as documented by AWS (ORG-RCP); recognised only together with AWS managed provenance. */
@@ -313,21 +318,25 @@ async function orgPolicies(ev: EvidenceView, read: Reader, accountId: string, ki
   return { ok: true, policies: out, levels };
 }
 
-export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean; readonly resource?: 'bucket' | 'key' | null; readonly unnamed?: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
+export async function policySet(ev: EvidenceView, read: Reader, caller: ScopedIdentity, target: ScopedIdentity | null, callerAccount: string, targetAccount: string, attached: AttachedPolicies, takesPart: { readonly trust: boolean; readonly rcp: boolean; readonly resource?: 'bucket' | 'key' | null; readonly unnamed?: boolean; readonly unsettled?: boolean } = { trust: true, rcp: true }): Promise<Reconstructed<PolicySet>> {
+  // Who asks for it can go on without a class that only denies or limits, and has to say which ones these are.
+  const unsettled = new Map<LimitingClass, string>();
+  const without = (policyClass: LimitingClass, reason: string): boolean => takesPart.unsettled === true && unsettled.set(policyClass, reason).size > 0;
   const identity = await identityPolicies(ev, read, caller, attached);
   if (!identity.ok) return no(identity.reason);
   const pb = await boundary(ev, read, caller, attached);
-  if (!pb.ok) return no(pb.reason);
+  if (!pb.ok && !without('permissions-boundary', pb.reason)) return no(pb.reason);
   const kind = takesPart.resource ?? null;
   if ((takesPart.trust || kind !== null) && target === null) return no('the role, the bucket or the key has no identity in the evidence');
   const unnamed = takesPart.unnamed === true;
   const t = target === null ? { ok: true as const, policies: [] } : takesPart.trust ? await trust(ev, read, target, caller, unnamed) : kind !== null ? await resourcePolicy(ev, read, target, caller, unnamed, kind) : { ok: true as const, policies: [] };
   if (!t.ok) return no(t.reason);
   const scp = await orgPolicies(ev, read, callerAccount, 'scp');
-  if (!scp.ok) return no(scp.reason);
+  if (!scp.ok && !without('scp', scp.reason)) return no(scp.reason);
   const rcp = takesPart.rcp ? await orgPolicies(ev, read, targetAccount, 'rcp') : { ok: true as const, policies: [], levels: [] };
-  if (!rcp.ok) return no(rcp.reason);
-  return { ok: true, value: { policies: [...identity.policies, ...pb.policies, ...t.policies, ...scp.policies, ...rcp.policies], scpLevels: scp.levels, rcpLevels: rcp.levels } };
+  if (!rcp.ok && !without('rcp', rcp.reason)) return no(rcp.reason);
+  const of = (c: Collected | OrgCollected): readonly VPolicy[] => (c.ok ? c.policies : []);
+  return { ok: true, value: { policies: [...identity.policies, ...of(pb), ...t.policies, ...of(scp), ...of(rcp)], scpLevels: scp.ok ? scp.levels : [], rcpLevels: rcp.ok ? rcp.levels : [], unsettled } };
 }
 
 /**

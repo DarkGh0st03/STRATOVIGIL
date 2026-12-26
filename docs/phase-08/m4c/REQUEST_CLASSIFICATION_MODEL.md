@@ -2,7 +2,7 @@
 
 Contracts: `stratovigil.request-classification/v0.2` and
 `stratovigil.classification-verification/v0.2`. Classifier 0.13.0, context
-builder 0.10.0, verifier 0.21.0.
+builder 0.10.0, verifier 0.22.0.
 
 ## What it answers
 
@@ -192,9 +192,29 @@ conclusion.
 
 An explicit Deny that was read stands in the engine even when another source
 is incomplete or another condition was not read. Every other decision needs
-all of them. The verifier asks for more: it rebuilds a denial only when every
-source and the organisation of both accounts are known, and is `INCONCLUSIVE`
-otherwise. Such a denial is exposed as `UNKNOWN`.
+all of them, with one exception. A permissions boundary, a session policy, an
+SCP, an RCP and the policy of a VPC endpoint grant nothing by themselves: they
+[limit what other policies grant, and an explicit Deny in any policy stands](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html).
+When one of them is not known, a request that the known policies deny is
+denied all the same, for either reason: an explicit Deny, or no Allow.
+
+From version 0.22.0 the verifier confirms such a denial too. It rebuilds the
+table of sources with the unknown class in it, asks that the claim names that
+class as not complete and uses no policy of it, and decides every cell from
+the other policies. It never confirms an Allow, nor an outcome that depends on
+a key, while such a class is unknown. What can grant has to be known: the
+policies of the caller and of its groups, and the policy of the resource. A
+session policy that is declared, but not read, still makes it `INCONCLUSIVE`,
+and so does anything that a statement leaves open. Two more things do:
+
+- the request does not say how it goes through the network, and declares
+  `aws:SourceIp` or a key of a VPC endpoint. Which of these can be there
+  together depends on the way, so the way has to be declared too;
+- a policy names `aws:PrincipalOrgID` or `aws:ResourceOrgID`, and it is not
+  known whether that account is in an organisation. An explicit Deny would
+  stand here as well; the verifier does not look for that.
+
+Then the denial is exposed as `UNKNOWN`.
 
 ## Permissions beside the action
 
@@ -320,7 +340,8 @@ itself. The case of a resource policy is in the
 
 The verifier covers `sts:AssumeRole` on a role, asked by a user, a role or a
 role session, without VPC endpoint policy, session policy or service-linked
-role, and the calls of the pages about one family. A read of an object can go
+role (when the request does not say whether there is one of the first two, only
+a [denial](#from-regions-to-a-decision) is confirmed), and the calls of the pages about one family. A read of an object can go
 through a VPC endpoint, declared or derived from the evidence.
 A permissions boundary and managed policies of the caller are read as
 [CALLER_POLICIES_MODEL.md](CALLER_POLICIES_MODEL.md) says.
@@ -378,7 +399,8 @@ Every result that is not definite lists reasons with a code, a subject, a
 source and the stage: `input`, `sources`, `context`, `regions`, `budget`, `evaluation` or
 `verification`.
 
-The reasons of a conclusion are rebuilt. Those of an `unknown` are not: such
+The reasons of a conclusion are rebuilt: what is open, and where. The text
+beside a source that is not complete is the engine's and is not verified. Those of an `unknown` are not: such
 a claim is exposed as `UNKNOWN` whatever it says, and `VERIFIED` then means
 only that it is of these inputs and made by known rules. Its cells and
 reasons explain the engine and are no verified finding.

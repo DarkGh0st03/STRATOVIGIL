@@ -183,10 +183,10 @@ describe('what cannot be established is UNKNOWN, with a reason', () => {
     expect(codes(e)).toContain('unsupported:evaluator-condition');
   });
 
-  it('an incomplete source: a denial may stand in the engine and is not exposed, since the verifier needs every source', async () => {
+  it('a source that never grants and is not known: a denial stands, with the reason, and an Allow does not', async () => {
     const e = await run({ inline: { a: doc(allow(), deny()) }, spec: { network: { state: 'unknown' } } });
-    expect(brief(e)).toEqual(['denied-in-every-region', 'INCONCLUSIVE', 'UNKNOWN']);
-    expect(codes(e)).toEqual(['source-not-complete', 'verification-inconclusive']);
+    expect(brief(e)).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
+    expect(codes(e)).toEqual(['source-not-complete']);
     expect((await run({ spec: { network: { state: 'unknown' } } })).classification.engineStatus).toBe('unknown');
   });
 
