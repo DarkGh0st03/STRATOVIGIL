@@ -277,6 +277,7 @@ describe('a key that varies and is compared with what it never holds', () => {
     ['StringLike', 'aws:MultiFactorAuthPresent', 'true*'],
     ['StringEquals', 'aws:SecureTransport', 'yes'],
     ['StringEquals', 'aws:ViaAWSService', 'yes'],
+    ['StringLike', 'aws:ViaAWSService', 'true*'],
     ['StringNotEquals', 'aws:SourceIp', '203.0.113.0/24'],
   ])('%s on %s with %s', async (operator, key, value) => {
     expect(await outcome({ [operator]: { [key]: value } })).toEqual(OPEN);

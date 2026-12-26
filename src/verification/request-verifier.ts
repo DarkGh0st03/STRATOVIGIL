@@ -292,15 +292,13 @@ function otherName(key: string, spec: RequestSpec): string | null | undefined {
   const tag = key.split('/').slice(1).join('/');
   const other = key.startsWith('aws:resourcetag/') ? `iam:resourcetag/${tag}` : key.startsWith('iam:resourcetag/') ? `aws:resourcetag/${tag}` : null;
   if (other === null || spec.resourceArn.split(':')[2] !== 'iam') return undefined;
-  const d = spec.declaredContext.find((x) => foldKey(x.key) === other);
-  if (d === undefined || d.justification.kind === 'environment') return undefined;
-  // A list is no value of a tag, and nothing agrees with it.
-  return d.value.state === 'known-absent' ? null : typeof d.value.value === 'string' ? d.value.value : '\u0000';
+  const said = saidFor(other, spec);
+  return said === undefined ? undefined : (said[0] ?? null);
 }
 
 const TIMES = ['aws:currenttime', 'aws:epochtime'];
-/** The keys about a second factor, with the one text that the request of a role can have there. */
-const SECOND_FACTOR: ReadonlyMap<string, string | null> = new Map([['aws:multifactorauthpresent', 'false'], ['aws:multifactorauthage', null]]);
+/** The keys about a second factor. */
+const SECOND_FACTOR = /^aws:multifactorauth(?:present|age)$/u;
 
 /** What has to be `true` for a request to have the key: that a service makes it, or that a second factor was used. */
 const neededBy = (key: string): string | null => (CALLED_VIA.test(key) ? 'aws:viaawsservice' : key === 'aws:multifactorauthage' ? 'aws:multifactorauthpresent' : null);
@@ -323,7 +321,7 @@ function agrees(key: string, values: readonly string[], spec: RequestSpec): bool
   if (TIMES.includes(key)) {
     const other = TIMES.map((k) => (k === key ? undefined : saidFor(k, spec))).find((v) => v !== undefined);
     // Without a date in either of them nothing says that they are one time.
-    return other === undefined ? null : other.length === values.length && other.every((v, i) => secondIn(v) === secondIn(values[i] ?? ''));
+    return other === undefined ? null : other.every((v, i) => secondIn(v) === secondIn(values[i] ?? ''));
   }
   if (!CALLED_VIA.test(key)) return null;
   const [all, first, last] = ['aws:calledvia', 'aws:calledviafirst', 'aws:calledvialast'].map((k) => (k === key ? undefined : saidFor(k, spec)));
@@ -414,13 +412,13 @@ function possible(key: string, none: boolean, values: readonly string[], a: Acto
     if (key === 'aws:resourceorgpaths' && !launched.owned) return true;
   }
   // Requests to IAM go to one region of the partition, and which one a service names for a role that it gets is not documented.
-  if (key === 'aws:requestedregion' && toIam(a.act)) return a.act !== PASS && spec.resourceArn.startsWith('arn:aws:') && !none && values.every((v) => v === 'us-east-1');
-  if (a.act === DECRYPT && key === 'aws:requestedregion') return !none && values.every((v) => v === spec.resourceArn.split(':')[3]);
+  if (key === 'aws:requestedregion' && toIam(a.act)) return a.act !== PASS && spec.resourceArn.startsWith('arn:aws:') && values.every((v) => v === 'us-east-1');
+  if (a.act === DECRYPT && key === 'aws:requestedregion') return values.every((v) => v === spec.resourceArn.split(':')[3]);
   if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) return contextFits(key, none ? [] : values, spec);
   // AWS says that the later calls name the service that makes them, and nothing certain of their address.
   if (spec.network.state === 'by-amazon-s3' && CALLED_VIA.test(key)) return !none && values.every((v) => v === 's3.amazonaws.com');
-  // AWS STS puts nothing about a second factor in what it gives for a role.
-  if (!a.user && SECOND_FACTOR.has(key)) return values.every((v) => SECOND_FACTOR.get(key) === v);
+  // AWS STS puts nothing about a second factor in what it gives for a role. That an age is a number was asked above.
+  if (!a.user && SECOND_FACTOR.test(key)) return values.every((v) => v === 'false');
   if (supported(key, none ? [] : values, spec) === false) return false;
   const beside = agrees(key, none ? [] : values, spec);
   if (beside !== null) return beside;
@@ -453,7 +451,7 @@ const toIam = (act: Act): boolean => act === PASS || act.changes;
 /** Whether some value of the key, and not only its absence, is ruled out: said to vary, it would take states that cannot occur. */
 function partlyFixed(key: string, tests: readonly ConditionTest[], a: Actors, spec: RequestSpec, ev: EvidenceView): boolean {
   if (takesTooMuch(key, tests, a.user, spec)) return true;
-  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.has(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
+  if (key === 'aws:userid' || (!a.user && SECOND_FACTOR.test(key)) || (spec.network.state !== 'via-vpc-endpoint' && THROUGH_ENDPOINT.test(key)) || unsaid(a.act, key)) return true;
   if (key === 'aws:requestedregion' && toIam(a.act)) return true;
   if (a.act === DECRYPT && (key === 'aws:requestedregion' || (spec.network.state === 'by-amazon-s3' && CALLED_VIA.test(key)))) return true;
   if (a.act === DECRYPT && key.startsWith('kms:encryptioncontext')) {

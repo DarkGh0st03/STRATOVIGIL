@@ -572,9 +572,8 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
         at('FAILED', 'UNKNOWN', 'the credentials are not issued when the step gives them');
         continue;
       }
-      // With an issue time it answers for the calls before it too, and for what the steps since then say.
-      const earlier = during(next, start);
-      const answersFor = now.issues.length === 0 ? now.calls : [...uses.calls, ...earlier.calls, ...earlier.issues];
+      // With an issue time it answers for the calls before it too, and for what the steps before say.
+      const answersFor = now.issues.length === 0 ? now.calls : [...uses.calls, ...before.calls, ...before.issues];
       if (Math.max(...answersFor.map(wholeSeconds)) > endOf(walked.places, i, i + 1, during)) {
         at('FAILED', 'UNKNOWN', 'the credentials of the request may have ended');
         continue;

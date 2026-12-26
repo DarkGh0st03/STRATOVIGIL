@@ -419,8 +419,8 @@ class TimeSoFar {
     // Also when another request of the step says one of the two.
     if (this.issued[0] > this.used[0]) return 'aws:tokenissuetime is after a request that the credentials make';
     if (issues.some((at) => at < from || at > to)) return 'aws:tokenissuetime is not the time of the step that gives the credentials';
-    // An issue that is said here is held to every use so far, and to what the steps since the credentials were given say. A request that says nothing adds nothing.
-    const last = Math.max(...times, ...(issues.length > 0 ? [this.used[1], this.latest > this.given ? this.latest : -Infinity] : []));
+    // An issue that is said here is held to every use so far, and to what the steps before this one say. A request that says nothing adds nothing.
+    const last = Math.max(...times, ...(issues.length > 0 ? [this.used[1], this.latest] : []));
     return second(last) > this.issued[1] + this.life ? 'it is not established that the credentials are still valid at the time of a request that they make' : null;
   }
 

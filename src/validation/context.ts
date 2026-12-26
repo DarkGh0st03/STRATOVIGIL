@@ -227,12 +227,10 @@ function boundsBeside(key: string, spec: RequestSpec, domain: boolean): Bounds |
     if (key === 'aws:calledvia' && domain) return { absent: false, fits: () => false, rule };
     return { absent: none, fits: (v) => !none && (list === undefined || v === list.at(key === 'aws:calledviafirst' ? 0 : -1)), rule };
   }
-  const [, [value, ...more]] = other;
+  const [, [value]] = other;
   if (value === undefined) return { absent: true, fits: () => false, rule };
-  // A tag and the time have one value, and a list of several agrees with none.
-  if (more.length > 0) return { absent: false, fits: () => false, rule };
   // One of the two keys of the time counts whole seconds.
-  return { absent: false, fits: (v) => (names === TIME ? secondOf(value) !== null && secondOf(v) === secondOf(value) : v === value), rule };
+  return { absent: false, fits: (v) => (names === TIME ? secondOf(v) === secondOf(value) : v === value), rule };
 }
 
 /** What a request says of its context: for certain, as one that varies, or over a domain. */
@@ -335,7 +333,7 @@ function boundsOf(key: string, resolution: PolicyResolution, spec: RequestSpec, 
 /** What the evidence says of a key whose value it does not give. */
 function fromEvidence(key: string, resolution: PolicyResolution, spec: RequestSpec, p: NonNullable<PolicyResolution['facts']>['principal']): Bounds | null {
   if (p.kind !== 'iam-user' && (key === 'aws:multifactorauthpresent' || key === 'aws:multifactorauthage')) {
-    return { absent: true, fits: (v) => key === 'aws:multifactorauthpresent' && v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
+    return { absent: true, fits: (v) => v === 'false', rule: 'the credentials of a role hold nothing about a second factor' };
   }
   const direct = spec.network.state === 'not-via-vpc-endpoint';
   const through = spec.network.state === 'via-vpc-endpoint';

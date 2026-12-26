@@ -94,6 +94,8 @@ describe('the requests of one session', () => {
     const [date, issued] = ['aws:CurrentTime', 'aws:TokenIssueTime'];
     await accepted(at({ o1: [assumed(date, second)], s2: [assumed(issued, first)] }));
     await refused(at({ o1: [assumed(date, first)], s2: [assumed(issued, second)] }), 's2', 'aws:tokenissuetime is after a request that the credentials make', 'the credentials of the request cannot be issued at that time');
+    // One that varies in one request and not in the other is no single time either.
+    await refused(at({ o1: [assumed(issued, first)], s2: [environment(issued)] }), 's2', `${issued.toLowerCase()} is not declared as in another request of the session`, NOT_ONE);
     // Another session has other credentials.
     await accepted(at({ o1: [assumed('aws:TokenIssueTime', first)], s3: [assumed('aws:TokenIssueTime', second)] }));
     await accepted(at({ s2: [assumed('aws:MultiFactorAuthPresent', 'false')], s3: [assumed('aws:MultiFactorAuthPresent', null)] }));
