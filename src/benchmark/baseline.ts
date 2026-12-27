@@ -21,7 +21,7 @@
  */
 import { DeclaredKeyDomain, RequestSpec, STEP_PARTS, decryptPartId, launchPartId, partId, projectedSession, type BaselineReason, type ClassificationStatus, type EntityRef, type ExposedOutcome, type PathSpec, type RequestClassification, type Snapshot } from '../domain/index.js';
 import type { ArtifactStore, Evaluator } from '../ports/index.js';
-import { FOR_A_RESOURCE, LAUNCH_KEYS, OF_A_CALLING_SERVICE, apartFrom, classifyRequest, inBoth, normalizeKey, ofOtherCredentials, regionOfStep, sentElsewhere, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
+import { FOR_A_RESOURCE, LAUNCH_KEYS, OF_A_CALLING_SERVICE, apartFrom, classifyRequest, normalizeKey, ofOtherCredentials, regionOfStep, sentElsewhere, serviceTrustOpen, unlikeChange, unlikeDecrypt, unlikeLaunch, type GroupSources } from '../validation/index.js';
 
 export const ISOLATED_STEP_BASELINE_VERSION = '0.5.0';
 
@@ -193,9 +193,7 @@ const OUTCOME: Readonly<Record<ClassificationStatus, ExposedOutcome>> = Object.f
 /** Why an answer cannot be used although the request has one, or null. */
 async function openOf({ step, part }: Pick<IsolatedStep, 'step' | 'part'>, spec: RequestSpec, snapshot: Snapshot, c: RequestClassification, store: ArtifactStore): Promise<BaselineReason | null> {
   if (part !== null && step?.kind === 'assume-role') {
-    if (!part.documented && c.engineStatus !== 'allowed-in-every-region' && c.engineStatus !== 'unknown') return { code: 'permission-not-documented', stage: 'evaluation' };
-    // AWS asks for these in a policy of the caller and in the trust policy.
-    return inBoth(c) ? null : { code: 'permission-in-one-policy', stage: 'evaluation' };
+    return !part.documented && c.engineStatus !== 'allowed-in-every-region' && c.engineStatus !== 'unknown' ? { code: 'permission-not-documented', stage: 'evaluation' } : null;
   }
   // A role that the service cannot assume gives the instance no credentials.
   if (part !== null || step?.kind !== 'launch-instance' || c.engineStatus === 'denied-in-every-region') return null;

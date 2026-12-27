@@ -334,15 +334,6 @@ function linkedKeysFit(requests: readonly { readonly context: RequestSpec['decla
   });
 }
 
-/** Whether each Allow of the claim names a statement of a policy of the caller, one of the trust policy and, for a caller that has a boundary, one of it. */
-function namesBoth(c: NonNullable<HistoryClassification['positions'][number]['classification']>): boolean {
-  const limited = c.coverage.some((x) => x.policyClass === 'permissions-boundary' && x.applicability !== 'not-applicable');
-  return c.cells.every((cell) => {
-    const from = new Set(cell.decisive.map((d) => c.policies[d.policy]?.policyClass));
-    return cell.decision !== 'allow' || (from.has('trust') && (from.has('identity') || from.has('identity-group')) && (!limited || from.has('permissions-boundary')));
-  });
-}
-
 interface Instants {
   /** The instants that the requests can have by what they say, as milliseconds: the certain ones and those of a domain. */
   readonly calls: readonly number[];
@@ -594,10 +585,6 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
       }
       if (!documented && (c.engineStatus === 'denied-in-every-region' || c.engineStatus === 'depends-on-context')) {
         at('FAILED', 'UNKNOWN', 'AWS does not say that the call needs this permission');
-        continue;
-      }
-      if (trusted && c.engineStatus !== 'unknown' && !namesBoth(c)) {
-        at('FAILED', 'UNKNOWN', 'the permission is not in a policy of the caller, within its boundary, and in the trust policy');
         continue;
       }
     }

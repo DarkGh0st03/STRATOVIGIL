@@ -35,6 +35,9 @@ const ASSUME_ROLE: readonly AddedPermission[] = [
 
 export const isRoleAssumption = (action: string): boolean => action.toLowerCase() === 'sts:assumerole';
 
+/** Whether the action is one of these permissions, asked in a request of its own. AWS asks for it in a policy of the caller and in the trust policy. */
+export const isAddedPermission = (action: string): boolean => ASSUME_ROLE.some((r) => r.permission.toLowerCase() === action.toLowerCase());
+
 /** The permission a request that sets this key needs beside `sts:AssumeRole`; null when it needs none. */
 export function permissionFor(key: string): string | null {
   const k = key.toLowerCase();

@@ -2,7 +2,7 @@
 
 Contracts: `stratovigil.request-classification/v0.2` and
 `stratovigil.classification-verification/v0.2`. Classifier 0.14.0, context
-builder 0.12.0, verifier 0.23.0.
+builder 0.12.0, rules of the conclusion 0.11.0, verifier 0.24.0.
 
 ## What it answers
 
@@ -252,6 +252,16 @@ and the
   each has a position, so that the step can be allowed
   ([history model](HISTORY_CLASSIFICATION_MODEL.md#the-permissions-beside-a-role-assumption)).
   `sts:SetContext` cannot.
+- Asked alone, each of the two has to be allowed in a policy of the caller,
+  within its permissions boundary, and in the trust policy. AWS says that
+  `sts:SetSourceIdentity` is
+  [required in both](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_monitor.html);
+  of `sts:TagSession` it is less explicit, and the same is asked. An Allow
+  that rests on less is no conclusion: its reason is
+  `permission-in-one-policy`, and the outcome is `UNKNOWN`. Before the rules
+  0.11.0 a trust policy that named the role, the session or everyone was taken
+  as enough. Requests for these two permissions classified as `VALIDATED` or
+  `CONDITIONAL` before are to be classified again.
 
 ## Lists tested as single values
 

@@ -15,7 +15,7 @@ import { verifyHistoryClassification, verifyRequestClassification } from '../../
 import { MEMBER } from '../validation/world.js';
 import { groupsOf } from './group-request-world.js';
 import { BOB_ARN, CHANGES_ITSELF, type HistoryCase, type HistoryInput, historyCase } from './history-classification-world.js';
-import { CALLER, TARGET, allow, asSession, assumed, deny, doc, inOrganization, supplied, type Case } from './request-world.js';
+import { CALLER, SESSION, TARGET, allow, asSession, assumed, deny, doc, inOrganization, supplied, type Case } from './request-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 const DIST_WORKER = new URL('../../dist/adapters/iam-evaluator/worker.js', import.meta.url);
@@ -56,7 +56,10 @@ const outcome = async (c: HistoryCase): Promise<unknown[]> => {
   const v = await verify(claim, input);
   return [v.status, v.outcome, claim.decidedBy];
 };
-const reasons = (claim: HistoryClassification, id: string): string[] | undefined => claim.positions.find((p) => p.stepId === id)?.reasons.map((r) => r.code);
+const reasons = (claim: HistoryClassification, id: string): string[] | undefined => {
+  const p = claim.positions.find((x) => x.stepId === id);
+  return p === undefined ? undefined : [...p.reasons, ...(p.classification?.reasons ?? [])].map((r) => r.code);
+};
 
 describe('a role assumption that passes a source identity', () => {
   it('is allowed when both permissions are, on both sides', async () => {
@@ -90,13 +93,15 @@ describe('a role assumption that passes a source identity', () => {
     const input = one.input;
     const request = input.requests.find((r) => (r as { stepId: string }).stepId === IDENTITY) as { spec: RequestSpec };
     const { claim: donor } = await classify(NAMED);
-    const altered = structuredClone(donor) as unknown as { binding: unknown; positions: { classification: { cells: { decisive: unknown[] }[]; policies: { policyClass: string }[] } }[] };
+    const altered = structuredClone(donor) as unknown as { binding: unknown; positions: { classification: { binding: unknown; cells: { decisive: unknown[] }[]; policies: { policyClass: string }[] } }[] };
     altered.binding = one.claim.binding;
     const part = altered.positions[1]?.classification;
-    if (part === undefined) throw new Error('no part');
+    const mine = one.claim.positions[1]?.classification;
+    if (part === undefined || !mine) throw new Error('no part');
+    Object.assign(part, { binding: mine.binding, policies: mine.policies });
     part.cells = part.cells.map((x) => ({ ...x, decisive: x.decisive.filter((d) => part.policies[(d as { policy: number }).policy]?.policyClass === 'trust') }));
     const v = await verify(altered, input);
-    expect([request.spec.action, v.status, v.positions[1]?.detail]).toEqual([SET, 'FAILED', 'the permission is not in a policy of the caller, within its boundary, and in the trust policy']);
+    expect([request.spec.action, v.status, v.positions[1]?.detail]).toEqual([SET, 'FAILED', 'both-sides: the permission is in a policy of the caller, within its boundary, and in the trust policy']);
   });
 
   it('of the acting session, which hands it on, needs the permission again', async () => {
@@ -166,9 +171,11 @@ describe('a caller with a permissions boundary', () => {
       const altered = structuredClone(donor) as unknown as { binding: unknown; positions: { classification: Part }[] };
       altered.binding = one.claim.binding;
       const part = altered.positions[1]?.classification as Part;
+      const mine = one.claim.positions[1]?.classification;
+      Object.assign(part, { binding: mine?.binding, policies: mine?.policies });
       part.cells = part.cells.map((x) => ({ ...x, decisive: x.decisive.filter((d) => part.policies[d.policy]?.policyClass !== 'permissions-boundary') }));
       const v = await verify(altered, one.input);
-      expect([v.status, v.positions[1]?.detail]).toEqual(['FAILED', 'the permission is not in a policy of the caller, within its boundary, and in the trust policy']);
+      expect([v.status, v.positions[1]?.detail]).toEqual(['FAILED', 'both-sides: the permission is in a policy of the caller, within its boundary, and in the trust policy']);
     });
   });
 
@@ -302,6 +309,57 @@ describe('a request of one of these permissions alone', () => {
     expect(await alone('sts:AssumeRole', c)).toEqual(['denied-in-every-region', 'VERIFIED', 'REJECTED']);
     expect((await alone('sts:SetContext', c))[2]).toBe('UNKNOWN');
   });
+  const LIMIT = `arn:aws:iam::${MEMBER}:policy/limit`;
+  const other = { Effect: 'Allow', Action: 's3:*', Resource: '*' };
+  describe.each([SET, TAG])('%s', (action) => {
+    /** What the caller has in its own policy and in its boundary, and whom the trust policy names. */
+    const asked = (who: object | string, own: object, limit: object | null): Case => ({ ...asSession(), world: {
+      ...asSession().world,
+      managedPolicies: limit === null ? [] : [{ arn: LIMIT, doc: doc(limit) }],
+      principals: [
+        { arn: CALLER, type: 'role', trust: doc(trusting(BOTH)), inline: { ask: doc(own) }, boundary: limit === null ? null : LIMIT },
+        { arn: TARGET, type: 'role', trust: doc({ Effect: 'Allow', Principal: who, Action: BOTH }), boundary: null },
+      ],
+    } });
+    const [YES, NO, OPEN] = [['allowed-in-every-region', 'VERIFIED', 'VALIDATED'], ['denied-in-every-region', 'VERIFIED', 'REJECTED'], ['unknown', 'VERIFIED', 'UNKNOWN']];
+    it.each<[string, object | string, unknown[], unknown[]]>([
+      ['the role', { AWS: CALLER }, OPEN, NO],
+      ['the session', { AWS: SESSION }, OPEN, OPEN],
+      ['everyone', '*', OPEN, OPEN],
+      ['the account', ROOT, NO, NO],
+    ])('needs both sides when the trust policy names %s', async (_name, who, withoutOwn, pastBoundary) => {
+      expect(await alone(action, asked(who, may(BOTH), null))).toEqual(YES);
+      expect(await alone(action, asked(who, may(BOTH), may(BOTH)))).toEqual(YES);
+      expect(await alone(action, asked(who, other, null))).toEqual(withoutOwn);
+      expect(await alone(action, asked(who, may(BOTH), other))).toEqual(pastBoundary);
+      expect(await alone(action, asked(who, deny(undefined, { Action: action }), null))).toEqual(NO);
+    });
+
+    it('does not take a grant of the trust policy alone from a claim', async () => {
+      const given = async (c: Case) => {
+        const input = supplied({ ...c, spec: { action, ...c.spec } }, evaluator);
+        const r = await classifyRequest(input);
+        if (!r.ok) throw new Error(r.issues.join('; '));
+        return { input, claim: r.value };
+      };
+      const check = async (own: object, limit: object | null, kept: (policyClass: string | undefined) => boolean): Promise<unknown[]> => {
+        const { input, claim } = await given(asked({ AWS: SESSION }, own, limit));
+        const { claim: donor } = await given(asked({ AWS: SESSION }, may(BOTH), limit === null ? null : may(BOTH)));
+        const forged = { ...donor, binding: claim.binding, policies: claim.policies, cells: donor.cells.map((x) => ({ ...x, decisive: x.decisive.filter((d) => kept(donor.policies[d.policy]?.policyClass)) })) };
+        const v = await verifyRequestClassification({ classification: forged, spec: input.spec, domains: input.domains, snapshot: input.snapshot, evaluator, profileDigest: PROFILE, read: reader(input.store) });
+        return [claim.reasons.map((r) => r.code), v.status, v.outcome, v.checks.filter((x) => x.status !== 'pass').map((x) => x.id)];
+      };
+      expect(await check(other, null, (p) => p === 'trust')).toEqual([['permission-in-one-policy'], 'FAILED', 'UNKNOWN', ['both-sides']]);
+      expect(await check(may(BOTH), other, (p) => p !== 'permissions-boundary')).toEqual([['permission-in-one-policy'], 'FAILED', 'UNKNOWN', ['both-sides']]);
+      expect(await check(may(BOTH), null, (p) => p !== 'trust')).toEqual([[], 'FAILED', 'UNKNOWN', ['both-sides']]);
+    });
+  });
+
+  it('leaves the role assumption alone as AWS says: one grant is enough in one account', async () => {
+    const c: Case = { ...asSession(), inline: { ask: doc(other) }, trust: doc(trusting(BOTH, undefined, { AWS: SESSION })) };
+    expect(await alone('sts:AssumeRole', c)).toEqual(['allowed-in-every-region', 'VERIFIED', 'VALIDATED']);
+  });
+
   it('that the assumption needs is not taken for granted', async () => {
     const input = supplied({ spec: { declaredContext: [assumed('sts:SourceIdentity', 'carol')] } }, evaluator);
     const r = await classifyRequest({ ...input, apart: [SET] });

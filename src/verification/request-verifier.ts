@@ -75,9 +75,9 @@ import { localAddress, publicAddress, wayFrom, type Way } from './network-readin
 import { accountOf, membership, policySet, type LimitingClass, type PolicySet, type VPolicy } from './reconstruct.js';
 import { UNKNOWN_KEY, covers, verifyConditionRegions } from './region-verifier.js';
 
-export const REQUEST_VERIFIER_VERSION = '0.23.0';
+export const REQUEST_VERIFIER_VERSION = '0.24.0';
 /** The rules of the engine whose claims this verifier rebuilds. Another version has to be read before it is added. */
-const RULES = { classifier: '0.14.0', resolver: '0.12.0', contextBuilder: '0.12.0', conclusionRules: '0.10.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
+const RULES = { classifier: '0.14.0', resolver: '0.12.0', contextBuilder: '0.12.0', conclusionRules: '0.11.0', catalog: CATALOG_VERSION, registry: REGISTRY_VERSION, keyApplicability: KEY_APPLICABILITY_VERSION, evaluationContract: EVALUATION_CONTRACT_VERSION } as const;
 /** An action no request of the fragment asks for, valid in every class of policy. */
 const OTHER_ACTION = 'sts:GetCallerIdentity';
 
@@ -872,6 +872,15 @@ function decidingKeys(cells: readonly { readonly regions: readonly number[]; rea
   });
 }
 
+/** Whether each Allow of the claim names a statement of a policy of the caller, one of the trust policy and, for a caller that has a boundary, one of it. */
+function namesBoth(c: RequestClassification): boolean {
+  const limited = c.coverage.some((x) => x.policyClass === 'permissions-boundary' && x.applicability !== 'not-applicable');
+  return c.cells.every((cell) => {
+    const from = new Set(cell.decisive.map((d) => c.policies[d.policy]?.policyClass));
+    return cell.decision !== 'allow' || (from.has('trust') && (from.has('identity') || from.has('identity-group')) && (!limited || from.has('permissions-boundary')));
+  });
+}
+
 const sameList = (a: Iterable<string>, b: Iterable<string>): boolean => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 const repeats = (a: readonly string[]): boolean => new Set(a).size !== a.length;
 
@@ -966,6 +975,8 @@ export async function verifyRequestClassification(input: RequestVerificationInpu
   }
   checks.equal('policies', order.length === claim.policies.length && left.length === 0, 'the participating policies, and their names, are those the evidence establishes');
   checks.equal('coverage', digest(sourcesOf(set.value, actors.value.user, actors.value.act, endpoint.value !== null, unsettled)) === digest(coverage), 'the sources, and what is known of each, are those established here');
+  // AWS asks for these permissions on both sides, also when each is asked alone.
+  if (actors.value.act === PASSING || actors.value.act === TAGGING) checks.equal('both-sides', namesBoth(claim), 'the permission is in a policy of the caller, within its boundary, and in the trust policy');
   if (!checks.clean()) return verdict();
 
   const documents = order.map((p) => p.document);

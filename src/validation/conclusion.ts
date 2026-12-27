@@ -81,14 +81,14 @@ import {
   type ResolvedRequest,
 } from '../domain/index.js';
 import { CATALOG_VERSION, KEY_APPLICABILITY_VERSION, KEY_GRANTS_SUBJECT, OBJECT_OWNER_SUBJECT, REGISTRY, REGISTRY_VERSION, keyApplicability, type RegistryEntry, type UnmodelledSource } from '../transitions/index.js';
-import { addedPermissions } from './added-permissions.js';
+import { addedPermissions, isAddedPermission } from './added-permissions.js';
 import { lacksSetOperator } from './atoms.js';
 import { askedAs } from './call.js';
 import { referencedConditionKeys } from './context.js';
 import { classSubject } from './network.js';
 import { digestOf } from './resolver.js';
 
-export const CONCLUSION_RULES_VERSION = '0.10.0';
+export const CONCLUSION_RULES_VERSION = '0.11.0';
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -153,6 +153,16 @@ export function notPrincipalOpen(resolved: ResolvedRequest, documents: ReadonlyM
       return bounded || !named.some((v) => typeof v === 'string' && (v === account || v.endsWith(`:iam::${account}:root`)));
     }))
     .map((p) => p.entryId);
+}
+
+/**
+ * Whether an Allow rests on a policy of the caller and on the trust policy.
+ * A trust policy that names the session, or the user, grants past a boundary that does not allow. AWS does not say
+ * that this holds for the permission of the caller too, so a boundary, when there is one, has to allow as well.
+ */
+function inBoth(grants: readonly Attribution[], resolved: ResolvedRequest): boolean {
+  const from = new Set(grants.map((g) => g.policyClass));
+  return from.has('trust') && from.has('identity') && (from.has('permissions-boundary') || !resolved.policies.some((p) => p.policyClass === 'permissions-boundary'));
 }
 
 interface Input {
@@ -367,9 +377,11 @@ export function concludeRequest(input: Input): RequestConclusion {
     const filterPasses = obs.grants.filter(managedRcpPass);
     const grants = obs.grants.filter((g) => !managedRcpPass(g) && verify(g) !== null);
     if (grants.length === 0 || grants.length + filterPasses.length !== obs.grants.length) blockers.push({ code: 'grant-attribution-unverified', message: 'the Allow is not attributed to verified statements of resolved policies', evidence: [] });
+    const action = resolved.facts?.action ?? '';
+    if (isAddedPermission(action) && !inBoth(grants, resolved)) blockers.push({ code: 'permission-in-one-policy', message: `AWS asks for ${action} in a policy of the caller, within its boundary, and in the trust policy`, evidence: [] });
     const open = notPrincipalOpen(resolved, documents);
     if (open.length > 0) blockers.push({ code: 'notprincipal-not-established', message: 'a Deny with NotPrincipal does not name the account of the caller, or the caller may have a boundary: whether it denies the caller is not documented as certain', evidence: open.slice(0, 64) });
-    for (const a of addedPermissions(resolved.facts?.action ?? '', resolved.context.entries)) {
+    for (const a of addedPermissions(action, resolved.context.entries)) {
       if (input.apart?.includes(a.permission) === true) continue;
       blockers.push({ code: 'additional-permission-not-modelled', message: `the request ${a.open ? 'may carry' : 'carries'} ${a.key} and needs ${a.permission} as well, which is not evaluated`.slice(0, EVALUATION_LIMITS.maxMessageLength), evidence: [a.key] });
     }
