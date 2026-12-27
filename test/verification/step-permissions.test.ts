@@ -9,11 +9,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkerEvaluator } from '../../src/adapters/index.js';
+import { classifySuppliedRequest } from '../../src/application/request-classification.js';
 import type { DeclaredKeyDomain, HistoryClassification, InitialSession, RequestSpec } from '../../src/domain/index.js';
 import { classifyHistory, classifyRequest, fragmentProfile, fragmentProfileDigest } from '../../src/validation/index.js';
 import { verifyHistoryClassification, verifyRequestClassification } from '../../src/verification/index.js';
 import { MEMBER } from '../validation/world.js';
-import { groupsOf } from './group-request-world.js';
+import { BOB, groupsOf, suppliedByUser, type GroupCase } from './group-request-world.js';
 import { BOB_ARN, CHANGES_ITSELF, type HistoryCase, type HistoryInput, historyCase } from './history-classification-world.js';
 import { CALLER, SESSION, TARGET, allow, asSession, assumed, deny, doc, inOrganization, supplied, type Case } from './request-world.js';
 
@@ -333,6 +334,30 @@ describe('a request of one of these permissions alone', () => {
       expect(await alone(action, asked(who, other, null))).toEqual(withoutOwn);
       expect(await alone(action, asked(who, may(BOTH), other))).toEqual(pastBoundary);
       expect(await alone(action, asked(who, deny(undefined, { Action: action }), null))).toEqual(NO);
+    });
+
+    it('may be in a policy of a group of the user', async () => {
+      const user = async (c: GroupCase): Promise<unknown[]> => {
+        const r = await classifySuppliedRequest(suppliedByUser({ spec: { action }, trust: doc(trusting(BOTH)), ...c }, evaluator));
+        if (!r.ok) throw new Error(r.issues.join('; '));
+        return [r.value.classification.engineStatus, r.value.verification.verificationStatus, r.value.outcome];
+      };
+      const named = doc(trusting(BOTH, undefined, { AWS: BOB }));
+      expect(await user({ ops: { ask: doc(may(BOTH)) } })).toEqual(YES);
+      expect(await user({ ops: { ask: doc(may(BOTH)) }, trust: named })).toEqual(YES);
+      expect(await user({ ops: { ask: doc(other) }, trust: named })).toEqual(OPEN);
+      expect(await user({ ops: { ask: doc(other) } })).toEqual(NO);
+    });
+
+    it('is not concluded when the evaluator names no statement of the trust policy', async () => {
+      const input = supplied({ ...asked(ROOT, may(BOTH), null), spec: { action, ...asSession().spec } }, evaluator);
+      const silent: typeof input.evaluator = { dispose: () => Promise.resolve(), evaluate: async (call) => {
+        const run = await evaluator.evaluate(call);
+        const { observation } = run;
+        return observation.kind === 'evaluated' ? { ...run, observation: { ...observation, grants: observation.grants.filter((g) => g.policyClass !== 'trust') } } : run;
+      } };
+      const r = await classifyRequest({ ...input, evaluator: silent });
+      expect(r.ok && [r.value.engineStatus, r.value.reasons.map((x) => x.code)]).toEqual(['unknown', ['permission-in-one-policy']]);
     });
 
     it('does not take a grant of the trust policy alone from a claim', async () => {
