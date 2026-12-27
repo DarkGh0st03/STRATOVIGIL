@@ -1,8 +1,8 @@
 # Classification of a supplied history
 
 Contracts: `stratovigil.history-classification/v0.2` and
-`stratovigil.history-classification-verification/v0.1`. Classifier 0.13.0,
-verifier 0.13.0.
+`stratovigil.history-classification-verification/v0.1`. Classifier 0.14.0,
+verifier 0.14.0.
 
 ## What it answers
 
@@ -210,6 +210,12 @@ The step is allowed when all its positions are, and denied when one is.
   policy, because AWS says that the call fails when either is missing. When only
   one of them allows it the part is unknown (`permission-in-one-policy`), also
   where the rules for the action itself would take one as enough.
+- A permissions boundary of the caller has to allow it too. A trust policy that
+  names a role session or a user
+  [is not limited by an implicit deny](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
+  in the boundary, but AWS does not say so of the permission that the caller
+  needs on its own side. The part is then unknown for the same reason. Before
+  classifier 0.14.0 it was allowed.
 - AWS does not say whether tags that are only handed on need the permission
   again. An Allow settles both readings. Any other answer leaves the part
   unknown (`permission-not-documented`).
@@ -346,6 +352,9 @@ views and the content digest of the adapter.
   unknown.
 - Histories classified by a version before 0.7.0 with declared times are to be
   classified again: it did not ask how long the credentials last.
+- Histories classified as `VALIDATED` or `CONDITIONAL` before version 0.14.0
+  with a permission beside a role assumption, by a caller that has a boundary,
+  are to be classified again.
 - Histories classified as `VALIDATED` or `CONDITIONAL` by version 0.1.0 are to
   be classified again: that version did not ask for the permission beside the
   action.

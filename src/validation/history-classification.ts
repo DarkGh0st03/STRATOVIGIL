@@ -59,7 +59,7 @@ import { LIFE, originOf } from './request-values.js';
 import { digestOf } from './resolver.js';
 import { serviceTrustOpen } from './service-trust.js';
 
-export const HISTORY_CLASSIFIER_VERSION = '0.13.0';
+export const HISTORY_CLASSIFIER_VERSION = '0.14.0';
 
 export interface ClassifyHistoryInput {
   readonly history: TransitionHistory;
@@ -377,10 +377,15 @@ export function apartFrom(a: RequestSpec, da: PositionRequest['domains'], b: Req
   return apartTogether({ spec: a, domains: read(da) }, { spec: b, domains: read(db) }, (key) => !(byService && OF_THE_CONNECTION.test(key)));
 }
 
-/** Whether every Allow rests on a policy of the caller and on the trust policy: AWS asks for the permission in both. */
+/**
+ * Whether every Allow rests on a policy of the caller and on the trust policy: AWS asks for the permission in both.
+ * A trust policy that names the session, or the user, grants past a boundary that does not allow. AWS does not say
+ * that this holds for the permission of the caller too, so a boundary, when there is one, has to allow as well.
+ */
 export function inBoth(c: RequestClassification): boolean {
   const classes = (cell: RequestClassification['cells'][number]): (string | undefined)[] => cell.decisive.map((d) => c.policies[d.policy]?.policyClass);
-  return c.cells.filter((cell) => cell.decision === 'allow').every((cell) => classes(cell).includes('trust') && classes(cell).some((x) => x === 'identity' || x === 'identity-group'));
+  const bounded = c.policies.some((p) => p.policyClass === 'permissions-boundary');
+  return c.cells.filter((cell) => cell.decision === 'allow').every((cell) => classes(cell).includes('trust') && classes(cell).some((x) => x === 'identity' || x === 'identity-group') && (!bounded || classes(cell).includes('permissions-boundary')));
 }
 
 /** Every time that a request may have in these keys by what it declares, with the key that says it: those that are certain and those of a domain. `at` is null for a text that is not read as a time. */
@@ -564,7 +569,7 @@ export async function classifyHistory(input: ClassifyHistoryInput): Promise<Clas
           const c = await classifyRequest({ snapshot: state.snapshot, spec: spec.data, domains: request.domains, store: input.store, evaluator: input.evaluator, groups: input.groups, base: snapshotDigest.value, limits: { maxCells: left }, ...(p === null ? { apart: parts.map((x) => x.action) } : {}) });
           if (!c.ok) none(reason('request-not-classified', 'input', id, c.issues[0] ?? ''));
           else if (p?.certain === false && c.value.engineStatus !== 'allowed-in-every-region' && c.value.engineStatus !== 'unknown') none(reason('permission-not-documented', 'evaluation', id, `whether tags that are handed on need ${p.action} is not documented`));
-          else if (p !== null && step.kind === 'assume-role' && !inBoth(c.value)) none(reason('permission-in-one-policy', 'evaluation', id, `AWS asks for ${p.action} in a policy of the caller and in the trust policy`));
+          else if (p !== null && step.kind === 'assume-role' && !inBoth(c.value)) none(reason('permission-in-one-policy', 'evaluation', id, `AWS asks for ${p.action} in a policy of the caller, within its boundary, and in the trust policy`));
           else {
             // A role that the service cannot assume gives the instance no credentials. The denial of a permission does not need this.
             const open = p === null && step.kind === 'launch-instance' && c.value.engineStatus !== 'denied-in-every-region' ? await serviceTrustOpen({ snapshot: state.snapshot, passes: spec.data, store: input.store }) : null;

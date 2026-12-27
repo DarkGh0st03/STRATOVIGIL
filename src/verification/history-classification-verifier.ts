@@ -48,8 +48,8 @@ import { rebuildPosition, type RebuiltCaller } from './position-state.js';
 import { accountOf, serviceOpensSession } from './reconstruct.js';
 import { verifyRequestClassification, type RequestCheck } from './request-verifier.js';
 
-export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.13.0';
-const CLASSIFIERS: ReadonlySet<string> = new Set(['0.13.0']);
+export const HISTORY_CLASSIFICATION_VERIFIER_VERSION = '0.14.0';
+const CLASSIFIERS: ReadonlySet<string> = new Set(['0.14.0']);
 
 export interface HistoryClassificationVerificationInput {
   readonly classification: unknown;
@@ -334,11 +334,12 @@ function linkedKeysFit(requests: readonly { readonly context: RequestSpec['decla
   });
 }
 
-/** Whether each Allow of the claim names a statement of a policy of the caller and one of the trust policy. */
+/** Whether each Allow of the claim names a statement of a policy of the caller, one of the trust policy and, for a caller that has a boundary, one of it. */
 function namesBoth(c: NonNullable<HistoryClassification['positions'][number]['classification']>): boolean {
+  const limited = c.coverage.some((x) => x.policyClass === 'permissions-boundary' && x.applicability !== 'not-applicable');
   return c.cells.every((cell) => {
     const from = new Set(cell.decisive.map((d) => c.policies[d.policy]?.policyClass));
-    return cell.decision !== 'allow' || (from.has('trust') && (from.has('identity') || from.has('identity-group')));
+    return cell.decision !== 'allow' || (from.has('trust') && (from.has('identity') || from.has('identity-group')) && (!limited || from.has('permissions-boundary')));
   });
 }
 
@@ -596,7 +597,7 @@ export async function verifyHistoryClassification(input: HistoryClassificationVe
         continue;
       }
       if (trusted && c.engineStatus !== 'unknown' && !namesBoth(c)) {
-        at('FAILED', 'UNKNOWN', 'the permission is not in a policy of the caller and in the trust policy');
+        at('FAILED', 'UNKNOWN', 'the permission is not in a policy of the caller, within its boundary, and in the trust policy');
         continue;
       }
     }
