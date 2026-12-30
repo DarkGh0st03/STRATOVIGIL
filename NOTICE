@@ -22,7 +22,8 @@ them.
 Runtime dependencies:
 
 - @actsecurity/iam-simulate 0.1.214 (AGPL-3.0-or-later) and its dependencies
-  @actsecurity/iam-policy and @actsecurity/iam-utils (AGPL-3.0-or-later).
+  @actsecurity/iam-policy and @actsecurity/iam-utils (AGPL-3.0-or-later) and
+  @actsecurity/iam-data 0.22.202612021 (MIT).
   @actsecurity/iam-utils bundles a Unicode License V3 notice
   (UNICODE-LICENSE.txt) for embedded Unicode data; a distribution that
   includes it must preserve that notice.
