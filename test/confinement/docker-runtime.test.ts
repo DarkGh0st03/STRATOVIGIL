@@ -6,7 +6,7 @@ import process from 'node:process';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DockerRuntime } from '../../src/adapters/docker-runtime.js';
 import { runConfined } from '../../src/application/confinement/command.js';
-import { baseImage } from '../../tools/confined/build-image.mjs';
+import { baseImage, makeImage } from '../../tools/confined/build-image.mjs';
 import { ROOT } from '../application/m3-world.js';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'stratovigil-docker-test-'));
@@ -91,6 +91,55 @@ describe('the image definition', () => {
     expect(baseImage(dockerfile)).toMatch(new RegExp(`^node:${readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim().replaceAll('.', '\\.')}-[a-z-]+@sha256:[0-9a-f]{64}$`));
     expect(() => baseImage('FROM node:26\n')).toThrow('pinned');
     expect(() => baseImage(`${dockerfile}FROM scratch\n`)).toThrow('one base image');
+  });
+
+  const [MANIFEST, CONFIGURATION, OTHER] = ['b', 'c', 'd'].map((digit) => `sha256:${digit.repeat(64)}`) as [string, string, string];
+  /** An engine that writes `metadata` in a build and has the images `known`, each with the id it answers with. */
+  function engine(metadata: Record<string, unknown>, known: Record<string, string>) {
+    const calls: string[][] = [];
+    const file = path.join(directory, `metadata-${String(count += 1)}.json`);
+    const answer = (args: string[]): string => {
+      calls.push(args);
+      if (args[0] === 'build') {
+        for (const name of ['--metadata-file', '--iidfile']) if (args.includes(name)) writeFileSync(args[args.indexOf(name) + 1] ?? '', name === '--iidfile' ? CONFIGURATION : JSON.stringify(metadata));
+        return '';
+      }
+      const id = known[args.at(-1) ?? ''];
+      if (id === undefined) throw new Error('No such image');
+      return JSON.stringify([{ Id: id, Size: 5 }]);
+    };
+    /** What comes back, or why nothing does. */
+    const make = () => {
+      try { return makeImage(answer, '/context', file, 'a=b'); } catch (error) { return String(error); }
+    };
+    return { make, calls, removed: () => calls.filter((c) => c[1] === 'rm').map((c) => c[2]) };
+  }
+
+  // What versions 28 and 29 of the engine write and answer, for each of the two image stores.
+  it.each([
+    ['the containerd image store', { 'containerimage.config.digest': CONFIGURATION, 'containerimage.digest': MANIFEST }, MANIFEST],
+    ['the containerd image store, by a later version', { 'containerimage.digest': MANIFEST }, MANIFEST],
+    ['the older image store', { 'containerimage.config.digest': CONFIGURATION, 'containerimage.digest': CONFIGURATION }, CONFIGURATION],
+  ])('names a built image as the engine does with %s', (_store, metadata, id) => {
+    const { make, calls, removed } = engine(metadata, { [id]: id });
+    expect(make()).toEqual({ image: id, bytes: 5 });
+    expect(calls[0]).toEqual(expect.arrayContaining(['--network', 'none', '--pull=false', '--label', 'a=b']));
+    expect(removed()).toEqual([]);
+  });
+
+  it('takes no image that the build did not name or that the engine knows by another id, and leaves none', () => {
+    const both = { 'containerimage.config.digest': CONFIGURATION, 'containerimage.digest': MANIFEST };
+    const answered = engine(both, { [MANIFEST]: OTHER });
+    expect(answered.make()).toContain('another id');
+    expect(answered.removed()).toEqual([MANIFEST, CONFIGURATION]);
+    const unknown = engine(both, { [CONFIGURATION]: CONFIGURATION });
+    expect(unknown.make()).toContain('No such image');
+    expect(unknown.removed()).toEqual([MANIFEST, CONFIGURATION]);
+    for (const digest of [undefined, 7, '', 'latest', MANIFEST.slice(7), `${MANIFEST}0`, `x${MANIFEST}`]) {
+      const unnamed = engine({ ...both, 'containerimage.digest': digest }, {});
+      expect(unnamed.make()).toContain('did not say');
+      expect(unnamed.removed()).toEqual([CONFIGURATION]);
+    }
   });
 
   it('runs nothing during the build and does not end as root', () => {

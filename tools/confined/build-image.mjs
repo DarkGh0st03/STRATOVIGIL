@@ -46,12 +46,41 @@ function npm(args, cwd) {
   return run(process.execPath, [cli, ...args], cwd);
 }
 
+/** @param {unknown} value @returns {value is string} */
+const isId = (value) => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value);
+
 /** The base image, as the Dockerfile pins it. @param {string} text */
 export function baseImage(text) {
   const names = [...text.matchAll(/^FROM (\S+)/gm)].map((m) => m[1] ?? '');
   const [name] = names;
   if (names.length !== 1 || name === undefined || !/@sha256:[0-9a-f]{64}$/.test(name)) throw new Error('the Dockerfile must have one base image, pinned by digest');
   return name;
+}
+
+/**
+ * Builds the image of a context. It is named by the id that the engine uses: an
+ * engine with the containerd image store names an image by the digest of its
+ * manifest, one with the older store by that of its configuration. The metadata
+ * of the build have this id as `containerimage.digest`, while the file of
+ * `--iidfile` can have the other digest. When the engine does not answer with
+ * exactly this image, the image is removed and nothing is returned.
+ * @param {(args: string[]) => string} docker @param {string} context @param {string} metadata a new file @param {string} label
+ */
+export function makeImage(docker, context, metadata, label) {
+  docker(['build', '--quiet', '--network', 'none', '--pull=false', '--provenance=false', '--metadata-file', metadata, '--label', label, '--file', dockerfile, context]);
+  const { 'containerimage.digest': image, 'containerimage.config.digest': configuration } = /** @type {Record<string, unknown>} */ (parseJson(readFileSync(metadata, 'utf8')));
+  try {
+    if (!isId(image)) throw new Error('the build did not say which image it made');
+    const [seen] = /** @type {{ Id: string, Size: number }[]} */ (parseJson(docker(['image', 'inspect', image])));
+    if (seen?.Id !== image) throw new Error('the engine knows the image by another id');
+    return { image, bytes: seen.Size };
+  } catch (error) {
+    // Either digest is of this build and of no other image.
+    for (const id of [image, configuration].filter(isId)) {
+      try { docker(['image', 'rm', id]); } catch { /* the engine does not know it by this one */ }
+    }
+    throw error;
+  }
 }
 
 /** Path and digest of every file below a directory. @param {string} directory @returns {Record<string, string>} */
@@ -98,9 +127,8 @@ async function build(out) {
   try {
     const context = path.join(scratch, 'context');
     const sbom = fill(context);
-    const idFile = path.join(scratch, 'id');
-    run('docker', ['build', '--quiet', '--network', 'none', '--pull=false', '--provenance=false', '--iidfile', idFile, '--label', `${profile.DISTRIBUTION_LABEL}=${distribution}`, '--file', dockerfile, context]);
-    image = readFileSync(idFile, 'utf8').trim();
+    const made = makeImage((args) => run('docker', args), context, path.join(scratch, 'metadata.json'), `${profile.DISTRIBUTION_LABEL}=${distribution}`);
+    image = made.image;
 
     // What the image really holds, not what was sent to the build.
     const container = run('docker', ['create', '--pull', 'never', '--network', 'none', image]).trim();
@@ -123,7 +151,7 @@ async function build(out) {
       contentSha256: createHash('sha256').update(contentText).digest('hex'),
       files: Object.keys(content).length,
       node: run('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', image, '--version']).trim(),
-      bytes: /** @type {{ Size: number }[]} */ (parseJson(run('docker', ['image', 'inspect', image])))[0]?.Size,
+      bytes: made.bytes,
     };
     writeFileSync(path.join(out, 'image.json'), `${JSON.stringify(description, null, 2)}\n`);
     return description;

@@ -6,7 +6,8 @@ Status: for every command of the product: `ingest`, `validate`, `verify`,
 `import-exposure`. It is a separate entry point,
 `node dist/application/confinement/main.js`; the native commands are unchanged
 and stay limited to controlled synthetic input. Verified on Linux with Docker
-Engine 29. **Docker Desktop has not been tried.**
+Engine 28 and 29, each with the containerd image store and with the older one.
+**A whole run on Docker Desktop has not been recorded.**
 
 ## What runs
 
@@ -116,6 +117,9 @@ filled by a script with the compiled product, the production packages that the
 lockfile names, and the licence files. No test, fixture, history or development
 package is in it. The build itself runs no command and has no network.
 Afterwards the files are read back from the image and compared with the context.
+The image is named by the id that the engine uses: with the containerd image
+store it is the digest of the manifest, with the older store that of the
+configuration. The build stops when the engine knows the image by another id.
 
 The script compiles the product again in the checkout it is started in: it deletes
 `dist` and makes it anew. No test may run in the same checkout meanwhile.
