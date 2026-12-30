@@ -96,7 +96,7 @@ const OTHER_SETTINGS = /** @type {const} */ ([
   ['--ipc', 'host'], ['--pid', 'host'], ['--cgroupns', 'host'], ['--memory-swap', '-1'], ['--memory', '2g', '--memory-swap', '2g'], ['--pids-limit', '-1'],
   ['--cpus', '3'], ['--tmpfs', '/run'], ['--volume', '/tmp:/host'], ['--volume', '/var/run/docker.sock:/var/run/docker.sock'], ['--env', 'AWS_PROFILE=x'],
   ['--add-host', 'x:127.0.0.1'], ['--dns', '127.0.0.1'], ['--group-add', '0'], ['--restart', 'always'], ['--log-driver', 'json-file'], ['--ulimit', 'nofile=5'],
-  ['--publish', '127.0.0.1::80'], ['--init'], ['--interactive'], ['--workdir', '/'], ['--entrypoint', 'sh'], ['--oom-score-adj', '-1'], ['--sysctl', 'net.ipv4.ip_unprivileged_port_start=0'],
+  ['--publish', '127.0.0.1::80'], ['--init'], ['--interactive'], ['--workdir', '/'], ['--entrypoint', 'sh'], ['--stop-timeout', '10'], ['--oom-score-adj', '-1'], ['--sysctl', 'net.ipv4.ip_unprivileged_port_start=0'],
 ]);
 
 /** @param {string} imageFile @param {string} reportFile */
@@ -230,7 +230,7 @@ async function prove(imageFile, reportFile) {
     ];
     for (const [check, mode, limits, expected] of bounded) {
       const result = await probe(product, mode, { limits });
-      note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs });
+      note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs, ...(result.ending === expected ? {} : { output: (result.stdout + result.stderr).slice(0, 500) }) });
     }
     // More than the bound and its margin in all, but never at one time.
     const other = path.join(tmpdir(), `stratovigil-other-${String(process.pid)}`);
@@ -251,12 +251,15 @@ async function prove(imageFile, reportFile) {
     const single = await probe(product, 'large-file', { limits: { outputBytes: 64 * MiB } });
     note('a single file is refused at the bound', single.ending === 'exited' && single.exitCode === 0 && single.stdout.includes('"EFBIG"') && Number(parse(single.stdout)['written']) <= 64, { ending: single.ending, output: single.stdout.trim() });
     const interrupting = new globalThis.AbortController();
-    void sleep(1500).then(() => { interrupting.abort(); });
-    const stopped = await probe(product, 'idle', { signal: interrupting.signal });
+    const started = new product.DockerRuntime();
+    const start = started.start.bind(started);
+    // Counted from the start: what comes before it can take longer than this on some computers.
+    started.start = (id, options) => { void sleep(1500).then(() => { interrupting.abort(); }); return start(id, options); };
+    const stopped = await probe(product, 'idle', { runtime: started, signal: interrupting.signal });
     note('an interrupted wrapper ends the container', stopped.ending === 'interrupted' && stopped.removed, { ending: stopped.ending, wallMs: stopped.wallMs });
     const storm = await probe(product, 'processes');
-    const { started, refused: why } = /** @type {{ started: number, refused: string }} */ (/** @type {unknown} */ (parse(storm.stdout)));
-    note('processes are refused at the bound', storm.ending === 'exited' && why === 'EAGAIN' && started < DEFAULT_LIMITS.processes, { started, refused: why });
+    const { started: children, refused: why } = /** @type {{ started: number, refused: string }} */ (/** @type {unknown} */ (parse(storm.stdout)));
+    note('processes are refused at the bound', storm.ending === 'exited' && why === 'EAGAIN' && children < DEFAULT_LIMITS.processes, { started: children, refused: why });
     const temporary = parse((await probe(product, 'temporary')).stdout);
     note('the temporary directory is bounded', temporary['end'] === 'ENOSPC' && Number(temporary['written']) <= DEFAULT_LIMITS.temporaryBytes / MiB, temporary);
     const heap = await probe(product, 'worker-heap');

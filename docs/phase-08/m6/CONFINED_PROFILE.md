@@ -64,6 +64,7 @@ its place.
 | memory, swap | 1 GB, none |
 | CPUs, processes | 2, 128 |
 | time | 300 s, by the wrapper; 600 s of CPU time for each process, by the kernel |
+| stop timeout | 1 s; written out because Docker Desktop reports this value when none is asked for and other engines report nothing. No run is ended this way: the wrapper kills |
 | standard output and error | 16 MB each |
 | written by the command | 512 MB and 50 000 files, by the wrapper; 512 MB for each single file, by the kernel |
 | environment | `PATH` and `NODE_VERSION` of the image, `HOME=/tmp`, `STRATOVIGIL_PROFILE` and `STRATOVIGIL_IMAGE` with the names of the profile and the image; what a process says from them is a statement, not evidence |
@@ -98,7 +99,8 @@ digest, the image with the digest of its files as the image build read them,
 the settings the engine reported and their digest, the
 engine, the digests of the inputs, the published run, the ending and the time. A
 refusal has a schema of its own and lists the differences. The file name is the
-digest of its content.
+digest of its content, which has a random `recordId`, so that two runs that end
+alike at the same time have a record each.
 
 It also names the computer and, as `resources`, the processor time and the
 largest resident set that the process counted for itself, with its threads and
@@ -137,7 +139,7 @@ engine that starts nothing.
 
 | Part | What is shown |
 | --- | --- |
-| refusals | 34 changed settings, one at a time, a missing image, an image of another build and an image made from ours: nothing starts |
+| refusals | 35 changed settings, one at a time, a missing image, an image of another build and an image made from ours: nothing starts |
 | isolation | no name, no outside address, no metadata service and no listener on the host is reached, while the host reaches that listener; inputs, root and application cannot be written; a label file next to the mounted directories is not found; no variable of the caller arrives |
 | bounds | memory, time, CPU time, processes, workspace size also through deleted files, number of files, output, `/tmp`, interruption |
 | failure of the wrapper | the container of a killed wrapper is named by the next run and not used |

@@ -30,7 +30,7 @@ const DIST = path.join(root, 'dist', 'application');
 /** @typedef {Record<string, unknown>} Json */
 /** @typedef {{ code: number, text: string, printed: Json[], ms: number }} Ran */
 /** @typedef {(args: readonly string[], target?: string) => Promise<Ran>} Execute what a command publishes goes to `target` */
-/** @typedef {{ at: string, exit: number, stage: string | null, label: string | null, status: string | null, digests: string[], text: string, workspace: string, runs: Json, samples: { command: string, ms: number, peakRssBytes: number | null, cpuMs: number | null }[] }} Chain */
+/** @typedef {{ at: string, exit: number, stage: string | null, label: string | null, status: string | null, digests: string[], text: string, workspace: string, runs: Json, said: string | null, samples: { command: string, ms: number, peakRssBytes: number | null, cpuMs: number | null }[] }} Chain */
 
 // --- Rules ---------------------------------------------------------------------------------------------------------
 
@@ -111,6 +111,19 @@ export function documents(text) {
   });
 }
 
+/**
+ * What a command said about an end that was not expected: the message or the
+ * reasons of its last document, or else the end of what it printed.
+ * @param {Pick<Ran, 'text' | 'printed'>} ran
+ */
+export function said({ text, printed }) {
+  const last = printed.findLast((p) => typeof p['message'] === 'string' || Array.isArray(p['reasons']));
+  if (last === undefined) return text.trim().slice(-1000);
+  /** @type {unknown[]} */
+  const parts = [last['message'], last['reasons']].flat();
+  return parts.filter((s) => typeof s === 'string').join('; ').slice(0, 1000);
+}
+
 /** @param {string} text @returns {unknown} */
 const parse = (text) => JSON.parse(text);
 
@@ -164,7 +177,7 @@ function forms(image, directory) {
  */
 async function chain({ native, confined, timed }, form, input, base, { alter, last } = {}) {
   /** @type {Chain} */
-  const seen = { at: 'end', exit: 0, stage: null, label: null, status: null, digests: [], text: '', workspace: `${base}-0`, runs: {}, samples: [] };
+  const seen = { at: 'end', exit: 0, stage: null, label: null, status: null, digests: [], text: '', workspace: `${base}-0`, runs: {}, said: null, samples: [] };
   let run = '';
   for (const command of ['ingest', 'validate', 'verify']) {
     /** @type {Record<string, string[]>} */
@@ -178,7 +191,7 @@ async function chain({ native, confined, timed }, form, input, base, { alter, la
     const full = [command, ...place, ...(args[command] ?? [])];
     const { ran, cpuMs } = form === 'confined' ? { ran: await confined(full, target), cpuMs: null } : last === undefined ? { ran: await native(full), cpuMs: null } : await timed(full);
     seen.text += ran.text;
-    if (ran.code !== 0 && !failedVerification(command, ran.code, first(ran.printed, 'verificationStatus'))) return { ...seen, at: command, exit: ran.code, stage: first(ran.printed, 'stage') };
+    if (ran.code !== 0 && !failedVerification(command, ran.code, first(ran.printed, 'verificationStatus'))) return { ...seen, at: command, exit: ran.code, stage: first(ran.printed, 'stage'), said: said(ran) };
     run = first(ran.printed, 'runId') ?? '';
     seen.runs[command] = run;
     seen.workspace = target;
@@ -220,9 +233,10 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
   const checks = [];
   /** @type {{ case: string, form: string, reason: string }[]} */
   const notRun = [];
-  /** @param {string} check @param {readonly string[]} found @param {unknown} observed */
-  const note = (check, found, observed) => {
-    checks.push({ check, passed: found.length === 0, observed: found.length === 0 ? observed : { problems: found, observed } });
+  /** @param {string} check @param {readonly string[]} found @param {unknown} observed @param {readonly (string | null)[]} [words] what the runs said, kept when something was found */
+  const note = (check, found, observed, words = []) => {
+    const kept = words.filter((w) => w !== null);
+    checks.push({ check, passed: found.length === 0, observed: found.length === 0 ? observed : { problems: found, observed, ...(kept.length === 0 ? {} : { said: kept }) } });
     process.stderr.write(`${found.length === 0 ? 'pass' : 'FAIL'}  ${check}${found.length === 0 ? '' : `: ${found.join('; ')}`}\n`);
   };
   /** @param {string} name @param {() => Promise<void>} run */
@@ -247,7 +261,7 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
       for (const kind of kinds) seen.push(await chain(all, kind, input, `${input}-${kind}`));
       const found = seen.flatMap((c, k) => problems(item, c, kinds[k] === 'confined').map((p) => `${kinds[k] ?? ''}: ${p}`));
       if (new Set(seen.map(outcome)).size !== 1) found.push('native and confined differ');
-      note(item.name, found, brief(/** @type {Chain} */ (seen[seen.length - 1])));
+      note(item.name, found, brief(/** @type {Chain} */ (seen[seen.length - 1])), seen.map((c) => c.said));
     }));
 
     await part('forged results', () => several(FORGED, async (item, i) => {
@@ -256,7 +270,7 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
       const input = saved(`forged-${String(i)}`, files);
       const seen = [];
       for (const kind of kinds) seen.push(await chain(all, kind, input, `${input}-${kind}`, { alter: (workspace, run) => forge(workspace, run, item.role, item.edit) }));
-      note(item.name, seen.flatMap((c, k) => (c.at === 'end' && c.status === item.status ? [] : [`${kinds[k] ?? ''}: ended with ${JSON.stringify(brief(c))}`])), { status: item.status });
+      note(item.name, seen.flatMap((c, k) => (c.at === 'end' && c.status === item.status ? [] : [`${kinds[k] ?? ''}: ended with ${JSON.stringify(brief(c))}`])), { status: item.status }, seen.map((c) => c.said));
     }));
 
     await part('commands of later builds', async () => {
@@ -285,7 +299,7 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
             ...(item.forbidden?.test(text) === true ? ['markup that is not text'] : []),
             ...((item.exit !== 0 || item.needs === '--base' || kind === 'confined') && readdirSync(path.join(before.workspace, 'runs')).length !== kept ? ['the given workspace changed'] : []),
             ...(kind === 'confined' && item.exit !== 0 && existsSync(fresh) ? ['a command that failed left a result'] : []),
-          ], { exit: ran.code });
+          ], { exit: ran.code }, [before.said, ran.code === 0 ? null : said(ran)]);
         }
       }
     });
@@ -309,7 +323,7 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
             const base = `${input}-${kind}-${String(i)}`;
             const seen = await chain(all, kind, input, base, { last });
             outcomes.add(outcome(seen));
-            if (seen.exit !== 0) throw new Error(`${name}, ${kind}: ${JSON.stringify(brief(seen))}`);
+            if (seen.exit !== 0) throw new Error(`${name}, ${kind}: ${JSON.stringify(brief(seen))}: ${seen.said ?? ''}`);
             for (const s of seen.samples) {
               const row = (samples[`${s.command} ${kind}`] ??= { ms: [], peakRssBytes: [], cpuMs: [] });
               row['ms']?.push(s.ms);
@@ -334,7 +348,7 @@ export async function campaign(image, reportFile, { quick = false, sizes: measur
       await several([850, 5000], async (roles) => {
         const input = saved(`over-${String(roles)}`, enlarge(roles, { documents: Math.min(roles, 1000) }));
         const seen = await chain(all, image === null ? 'native' : 'confined', input, `${input}-run`);
-        note(`large inputs: ${String(roles)} more roles`, seen.exit === 74 || (seen.label === 'VALIDATED' && seen.status === 'VERIFIED') ? [] : ['neither the answer nor an error of the command'], brief(seen));
+        note(`large inputs: ${String(roles)} more roles`, seen.exit === 74 || (seen.label === 'VALIDATED' && seen.status === 'VERIFIED') ? [] : ['neither the answer nor an error of the command'], brief(seen), [seen.said]);
       });
     });
 
@@ -429,7 +443,7 @@ async function stopped(image, scratch, all, note, saved) {
     const code = await runConfined(['--image', image, '--records', path.join(scratch, 'records'), '--new-workspace', target, command, '--workspace', before[command].workspace, ...args],
       { runtime, limits: { ...limits, ...limit }, io: { out: (t) => { printed += t; }, error: (t) => { printed += t; } } });
     const json = documents(printed);
-    endings[command]?.push(`${name}: ${code === 0 ? 'whole result' : (first(json, 'ending') ?? `exit ${String(code)}`)}`);
+    endings[command]?.push(`${name}: ${code === 0 ? 'whole result' : (first(json, 'ending') ?? `exit ${String(code)}, ${said({ text: printed, printed: json })}`)}`);
     if (!whole({ code, published: existsSync(target), label: first(json, 'engineLabel'), printed }, 'VALIDATED')) wrong[command]?.push(`${name}: exit ${String(code)} with ${existsSync(target) ? 'a workspace' : 'no workspace'}`);
   });
   for (const command of ['validate', 'verify']) {

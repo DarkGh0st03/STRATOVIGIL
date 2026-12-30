@@ -11,8 +11,8 @@
  *   image.json     id of the image, digests, versions
  *   content.json   path and digest of every file below /app, read back from the image
  *   sbom.cdx.json  the packages of the image; the base image is named by digest only
- * Only the content is compared: two builds of the same commit give images with
- * different ids.
+ * Only the content is compared: two builds of the same commit can give images
+ * with different ids.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -75,7 +75,7 @@ export function makeImage(docker, context, metadata, label) {
     if (seen?.Id !== image) throw new Error('the engine knows the image by another id');
     return { image, bytes: seen.Size };
   } catch (error) {
-    // Either digest is of this build and of no other image.
+    // Either digest is of this build. An earlier build of the same content may have it too, and is then made again.
     for (const id of [image, configuration].filter(isId)) {
       try { docker(['image', 'rm', id]); } catch { /* the engine does not know it by this one */ }
     }

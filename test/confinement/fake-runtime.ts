@@ -89,6 +89,7 @@ export function describeContainer(args: readonly string[]): Json {
       Volumes: null,
       WorkingDir: one('--workdir'),
       Entrypoint: [one('--entrypoint')],
+      ...(values.has('--stop-timeout') ? { StopTimeout: Number(one('--stop-timeout')) } : {}),
       Labels: Object.fromEntries((values.get('--label') ?? []).map((text) => text.split('=') as [string, string])),
     },
     NetworkSettings: { Ports: {}, Networks: { [one('--network')]: {} } },

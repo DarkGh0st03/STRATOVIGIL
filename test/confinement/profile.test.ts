@@ -27,7 +27,7 @@ describe('settings asked from the engine', () => {
 
   it.each([
     '--pull never', '--network none', '--read-only', '--user 10001:10001', '--cap-drop ALL', '--security-opt no-new-privileges', '--security-opt seccomp=builtin',
-    '--ipc none', '--memory 1073741824 --memory-swap 1073741824', '--cpus 2', '--pids-limit 128', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777', '--ulimit cpu=600', '--ulimit fsize=536870912', '--restart no', '--log-driver none',
+    '--ipc none', '--memory 1073741824 --memory-swap 1073741824', '--cpus 2', '--pids-limit 128', '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777', '--ulimit cpu=600', '--ulimit fsize=536870912', '--restart no', '--log-driver none', '--stop-timeout 1',
   ])('has %s', (setting) => {
     expect(text).toContain(setting);
   });
@@ -40,7 +40,7 @@ describe('settings asked from the engine', () => {
 
   it('passes no variable but the home directory and the names of profile and image', () => {
     const args = createArguments(spec);
-    expect(args.filter((_, i) => args[i - 1] === '--env')).toEqual(['HOME=/tmp', 'STRATOVIGIL_PROFILE=stratovigil.confinement-profile/v0.1', `STRATOVIGIL_IMAGE=${IMAGE}`]);
+    expect(args.filter((_, i) => args[i - 1] === '--env')).toEqual(['HOME=/tmp', 'STRATOVIGIL_PROFILE=stratovigil.confinement-profile/v0.2', `STRATOVIGIL_IMAGE=${IMAGE}`]);
   });
 
   it('never runs as root', () => {
@@ -87,6 +87,10 @@ describe('comparison with what the engine reports', () => {
     ['AppArmor off', (c) => { c['AppArmorProfile'] = 'unconfined'; }],
     ['kernel paths visible', (c) => { part(c, 'HostConfig')['MaskedPaths'] = ['/proc/kcore']; }],
     ['kernel paths writable', (c) => { part(c, 'HostConfig')['ReadonlyPaths'] = []; }],
+    ['no stop timeout', (c) => { delete part(c, 'Config')['StopTimeout']; }],
+    ['another stop timeout', (c) => { part(c, 'Config')['StopTimeout'] = 10; }],
+    ['a stop timeout of none', (c) => { part(c, 'Config')['StopTimeout'] = 0; }],
+    ['a stop timeout that is text', (c) => { part(c, 'Config')['StopTimeout'] = '1'; }],
     ['swap', (c) => { part(c, 'HostConfig')['MemorySwap'] = -1; }],
     ['one more variable', (c) => { (part(c, 'Config')['Env'] as string[]).push('AWS_PROFILE=x'); }],
     ['the label of another run', (c) => { part(c, 'Config')['Labels'] = {}; }],

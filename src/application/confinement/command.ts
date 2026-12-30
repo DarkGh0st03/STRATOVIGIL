@@ -10,9 +10,11 @@
  * confined process says about itself. It is not signed: whoever can write to
  * the host can forge it.
  */
+import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { withRetry } from '../../adapters/fs-common.js';
 import { FsArtifactStore, writeNewFile } from '../../adapters/index.js';
 import { canonicalBytes, isSha256Hex, sha256Hex } from '../../foundation/index.js';
 import type { ContainerRuntime } from '../../ports/container-runtime.js';
@@ -234,8 +236,9 @@ async function checkPlaces(request: Request): Promise<void> {
   if (request.newWorkspace !== null && (await liesIn(request.newWorkspace, request.records))) throw new StagingError('the records are inside the new workspace');
 }
 
-async function writeRecord(directory: string, value: unknown): Promise<string> {
-  const bytes = canonicalBytes(value);
+/** Its name is the digest of its content, so each has a random member: two runs may end alike in the same millisecond. */
+async function writeRecord(directory: string, value: Readonly<Record<string, unknown>>): Promise<string> {
+  const bytes = canonicalBytes({ ...value, recordId: randomBytes(16).toString('hex') });
   if (!bytes.ok) throw new Error(`the record cannot be written: ${bytes.error}`);
   const file = path.join(directory, `${sha256Hex(bytes.value)}.json`);
   await writeNew(file, bytes.value);
@@ -398,7 +401,9 @@ export async function runConfined(args: readonly string[], dependencies: Confine
         pending = await writing(mkdtemp(`${path.resolve(newWorkspace)}.incomplete-`));
         const collected = await collectWorkspace(workspace, staged.base, bounds, pending);
         const published = await publishedRun(command, pending, collected.runs);
-        await writing(rename(pending, newWorkspace));
+        const [made, wanted] = [pending, newWorkspace];
+        // On Windows another program may hold a file that was just written.
+        await writing(withRetry(() => rename(made, wanted)));
         [pending, placed] = [null, newWorkspace];
         outputs = { run: published, files: collected.added.length, bytes: collected.addedBytes, sha256: collected.sha256 };
       } else if (run.ending === 'exited' && run.exitCode === 0 && newFile !== null) {
@@ -448,6 +453,6 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     return isInput ? EXIT_DATAERR : EXIT_IOERR;
   } finally {
     for (const left of [pending, placed]) if (left !== null) await rm(left, { recursive: true, force: true });
-    await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }

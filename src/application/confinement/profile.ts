@@ -13,7 +13,7 @@
 import process from 'node:process';
 import { canonicalBytes, sha256Hex } from '../../foundation/index.js';
 
-export const PROFILE_VERSION = 'stratovigil.confinement-profile/v0.1';
+export const PROFILE_VERSION = 'stratovigil.confinement-profile/v0.2';
 export const CONFINED_LABEL = 'stratovigil.confined';
 /** Label of the image with the digest of the compiled product and its lockfile. */
 export const DISTRIBUTION_LABEL = 'stratovigil.distribution';
@@ -88,6 +88,8 @@ const temporaryOptions = (limits: ConfinementLimits): string => `rw,noexec,nosui
 /** What the process is told about its own confinement. A product command may repeat it as a statement; it proves nothing. */
 const declared = (spec: ContainerSpec): string[] => ['HOME=/tmp', `STRATOVIGIL_PROFILE=${PROFILE_VERSION}`, `STRATOVIGIL_IMAGE=${spec.image}`];
 const SHARED_MEMORY_BYTES = 64 * MiB; // No effect without /dev/shm (`--ipc none`); set so that no value is left to the engine.
+/** No run is ended with `docker stop`. Docker Desktop reports 1 where none is asked for, other engines nothing. */
+const STOP_TIMEOUT_SECONDS = 1;
 
 /** The user of the process: the caller where the host has one that is not root, otherwise a fixed one. */
 export function confinedUser(uid = process.getuid?.(), gid = process.getgid?.()): string {
@@ -119,6 +121,7 @@ export function createArguments(spec: ContainerSpec): string[] {
     '--ulimit', `fsize=${String(limits.outputBytes)}`,
     '--log-driver', 'none',
     '--restart', 'no',
+    '--stop-timeout', String(STOP_TIMEOUT_SECONDS),
     '--hostname', 'confined',
     '--workdir', APPLICATION_DIRECTORY,
     ...declared(spec).flatMap((variable) => ['--env', variable]),
@@ -221,6 +224,7 @@ function configChecks(spec: ContainerSpec): Record<string, Check> {
     Cmd: is(spec.argv),
     Env: isSet([...declared(spec), ...spec.imageEnvironment]),
     Image: is(spec.image),
+    StopTimeout: is(STOP_TIMEOUT_SECONDS),
     Labels: (value) => record(value)[CONFINED_LABEL] === spec.run,
     AttachStdout: anything,
     AttachStderr: anything,

@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { campaign, confinedForm, documents, failedVerification, leftBehind, outcome, problems, summary, unreached, whole } from '../../tools/confined/campaign.mjs';
+import { campaign, confinedForm, documents, failedVerification, leftBehind, outcome, problems, said, summary, unreached, whole } from '../../tools/confined/campaign.mjs';
 import { CANARY, FORGED, HOSTILE, LATER, baseline, enlarge } from '../../tools/confined/inputs.mjs';
 import { Scratch, requireBuild } from '../application/m3-world.js';
 
@@ -140,9 +140,17 @@ describe('the rules', () => {
   });
 
   it('compare what may not depend on confinement', () => {
-    const chain = { at: 'end', exit: 0, stage: null, label: 'VALIDATED', status: 'VERIFIED', digests: ['a'], text: '', workspace: 'x', runs: {}, samples: [] };
+    const chain = { at: 'end', exit: 0, stage: null, label: 'VALIDATED', status: 'VERIFIED', digests: ['a'], text: '', workspace: 'x', runs: {}, said: null, samples: [] };
     expect(outcome({ ...chain, workspace: 'y', text: 'z' })).toBe(outcome(chain));
     for (const change of [{ digests: ['b'] }, { label: 'UNKNOWN' }, { status: 'FAILED' }, { exit: 1 }, { at: 'verify' }]) expect(outcome({ ...chain, ...change })).not.toBe(outcome(chain));
+  });
+
+  it('keep what a command said about an end that was not expected', () => {
+    const ran = (text: string): Parameters<typeof said>[0] => ({ text, printed: documents(text) });
+    expect(said(ran('{\n  "warning": "w",\n  "message": "first"\n}\n{\n  "result": "not-confined",\n  "reasons": [\n    "a is 1",\n    "b is 2"\n  ]\n}\n'))).toBe('a is 1; b is 2');
+    expect(said(ran('{\n  "result": "store-error",\n  "message": "EEXIST: file already exists"\n}\n'))).toBe('EEXIST: file already exists');
+    expect(said(ran('an error that is not JSON\n'))).toBe('an error that is not JSON');
+    expect(said(ran(`${'x'.repeat(5000)}the end`))).toMatch(/^x{993}the end$/);
   });
 
   it('read the documents a command printed and summarise times', () => {

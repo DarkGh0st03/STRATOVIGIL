@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { runCli as RunCli } from '../../src/application/cli.js';
 import { runConfined } from '../../src/application/confinement/command.js';
 import { DEFAULT_LIMITS, type ConfinementLimits } from '../../src/application/confinement/profile.js';
@@ -442,6 +442,27 @@ describe('a run that gives no result', () => {
     expect(outcome.records).toEqual([expect.objectContaining({ schema: 'stratovigil.confinement-refusal/v0.1', reasons: ['HostConfig.NetworkMode is "bridge"'] })]);
     expect(runtime.steps).not.toContain('start');
     nothing(outcome);
+  });
+
+  it('has a record of its own when two runs are refused, or lost, in the same millisecond', async () => {
+    const [refused, lost] = [scratch.fresh('records'), scratch.fresh('records')];
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T00:00:00Z') });
+    try {
+      const altered = (): FakeRuntime => Object.assign(new FakeRuntime(), { alter: (c: Json) => { (c['HostConfig'] as Json)['NetworkMode'] = 'bridge'; } });
+      const outcomes = await Promise.all([1, 2].map(() => confined(INGEST, { runtime: altered(), records: refused })));
+      expect(outcomes.map((o) => o.code)).toEqual([69, 69]);
+      expect(new Set(outcomes.map((o) => o.report['record'])).size).toBe(2);
+      const broken = (): FakeRuntime => Object.assign(new FakeRuntime(), { start: () => Promise.reject(new Error('connection lost')) });
+      expect((await Promise.all([1, 2].map(() => confined(INGEST, { runtime: broken(), records: lost })))).map((o) => o.code)).toEqual([75, 75]);
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const directory of [refused, lost]) {
+      const records = readdirSync(directory).map((n) => parse(readFileSync(path.join(directory, n), 'utf8')));
+      expect(records).toHaveLength(2);
+      expect(new Set(records.map((r) => (r['startedAt'] ?? r['at']) as string)).size).toBe(1);
+      expect(records.every((r) => /^[0-9a-f]{32}$/.test(String(r['recordId'])))).toBe(true);
+    }
   });
 
   it.each<[string, Partial<ConfinementLimits>, FakeRuntime['behaviour']]>([
