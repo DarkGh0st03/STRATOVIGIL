@@ -424,6 +424,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
       comparison: 'conforms',
       effective: run.effective,
       effectiveSha256: digestOf(run.effective),
+      changedSettings: run.changed,
       engine: run.engine,
       host: { platform: os.platform(), cpu: os.cpus()[0]?.model ?? '', cpus: os.cpus().length, memoryBytes: os.totalmem() },
       build: await buildIdentity(),
@@ -440,7 +441,7 @@ export async function runConfined(args: readonly string[], dependencies: Confine
     placed = null;
     if (!run.removed || run.leftovers.length > 0) say({ warning: 'containers left behind', thisRun: !run.removed, earlier: run.leftovers });
     if (run.ending !== 'exited' || fault !== null) {
-      say({ result: 'stopped', ending: fault?.ending ?? run.ending, message: fault?.message ?? null, record });
+      say({ result: 'stopped', ending: fault?.ending ?? run.ending, message: fault?.message ?? (run.changed.length > 0 ? `the engine reports other settings after the run: ${run.changed.join(', ')}` : null), record });
       return fault?.ending === 'not-written' ? EXIT_IOERR : EXIT_STOPPED;
     }
     io.out(newWorkspace === null ? run.stdout : run.stdout.replace(COMPLETED_BY_BASES, ''));

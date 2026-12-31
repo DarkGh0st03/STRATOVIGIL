@@ -300,6 +300,23 @@ export function effectiveConfiguration(container: unknown, spec: ContainerSpec):
   };
 }
 
+/**
+ * The settings that the engine reports otherwise after the run than before the
+ * start, by name. On a kernel that cannot switch off the out-of-memory killer
+ * (cgroup v2) Docker answers `OomKillDisable: false` before the start and null
+ * after it. Both say that the killer is on. Nothing else may change its form.
+ */
+export function changedSettings(before: unknown, after: unknown, spec: ContainerSpec): string[] {
+  const [first, second] = [before, after].map((container) => {
+    const { hostConfig, config, ...rest } = effectiveConfiguration(container, spec);
+    const named = (part: string, value: unknown): [string, unknown][] => Object.entries(record(value)).map(([name, setting]) => [`${part}.${name}`, setting]);
+    const settings = new Map([...named('HostConfig', hostConfig), ...named('Config', config), ...Object.entries(rest)]);
+    settings.set('HostConfig.OomKillDisable', settings.get('HostConfig.OomKillDisable') ?? false);
+    return settings;
+  }) as [Map<string, unknown>, Map<string, unknown>];
+  return [...new Set([...first.keys(), ...second.keys()])].filter((name) => first.has(name) !== second.has(name) || stable(first.get(name)) !== stable(second.get(name)));
+}
+
 export function digestOf(value: unknown): string {
   const bytes = canonicalBytes(value);
   if (!bytes.ok) throw new Error(`internal: not canonicalisable: ${bytes.error}`);

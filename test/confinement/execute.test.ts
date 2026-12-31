@@ -116,9 +116,32 @@ describe('the end of a run', () => {
     ['the engine gives no exit code', 'killed', (s) => { delete s['ExitCode']; }],
     ['its settings are not those of the start', 'killed', (_s, c) => { (c['HostConfig'] as Record<string, unknown>)['Memory'] = 1; }],
     ['a harmless setting changed', 'killed', (_s, c) => { (c['HostConfig'] as Record<string, unknown>)['CapAdd'] = []; }],
+    ['the out-of-memory killer is off after the start', 'killed', (_s, c) => { (c['HostConfig'] as Record<string, unknown>)['OomKillDisable'] = true; }],
   ])('does not speak for the command when %s', async (_name, ending, change) => {
     const runtime = runtimeWith({ alterAfter: (c) => { change(c['State'] as Record<string, unknown>, c); } });
     expect((await executeConfined(runtime, request())).ending).toBe(ending);
+  });
+
+  it.each([[false, null], [null, false], [false, false], [null, null], [false, undefined]])('takes no killer that is on for a change: %j, then %j', async (before, after) => {
+    const set = (value: unknown) => (c: Record<string, unknown>): void => { (c['HostConfig'] as Record<string, unknown>)['OomKillDisable'] = value; };
+    expect(await executeConfined(runtimeWith({ alter: set(before), alterAfter: set(after) }), request())).toMatchObject({ ending: 'exited', changed: [] });
+  });
+
+  it('starts nothing when the out-of-memory killer is off', async () => {
+    const runtime = runtimeWith({ alter: (c) => { (c['HostConfig'] as Record<string, unknown>)['OomKillDisable'] = true; } });
+    await expect(executeConfined(runtime, request())).rejects.toThrow('HostConfig.OomKillDisable');
+    expect(runtime.steps).not.toContain('start');
+  });
+
+  it('names the settings that changed, of every part', async () => {
+    const alterAfter = (c: Record<string, unknown>): void => {
+      Object.assign(c['HostConfig'] as object, { Memory: 1, NewSetting: null });
+      delete (c['Config'] as Record<string, unknown>)['Hostname'];
+      Object.assign(c, { Image: 'x', AppArmorProfile: 'unconfined', Mounts: [] });
+      (c['NetworkSettings'] as Record<string, unknown>)['Networks'] = { bridge: {} };
+    };
+    const { changed } = await executeConfined(runtimeWith({ alterAfter }), request());
+    expect([...changed].sort()).toEqual(['Config.Hostname', 'HostConfig.Memory', 'HostConfig.NewSetting', 'appArmorProfile', 'image', 'mounts', 'networks']);
   });
 
   it.each([1, null])('does not speak for the command when the client that carried its output ended with %j', async (clientCode) => {

@@ -478,6 +478,16 @@ describe('a run that gives no result', () => {
     nothing(outcome);
   });
 
+  it('names the settings that the engine reports otherwise after the run', async () => {
+    const runtime = new FakeRuntime();
+    runtime.alterAfter = (c) => { Object.assign(c['HostConfig'] as Json, { Memory: 1 }); };
+    const outcome = await confined(INGEST, { runtime });
+    expect(outcome.code).toBe(75);
+    expect(outcome.report).toMatchObject({ ending: 'killed', message: 'the engine reports other settings after the run: HostConfig.Memory' });
+    expect(outcome.records).toEqual([expect.objectContaining({ ending: 'killed', changedSettings: ['HostConfig.Memory'], outputs: null })]);
+    nothing(outcome);
+  });
+
   it('keeps the exit code and the message of a command that failed', async () => {
     const outcome = await confined(['validate', '--workspace', ingested.workspace, '--run', 'f'.repeat(64), '--spec', path.join(FIXTURE, 'validation-spec.json')]);
     expect([65, 74]).toContain(outcome.code);

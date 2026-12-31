@@ -35,7 +35,9 @@ end. The sequence is fixed:
    not settings; the comparison has a closed list of them.
 4. The container runs. The wrapper stops it at the time limit, when the
    workspace or an output stream passes its bound, or when it is interrupted.
-5. The engine is asked again. The settings must be the same, the end must be an
+5. The engine is asked again. The settings must be the same, except that `false`
+   and null both say that the kernel's out-of-memory killer is on: with cgroup v2
+   Docker answers one before the start and the other after it. The end must be an
    ordinary exit, and the client that carried the output must have ended with
    the exit code of the container.
 6. What the command wrote is read after the container has ended. Each file must
@@ -96,7 +98,8 @@ JSON the value stays the same.
 
 The record (`stratovigil.confinement-record/v0.2`) holds the profile and its
 digest, the image with the digest of its files as the image build read them,
-the settings the engine reported and their digest, the
+the settings the engine reported and their digest, the names of those that it
+reported otherwise after the run (`changedSettings`), the
 engine, the digests of the inputs, the published run, the ending and the time. A
 refusal has a schema of its own and lists the differences. The file name is the
 digest of its content, which has a random `recordId`, so that two runs that end

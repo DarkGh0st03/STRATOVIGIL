@@ -230,7 +230,7 @@ async function prove(imageFile, reportFile) {
     ];
     for (const [check, mode, limits, expected] of bounded) {
       const result = await probe(product, mode, { limits });
-      note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs, ...(result.ending === expected ? {} : { output: (result.stdout + result.stderr).slice(0, 500) }) });
+      note(`${check} ends as ${expected}`, result.ending === expected && result.removed, { ending: result.ending, exitCode: result.exitCode, wallMs: result.wallMs, ...(result.ending === expected ? {} : { changed: result.changed, output: (result.stdout + result.stderr).slice(0, 500) }) });
     }
     // More than the bound and its margin in all, but never at one time.
     const other = path.join(tmpdir(), `stratovigil-other-${String(process.pid)}`);

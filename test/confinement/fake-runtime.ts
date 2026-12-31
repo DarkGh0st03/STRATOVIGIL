@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * A container engine that starts nothing. It answers `inspect` as Docker
- * Engine 29 does for the arguments it was given, and a test changes that
+ * Engine does on cgroup v2 for the arguments it was given, and a test changes that
  * answer or decides what the "container" does.
  */
 import { DISTRIBUTION_LABEL } from '../../src/application/confinement/profile.js';
@@ -69,6 +69,7 @@ export function describeContainer(args: readonly string[]): Json {
       MemorySwappiness: null,
       NanoCpus: Number(one('--cpus')) * 1e9,
       PidsLimit: Number(one('--pids-limit')),
+      OomKillDisable: false,
       Devices: [],
       Ulimits: (values.get('--ulimit') ?? []).map((text) => ({ Name: text.split('=')[0], Hard: Number(text.split('=')[1]), Soft: Number(text.split('=')[1]) })),
       Mounts: mounts.map((m) => ({ Type: m.get('type'), Source: m.get('source'), Target: m.get('target'), ...(m.has('readonly') ? { ReadOnly: true } : {}), BindOptions: { Propagation: m.get('bind-propagation') } })),
@@ -137,6 +138,7 @@ export class FakeRuntime implements ContainerRuntime {
     const mounts = new Map((container['Mounts'] as { Source: string; Destination: string }[]).map((m) => [m.Destination, m.Source]));
     const ended: { code: number; stdout?: string; stderr?: string } = await Promise.race([this.behaviour({ mounts, argv: container['Args'] as string[], options, killed: killed.then(() => undefined) }), killed]);
     container['State'] = { Status: 'exited', Running: false, OOMKilled: false, ExitCode: ended.code, Error: '', StartedAt: '2026-01-01T00:00:00Z' };
+    (container['HostConfig'] as Json)['OomKillDisable'] = null;
     this.alterAfter(container);
     return { stdout: ended.stdout ?? '', stderr: ended.stderr ?? '', overflow: false, clientCode: this.clientCode === undefined ? ended.code : this.clientCode };
   }

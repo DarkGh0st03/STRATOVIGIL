@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ContainerRuntime, EngineDescription } from '../../ports/container-runtime.js';
-import { CONFINED_LABEL, createArguments, differences, digestOf, effectiveConfiguration, imageEnvironment, imageProblems, type ConfinementLimits, type ContainerSpec } from './profile.js';
+import { CONFINED_LABEL, changedSettings, createArguments, differences, effectiveConfiguration, imageEnvironment, imageProblems, type ConfinementLimits, type ContainerSpec } from './profile.js';
 
 /**
  * How a started run ended. Only `exited` lets the command speak for itself:
@@ -39,6 +39,8 @@ export interface ConfinedRun {
   readonly stderr: string;
   readonly engine: EngineDescription;
   readonly effective: Record<string, unknown>;
+  /** Names of the settings that the engine reports otherwise after the run. A run with one speaks for nothing. */
+  readonly changed: readonly string[];
   readonly wallMs: number;
   readonly removed: boolean;
   /** Containers of earlier runs that were still there when this one began. They are not touched. */
@@ -103,12 +105,12 @@ export async function executeConfined(runtime: ContainerRuntime, request: Confin
       throw new ConfinementRefused([`the container did not start: ${typeof startError === 'string' ? startError : ''} ${run.stderr.trim().slice(0, 500)}`.trim()]);
     }
     const effective = effectiveConfiguration(before, spec);
-    const unchanged = digestOf(effectiveConfiguration(after, spec)) === digestOf(effective);
+    const changed = changedSettings(before, after, spec);
     const exitCode = typeof state['ExitCode'] === 'number' ? state['ExitCode'] : -1;
-    const ended = state['Running'] === false && unchanged && exitCode >= 0 && exitCode < 128;
+    const ended = state['Running'] === false && changed.length === 0 && exitCode >= 0 && exitCode < 128;
     const ending: Ending = run.stopped ?? (state['OOMKilled'] === true ? 'out-of-memory' : (await request.excess()) ?? (!ended ? 'killed' : run.clientCode === exitCode ? 'exited' : 'output-lost'));
     await remove();
-    return { ending, exitCode, stdout: run.stdout, stderr: run.stderr, engine, effective, wallMs: run.wallMs, removed, leftovers };
+    return { ending, exitCode, stdout: run.stdout, stderr: run.stderr, engine, effective, changed, wallMs: run.wallMs, removed, leftovers };
   } finally {
     await remove();
   }
